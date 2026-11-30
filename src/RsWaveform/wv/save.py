@@ -51,20 +51,27 @@ class Save(SaveInterface):
             self._write_mwv(file, datas, scale, rounding)
 
     def _prepare(
-        self, storage: Storage, scale: float, rounding: str, encrypted: bool
-    ) -> typing.Any:
-        """Quantize a storage; honors legacy ``_prepare_data`` overrides."""
+        self, storage: Storage, scale: float, rounding: str
+    ) -> typing.Tuple[typing.Any, bool]:
+        """Quantize a storage; honors legacy ``_prepare_data`` overrides.
+
+        Returns the int16 data and whether the payload is encrypted. The flag is
+        read after quantizing because legacy subclasses set it inside
+        ``_prepare_data``.
+        """
         if rounding == "half_away":
             prepared = self._prepare_data(storage, scale)
         else:
             prepared = self._prepare_data(storage, scale, rounding=rounding)
+        meta = storage.meta
+        encrypted = bool(meta.get("encryption_flag", False) or meta.get("encryption"))
         if encrypted and type(self)._prepare_data is Save._prepare_data:
             codec = get_codec("WWAVEFORM")
-            return np.frombuffer(
-                codec.encode(prepared.tobytes(), typing.cast(typing.Any, storage.meta)),
+            prepared = np.frombuffer(
+                codec.encode(prepared.tobytes(), typing.cast(typing.Any, meta)),
                 dtype="<i2",
             )
-        return prepared
+        return prepared, encrypted
 
     def _write(
         self,
@@ -74,8 +81,7 @@ class Save(SaveInterface):
         rounding: str = "half_away",
     ):
         storage = data.storages[0]
-        encrypted = bool(storage.meta.get("encryption_flag", False))
-        int16_data = self._prepare(storage, scale, rounding, encrypted)
+        int16_data, encrypted = self._prepare(storage, scale, rounding)
         with io.BytesIO() as header:
             self._write_type(header, storage)
             self._write_copyright(header, storage)
@@ -106,11 +112,7 @@ class Save(SaveInterface):
         # first storage used as reference
         tmp_storage.meta.update(datas.storages[0].meta)
         tmp_storage.meta["type"] = "SMU-MWV"
-        encrypted = bool(
-            tmp_storage.meta.get("encryption_flag", False)
-            or tmp_storage.meta.get("encryption", False)
-        )
-        int16_data = self._prepare(tmp_storage, scale, rounding, encrypted)
+        int16_data, encrypted = self._prepare(tmp_storage, scale, rounding)
         with io.BytesIO() as header:
             self._write_type(header, tmp_storage)
             self._write_copyright(header, tmp_storage)

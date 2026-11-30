@@ -80,3 +80,33 @@ def test_fake_jit_import_keeps_working():
         from RsWaveform.utility.fake_jit import jit
 
         assert jit(lambda: 1)() == 1
+
+
+def test_legacy_subclass_hooks_still_drive_load_and_save():
+    """rsg-waveform 0.2 overrides these private hooks; they must keep working."""
+    from RsWaveform.wv.load import Load as WvLoad
+    from RsWaveform.wv.save import Save as WvSave
+
+    class LegacySave(WvSave):
+        @staticmethod
+        def _prepare_data(data, scale=32768):
+            prepared = WvSave._prepare_data(data, scale)
+            data.meta["encryption_flag"] = True  # set while preparing, as rsg does
+            return (prepared ^ 0x1111).astype(np.int16)
+
+    class LegacyLoad(WvLoad):
+        @staticmethod
+        def _extract_iq(tags):
+            if tags.get("encryption_flag"):
+                raw = np.frombuffer(tags["waveform"], dtype=np.int16) ^ 0x1111
+                tags["waveform"] = raw.astype(np.int16).tobytes()
+            return WvLoad._extract_iq(tags)
+
+    wf = RsWaveform.RsWaveform(load=LegacyLoad, save=LegacySave)
+    wf.data[0] = np.array([0.25 + 0.5j, -0.5 + 0.0j], dtype=np.complex64)
+    wf.meta[0]["clock"] = 1e6
+    content = wf.tobytes()
+    assert b"{WWAVEFORM-" in content
+    other = RsWaveform.RsWaveform(load=LegacyLoad, save=LegacySave)
+    other.frombytes(content)
+    np.testing.assert_allclose(other.data[0], wf.data[0], atol=1e-4)
