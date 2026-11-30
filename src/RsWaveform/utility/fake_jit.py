@@ -16,7 +16,7 @@ try:
     from numba import jit as jit
 except ImportError:
 
-    def jit(
+    def jit(  # type: ignore[no-redef]
         signature_or_function=None,
         locals={},
         cache=False,
