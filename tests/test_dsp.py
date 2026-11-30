@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import RsWaveform.utility.dsp as dsp
 
@@ -22,7 +23,7 @@ def test_calculate_peak():
 def test_calculate_rms():
     data = get_array()
     rms = dsp.calculate_rms(data)
-    assert rms == 18.896484375
+    assert rms == pytest.approx(18.893, abs=1e-3)
 
 
 def test_calculate_par():
@@ -45,3 +46,5 @@ def test_normalize():
     data = get_array()
     normalized = dsp.normalize(data, reference)
     assert np.max(np.abs(normalized)) == reference
+
+

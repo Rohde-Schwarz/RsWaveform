@@ -1,4 +1,16 @@
-"""Fake numba jit decorator."""
+"""Fake numba jit decorator.
+
+Deprecated: RsWaveform no longer uses numba. The module stays importable for
+code that still imports ``jit`` from here (for example rsg-waveform < 0.3).
+"""
+
+import warnings
+
+warnings.warn(
+    "RsWaveform.utility.fake_jit is deprecated and will be removed in 1.0",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 try:
     from numba import jit as jit

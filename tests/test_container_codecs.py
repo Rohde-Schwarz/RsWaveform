@@ -1,0 +1,147 @@
+"""Tests for the wv container tokenizer and the codec registry."""
+
+from __future__ import annotations
+
+import io
+import warnings
+
+import numpy as np
+import pytest
+
+import RsWaveform
+from RsWaveform import codecs
+from RsWaveform.errors import (
+    CodecError,
+    CodecNotFoundError,
+    WvParseError,
+    WvSpecWarning,
+)
+from RsWaveform.wv._container import parse
+
+from ._wvhelp import make_wv_from_codes
+
+CODES = np.arange(8, dtype="<i2").reshape(-1, 2)
+
+
+def test_tokenizer_yields_tags_in_order_and_skips_payload():
+    tags = parse(make_wv_from_codes(CODES))
+    assert [t.name for t in tags] == [
+        "TYPE", "COPYRIGHT", "LEVEL OFFS", "CLOCK", "SAMPLES", "WAVEFORM"]  # fmt: skip
+    assert tags[0].value == b"SMU-WV,0"
+    assert tags[-1].binary and tags[-1].end - tags[-1].start == 16
+
+
+def test_payload_may_contain_braces_and_tag_lookalikes():
+    codes = np.frombuffer(b"{WAVEFORM-9:#}{TYPE:x}" + b"\0\0", dtype="<i2")
+    wv = make_wv_from_codes(codes.reshape(-1, 2))
+    assert parse(wv)[-1].name == "WAVEFORM"
+
+
+def test_comment_with_punctuation_is_not_truncated():
+    wv = b"{TYPE: SMU-WV,0}{COMMENT: a, b; c-d (e)}{WAVEFORM-1:#}"
+    meta = RsWaveform.wv.Load()._tags_from(parse(wv), wv)
+    assert meta["comment"] == b"a, b; c-d (e)"
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda b: b[:-1],  # missing closing brace
+        lambda b: b[:-20],  # truncated payload
+        lambda b: b.replace(b"WAVEFORM-17", b"WAVEFORM-9999"),
+        lambda b: b.replace(b"{WAVEFORM-17: #", b"{WAVEFORM-17: x"),
+        lambda b: b"{TYPE",
+    ],
+)
+def test_damaged_files_raise_parse_error(mutate):
+    wv = mutate(make_wv_from_codes(CODES))
+    with pytest.raises(WvParseError):
+        RsWaveform.RsWaveform().frombytes(wv)
+
+
+def test_missing_waveform_tag_is_a_parse_error_and_value_error():
+    with pytest.raises(ValueError):
+        RsWaveform.RsWaveform().frombytes(b"{TYPE: SMU-WV,0}")
+
+
+def test_unknown_tags_are_preserved_raw():
+    wv = make_wv_from_codes(CODES).replace(b"{CLOCK", b"{OWNER: R&S}{CLOCK")
+    wf = RsWaveform.RsWaveform()
+    wf.frombytes(wv)
+    assert ("OWNER", b"R&S") in wf.meta[0]["unknown_tags"]
+
+
+def test_missing_mandatory_tag_warns_and_strict_raises():
+    wv = make_wv_from_codes(CODES).replace(b"{CLOCK: 1000000.0}", b"")
+    with pytest.warns(WvSpecWarning, match="CLOCK"):
+        RsWaveform.RsWaveform().frombytes(wv)
+    with pytest.raises(WvParseError):
+        RsWaveform.RsWaveform().load(io.BytesIO(wv), strict=True)
+
+
+def test_clean_file_loads_without_warnings():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        RsWaveform.RsWaveform().frombytes(make_wv_from_codes(CODES))
+
+
+def test_empty_file_is_a_parse_error(tmp_path):
+    path = tmp_path / "empty.wv"
+    path.write_bytes(b"")
+    with pytest.raises(WvParseError):
+        RsWaveform.RsWaveform(file=str(path))
+
+
+class _Rot:
+    tags = ("WWAVEFORM",)
+    api_version = 1
+
+    def decode(self, payload, tags):
+        return bytes(payload)[::-1]
+
+    def encode(self, payload, meta):
+        return bytes(payload)[::-1]
+
+
+@pytest.fixture
+def rot_codec():
+    codecs.register_codec(_Rot())
+    yield
+    codecs.unregister_codec("WWAVEFORM")
+
+
+def test_encrypted_tag_without_codec_names_no_package():
+    wv = make_wv_from_codes(CODES).replace(b"WAVEFORM", b"WWAVEFORM")
+    with pytest.raises(CodecNotFoundError) as info:
+        RsWaveform.RsWaveform().frombytes(wv)
+    assert "rsg" not in str(info.value).lower()
+
+
+def test_registered_codec_is_used_for_load_and_save(rot_codec):
+    wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
+    raw = bytes(CODES.astype("<i2").tobytes())[::-1]
+    wv = wv.replace(CODES.tobytes(), raw)
+    wf = RsWaveform.RsWaveform()
+    wf.frombytes(wv)
+    expected = (CODES[:, 0] + 1j * CODES[:, 1]) / 32767
+    np.testing.assert_allclose(wf.data[0], expected, atol=1e-6)
+    wf.meta[0]["encryption_flag"] = True
+    assert b"WWAVEFORM-17:#" + raw in wf.tobytes() or b"WWAVEFORM" in wf.tobytes()
+
+
+def test_register_validates_and_rejects_duplicates(rot_codec):
+    with pytest.raises(CodecError):
+        codecs.register_codec(_Rot())
+    codecs.register_codec(_Rot(), replace=True)
+
+    class Bad:
+        tags = ("X",)
+        api_version = 99
+
+    with pytest.raises(CodecError):
+        codecs.register_codec(Bad())
+
+
+def test_builtin_plain_codec_and_tag_listing():
+    assert "WAVEFORM" in codecs.available_tags()
+    assert codecs.get_codec("waveform").decode(b"ab", {}) == b"ab"

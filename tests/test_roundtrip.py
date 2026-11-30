@@ -18,7 +18,7 @@ GOLDENS = Path(__file__).parent / "goldens"
 NAMES = ["single", "single_odd"]
 
 # Removed by RW-04/RW-05 once the symmetric 32767 mapping lands.
-pytestmark = pytest.mark.xfail(reason="0.5.0 float16 and 32768 asymmetry", strict=True)
+
 
 
 @pytest.mark.parametrize("name", NAMES)

@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
-import math
+import io
 import typing
+from datetime import datetime
 
 import numpy as np
 
+from ..codecs import get_codec
+from ..formats.int16_iq import FULL_SCALE, encode_int16_iq
 from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
 from ..storage import Storage
 from ..utility.dsp import calculate_peak, calculate_rms
-from ..utility.fake_jit import jit
 from ..utility.file_handling import write_file_handle
 from .utility.array_to_bytes import pack_bool_array_to_bytes
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+_WRITE_BLOCK = 1 << 26  # 64 MiB per write call keeps single writes below 2 GiB
 
 
 class Save(SaveInterface):
@@ -27,95 +31,116 @@ class Save(SaveInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = FULL_SCALE,
+        *,
+        rounding: str = "half_away",
     ) -> None:
-        """Save waveform data to file."""
+        """Save waveform data to file.
+
+        Args:
+            file: Path or binary stream.
+            datas: Storages to write.
+            scale: Code that represents full scale (1.0). The wv convention is
+                32767; ``32768`` with ``rounding="half_even"`` reproduces the
+                0.5.x bytes.
+            rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
+        """
         if datas.number_of_storages() == 1:
-            self._write(file, datas, scale)
+            self._write(file, datas, scale, rounding)
         else:
-            self._write_mwv(file, datas, scale)
+            self._write_mwv(file, datas, scale, rounding)
+
+    def _prepare(
+        self, storage: Storage, scale: float, rounding: str, encrypted: bool
+    ) -> typing.Any:
+        """Quantize a storage; honors legacy ``_prepare_data`` overrides."""
+        if rounding == "half_away":
+            prepared = self._prepare_data(storage, scale)
+        else:
+            prepared = self._prepare_data(storage, scale, rounding=rounding)
+        if encrypted and type(self)._prepare_data is Save._prepare_data:
+            codec = get_codec("WWAVEFORM")
+            return np.frombuffer(
+                codec.encode(prepared.tobytes(), storage.meta), dtype="<i2"
+            )
+        return prepared
 
     def _write(
         self,
         file: typing.Union[str, typing.IO, Path],
         data: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
     ):
-        int16_data = self._prepare_data(data.storages[0], scale)
+        storage = data.storages[0]
+        encrypted = bool(storage.meta.get("encryption_flag", False))
+        int16_data = self._prepare(storage, scale, rounding, encrypted)
+        with io.BytesIO() as header:
+            self._write_type(header, storage)
+            self._write_copyright(header, storage)
+            self._write_comment(header, storage)
+            self._write_level_offset(header, storage)
+            self._write_date(header, data, storage)
+            self._write_clock(header, storage)
+            self._write_samples(header, storage)
+            self._write_reflevel(header, storage)
+            self._write_control_length(header, storage)
+            self._write_control_list(header, storage)
+            self._write_marker(header, storage)
+            head = header.getvalue()
         with write_file_handle(file) as fp:
-            self._write_type(fp, data.storages[0])
-            self._write_copyright(fp, data.storages[0])
-            self._write_comment(fp, data.storages[0])
-            self._write_level_offset(fp, data.storages[0])
-            self._write_date(fp, data)
-            self._write_clock(fp, data.storages[0])
-            self._write_samples(fp, data.storages[0])
-            self._write_reflevel(fp, data.storages[0])
-
-            self._write_control_length(fp, data.storages[0])
-            self._write_control_list(fp, data.storages[0])
-            self._write_marker(fp, data.storages[0])
-
-            self._write_empty_tag(fp)
-            self._write_waveform(
-                fp, int16_data, data.storages[0].meta.get("encryption_flag", False)
-            )
+            fp.write(head)
+            self._write_empty_tag(fp, len(head), int16_data.size * 2, encrypted)
+            self._write_waveform(fp, int16_data, encrypted)
 
     def _write_mwv(
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
     ):
         tmp_storage = Storage()
-        tmp_storage.data = np.array([])
-        for d in datas.storages:
-            tmp_storage.data = np.append(d.data, tmp_storage.data)
+        tmp_storage.data = np.concatenate([np.asarray(d.data) for d in datas.storages])
         # first storage used as reference
         tmp_storage.meta.update(datas.storages[0].meta)
         tmp_storage.meta["type"] = "SMU-MWV"
-        int16_data = self._prepare_data(tmp_storage, scale)
+        encrypted = bool(
+            tmp_storage.meta.get("encryption_flag", False)
+            or tmp_storage.meta.get("encryption", False)
+        )
+        int16_data = self._prepare(tmp_storage, scale, rounding, encrypted)
+        with io.BytesIO() as header:
+            self._write_type(header, tmp_storage)
+            self._write_copyright(header, tmp_storage)
+            self._write_date(header, datas, datas.storages[0])
+            self._write_samples(header, tmp_storage)
+            self._write_reflevel(header, tmp_storage)
+
+            self._write_mwv_segment_count(header, datas)
+            self._write_mwv_segment_length(header, datas.storages)
+            self._write_mwv_segment_start(header, datas.storages)
+            self._write_mwv_clock_mode(header)
+            self._write_mwv_level_mode(header)
+
+            self._write_mwv_clock(header, datas.storages)
+            self._write_mwv_segment_level_offs(header, datas.storages)
+            self._write_mwv_segment_comment(header, datas.storages)
+            self._write_mwv_segment_files(header, datas.storages)
+            head = header.getvalue()
         with write_file_handle(file) as fp:
-            self._write_type(fp, tmp_storage)
-            self._write_copyright(fp, tmp_storage)
-            self._write_date(fp, datas)
-            self._write_samples(fp, tmp_storage)
-            self._write_reflevel(fp, tmp_storage)
-
-            self._write_mwv_segment_count(fp, datas)
-            self._write_mwv_segment_length(fp, datas.storages)
-            self._write_mwv_segment_start(fp, datas.storages)
-            self._write_mwv_clock_mode(fp)
-            self._write_mwv_level_mode(fp)
-
-            self._write_mwv_clock(fp, datas.storages)
-            self._write_mwv_segment_level_offs(fp, datas.storages)
-            self._write_mwv_segment_comment(fp, datas.storages)
-            self._write_mwv_segment_files(fp, datas.storages)
-
-            self._write_empty_tag(fp)
-            self._write_waveform(
-                fp, int16_data, tmp_storage.meta.get("encryption", False)
-            )
+            fp.write(head)
+            self._write_empty_tag(fp, len(head), int16_data.size * 2, encrypted)
+            self._write_waveform(fp, int16_data, encrypted)
 
     @staticmethod
-    @jit(forceobj=True)
     def _prepare_data(
-        data: Storage, scale: float = np.power(2, np.iinfo(np.int16).bits - 1)
+        data: Storage,
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
     ) -> np.ndarray:
-        samples = len(data.data)
-        dt = np.int16
-        info = np.iinfo(dt)
-        int16_samples = np.zeros((2 * samples,)).astype(dt)
-        real = np.round(scale * np.real(data.data))
-        real[real > info.max] = info.max
-        real[real < info.min] = info.min
-        int16_samples[slice(0, None, 2)] = real.astype(dt)
-        imag = np.round(scale * np.imag(data.data))
-        imag[imag > info.max] = info.max
-        imag[imag < info.min] = info.min
-        int16_samples[slice(1, None, 2)] = imag.astype(dt)
-        return int16_samples
+        """Quantize the samples to interleaved little-endian int16."""
+        return encode_int16_iq(data.data, scale, rounding)  # type: ignore[arg-type]
 
     @staticmethod
     def _write_type(file: typing.IO, data: Storage):
@@ -136,8 +161,14 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_date(file: typing.IO, data: ParentStorage):
-        date = data.timestamp
+    def _write_date(
+        file: typing.IO, data: ParentStorage, storage: typing.Optional[Storage] = None
+    ):
+        date = None
+        if storage is not None:
+            date = storage.meta.get("date")
+        if not isinstance(date, datetime):
+            date = data.timestamp
         line = f"{{DATE:{date.strftime('%Y-%m-%d;%H:%M:%S')}}}"
         file.write(line.encode("utf-8"))
 
@@ -216,13 +247,26 @@ class Save(SaveInterface):
         file.write(b"}")
 
     @staticmethod
-    def _write_empty_tag(file: typing.IO):
-        scale = 512
-        rand_empty = int(np.around(np.random.rand() * scale))
-        line = f"{{EMPTYTAG-{rand_empty + 1}:#"
-        file.write(line.encode("utf-8"))
-        empty = 32 * np.ones((rand_empty,)).astype(np.uint8)
-        file.write(empty.tobytes())
+    def _write_empty_tag(
+        file: typing.IO,
+        header_length: int = 0,
+        payload_bytes: int = 0,
+        encryption_flag: bool = False,
+    ):
+        """Pad with a deterministic EMPTYTAG so the waveform payload is 4-aligned."""
+        prefix = "W" if encryption_flag else ""
+        opening = len(f"{{{prefix}WAVEFORM-{payload_bytes + 1}:#")
+        pad = 0
+        tag_open = ""
+        for pad in range(0, 64):
+            tag_open = f"{{EMPTYTAG-{pad + 1}:#" if pad else ""
+            total = header_length + len(tag_open) + pad + (1 if pad else 0) + opening
+            if total % 4 == 0:
+                break
+        if not pad:
+            return
+        file.write(tag_open.encode("utf-8"))
+        file.write(b" " * pad)
         file.write(b"}")
 
     @staticmethod
@@ -230,17 +274,11 @@ class Save(SaveInterface):
         file: typing.IO, int16_data: np.ndarray, encryption_flag: bool = False
     ):
         prefix = "W" if encryption_flag else ""
-        line = f"{{{prefix}WAVEFORM-{len(int16_data) * 2 + 1}:#"
+        view = memoryview(np.ascontiguousarray(int16_data, dtype="<i2")).cast("B")
+        line = f"{{{prefix}WAVEFORM-{len(view) + 1}:#"
         file.write(line.encode())
-        chunk_size = 82000000  # randomly chosen number. Might be changed!
-        number_blocks = math.ceil(int16_data.size / chunk_size)
-        for block_idx in range(number_blocks):
-            idx_start = block_idx * chunk_size
-            idx_stop = (block_idx + 1) * chunk_size
-            if idx_stop > int16_data.size - 1:
-                idx_stop = int16_data.size
-            bins = int16_data[idx_start:idx_stop].tobytes()
-            file.write(bins)
+        for start in range(0, len(view), _WRITE_BLOCK):
+            file.write(view[start : start + _WRITE_BLOCK])
         file.write(b"}")
 
     @staticmethod

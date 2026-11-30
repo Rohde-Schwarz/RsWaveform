@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import io
+import mmap
 import tarfile
 import typing
 from contextlib import contextmanager
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+
+def is_stream(file: typing.Any) -> bool:
+    """Return True for file-like objects (anything with read or write)."""
+    return isinstance(file, io.IOBase) or hasattr(file, "read") or hasattr(file, "write")
 
 
 @contextmanager
@@ -27,13 +33,40 @@ def write_file_handle(
     return _file_handle(file, "wb+")
 
 
+@contextmanager
+def open_buffer(
+    file: typing.Union[str, typing.IO, Path],
+) -> typing.Generator[typing.Any, None, None]:
+    """Yield the complete file content as a bytes-like object.
+
+    Files on disk are memory mapped (nothing is copied until a slice is taken);
+    streams are read from their current position. Empty files yield ``b""``.
+    """
+    if is_stream(file):
+        yield typing.cast(typing.IO, file).read()
+        return
+    with open(typing.cast(str, file), "rb") as handle:
+        try:
+            mapped = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+        except ValueError:  # empty file cannot be mapped
+            yield b""
+            return
+        try:
+            yield mapped
+        finally:
+            try:
+                mapped.close()
+            except BufferError:  # a view is still alive; the GC releases the map
+                pass
+
+
 def _file_handle(
     file: typing.Union[str, typing.IO, Path],
     mode: str,
     encoding: typing.Optional[str] = None,
 ) -> typing.Generator[typing.IO, None, None]:
     """File handler context manager implementation."""
-    if isinstance(file, io.IOBase):
+    if is_stream(file):
         yield typing.cast(typing.IO, file)
     else:
         with open(typing.cast(str, file), mode, encoding=encoding) as f:
@@ -63,8 +96,8 @@ def _file_handle_tar(
     """File handler context manager implementation."""
     if isinstance(file, tarfile.TarFile):
         yield file
-    elif isinstance(file, io.BytesIO):
-        with tarfile.open(fileobj=file, mode=mode) as f:  # not perfect
+    elif is_stream(file):
+        with tarfile.open(fileobj=file, mode=mode) as f:  # type: ignore[arg-type]
             yield f
     else:
         with tarfile.open(name=typing.cast(str, file), mode=mode) as f:

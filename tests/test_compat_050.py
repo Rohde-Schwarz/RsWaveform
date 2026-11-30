@@ -31,8 +31,8 @@ def test_constructor_and_save_signatures():
     params = list(inspect.signature(RsWaveform.RsWaveform.__init__).parameters)
     assert params == ["self", "load", "save", "file", "nr_samples",
                       "samples_offset", "only_meta_data"]  # fmt: skip
-    assert list(inspect.signature(RsWaveform.RsWaveform.save).parameters) == [
-        "self", "file", "scale"]
+    save_params = list(inspect.signature(RsWaveform.RsWaveform.save).parameters)
+    assert save_params[:3] == ["self", "file", "scale"]  # extra options are additive
 
 
 def test_wv_load_shape_dtype_and_meta(reference_waveform_file_name):

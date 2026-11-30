@@ -10,6 +10,7 @@ import numpy as np
 
 from . import iqtar, iqw, wv
 from .load_interface import LoadInterface
+from .formats.int16_iq import FULL_SCALE
 from .meta import Meta
 from .parent_storage import ParentStorage
 from .save_interface import SaveInterface
@@ -67,9 +68,13 @@ class RsWaveform(object):
             else:
                 self.load_meta(file)
 
-    def load(self, file: typing.Union[str, typing.IO, Path]) -> None:
-        """Load a waveform file with a set loader class."""
-        self._parent_storage = self.loader.load(file)
+    def load(self, file: typing.Union[str, typing.IO, Path], **options: typing.Any) -> None:
+        """Load a waveform file with a set loader class.
+
+        ``options`` (for example ``strict=True`` or ``dtype=np.complex128``) are
+        forwarded to the loader.
+        """
+        self._parent_storage = self.loader.load(file, **options)
 
     def load_in_chunks(
         self,
@@ -89,10 +94,18 @@ class RsWaveform(object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = FULL_SCALE,
+        **options: typing.Any,
     ) -> None:
-        """Saver a waveform file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale)
+        """Save a waveform file with a set saver class.
+
+        Args:
+            file: Path or binary stream.
+            scale: Code that represents full scale. Default 32767 (wv convention);
+                0.5.x used 32768.
+            **options: Forwarded to the saver, for example ``rounding="half_even"``.
+        """
+        self.saver.save(file, self._parent_storage, scale, **options)
 
     def tobytes(self) -> bytes:
         """Get waveform file content as bytes."""

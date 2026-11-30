@@ -1,0 +1,78 @@
+"""Unit tests for the sample format layer."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from RsWaveform.formats import (
+    FULL_SCALE,
+    decode_float_iq,
+    decode_int16_iq,
+    encode_float_iq,
+    encode_int16_iq,
+)
+
+
+def test_decode_scales_by_full_scale():
+    raw = np.array([32767, -32767, 0, 16384], dtype="<i2").tobytes()
+    out = decode_int16_iq(raw)
+    assert out.dtype == np.complex64
+    np.testing.assert_allclose(out, [1 - 1j, 1j * 16384 / 32767], atol=1e-7)
+
+
+def test_decode_complex128_opt_in():
+    out = decode_int16_iq(np.array([1, 2], dtype="<i2").tobytes(), np.complex128)
+    assert out.dtype == np.complex128
+    assert out[0] == complex(1 / FULL_SCALE, 2 / FULL_SCALE)
+
+
+def test_decode_rejects_odd_value_count_and_real_dtype():
+    with pytest.raises(ValueError):
+        decode_int16_iq(np.zeros(3, dtype="<i2").tobytes())
+    with pytest.raises(ValueError):
+        decode_int16_iq(b"\0\0\0\0", np.float32)
+
+
+def test_all_codes_roundtrip_exactly_for_both_precisions():
+    values = np.arange(-32767, 32768, dtype=np.int16)
+    raw = np.stack([values, values[::-1]], axis=1).astype("<i2")
+    for dtype in (np.complex64, np.complex128):
+        decoded = decode_int16_iq(raw.tobytes(), dtype)
+        np.testing.assert_array_equal(encode_int16_iq(decoded), raw.reshape(-1))
+
+
+def test_rounding_modes_on_ties():
+    data = np.array([0.5, -0.5, 1.5, 2.5]) / FULL_SCALE
+    assert encode_int16_iq(data, rounding="half_away").tolist()[::2] == [1, -1, 2, 3]
+    assert encode_int16_iq(data, rounding="half_up").tolist()[::2] == [1, 0, 2, 3]
+    assert encode_int16_iq(data, rounding="half_even").tolist()[::2] == [0, 0, 2, 2]
+
+
+def test_clipping_and_validation():
+    out = encode_int16_iq(np.array([2.0 - 2.0j]))
+    assert out.tolist() == [32767, -32768]
+    with pytest.raises(ValueError):
+        encode_int16_iq(np.array([np.nan + 0j]))
+    with pytest.raises(ValueError):
+        encode_int16_iq(np.zeros(1), rounding="bogus")
+
+
+def test_legacy_scale_and_rounding_reproduce_0_5_output():
+    rng = np.random.default_rng(0)
+    data = rng.uniform(-1, 1, 1000) + 1j * rng.uniform(-1, 1, 1000)
+    legacy = np.round(32768 * np.stack([data.real, data.imag], 1)).clip(-32768, 32767)
+    out = encode_int16_iq(data, 32768, "half_even")
+    np.testing.assert_array_equal(out, legacy.astype("<i2").reshape(-1))
+
+
+def test_float_iq_roundtrip_multichannel():
+    data = (np.arange(8) + 1j * np.arange(8, 16)).astype(np.complex64)
+    raw = encode_float_iq(data).tobytes()
+    one = decode_float_iq(raw)[0]
+    np.testing.assert_array_equal(one, data)
+    two = decode_float_iq(raw, channels=2)
+    np.testing.assert_array_equal(two[0], data[0::2])
+    np.testing.assert_array_equal(two[1], data[1::2])
+    with pytest.raises(ValueError):
+        decode_float_iq(raw, channels=3)

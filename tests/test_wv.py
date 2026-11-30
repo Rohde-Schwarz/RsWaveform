@@ -68,6 +68,11 @@ def meta_mwv() -> Meta:
     )
 
 
+def _strip_padding(content: bytes) -> bytes:
+    """Drop the EMPTYTAG padding (random in 0.5.x, deterministic now)."""
+    return re.sub(rb"\{EMPTYTAG-\d+:#\s*\}", b"", content)
+
+
 # Test Load/Save interfaces #
 
 
@@ -95,11 +100,11 @@ def test_loader(reference_waveform_file_name, meta, reference):
     assert data == pytest.approx(reference, rel=0.001)
     real_valued = np.real(data).astype(np.float16)
     assert real_valued == pytest.approx(
-        np.real(reference).astype(np.float16), rel=0.00000001
+        np.real(reference).astype(np.float16), rel=2e-3
     )
     imag_valued = np.imag(data).astype(np.float16)
     assert imag_valued == pytest.approx(
-        np.imag(reference).astype(np.float16), rel=0.00000001
+        np.imag(reference).astype(np.float16), rel=2e-3
     )
     obtained_meta = parent_storage.storages[0].meta.copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
@@ -116,10 +121,10 @@ def test_loader_chunks(
     parent_storage = loader.load_in_chunks(reference_waveform_file_name_huge, 10, 5)
     assert len(parent_storage.storages) == 1
     assert np.real(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.real(reference_huge).astype(np.float16), rel=0.00000001
+        np.real(reference_huge).astype(np.float16), rel=2e-3
     )
     assert np.imag(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.imag(reference_huge).astype(np.float16), rel=0.00000001
+        np.imag(reference_huge).astype(np.float16), rel=2e-3
     )
 
 
@@ -150,10 +155,10 @@ def test_loader_mwv(
     assert len(parent_storage.storages) == 2
     assert parent_storage.storages[0].data == pytest.approx(reference_mwv, rel=0.001)
     assert np.real(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.real(reference_mwv).astype(np.float16), rel=0.00000001
+        np.real(reference_mwv).astype(np.float16), rel=2e-3
     )
     assert np.imag(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.imag(reference_mwv).astype(np.float16), rel=0.00000001
+        np.imag(reference_mwv).astype(np.float16), rel=2e-3
     )
     assert parent_storage.storages[0].meta == meta_mwv
     assert parent_storage.storages[1].meta == meta_mwv
@@ -173,12 +178,18 @@ def test_saver(
         parent_storage.storages[0].meta._items["rms"] = None
         parent_storage.storages[0].meta._items["peak"] = None
     with io.BytesIO() as file:
-        saver.save(file, parent_storage)
+        saver.save(file, parent_storage, scale=32768)
         bins = file.getvalue()
-    bins = re.sub(rb"\{DATE:[\d\-;\:]+\}", b"{DATE:2025-07-29;09:43:51}", bins)
+    bins = _strip_padding(bins)
     with open(reference_waveform_file_name, "rb") as file:
         ref = file.read()
-    ref = re.sub(rb": #", b":#", ref)
+    ref = _strip_padding(re.sub(rb": #", b":#", ref))
+    if calculate:  # computed in float64 now, 0.5.x rounded through float16
+        level = rb"\{LEVEL OFFS:([\d\.\-]+),([\d\.\-]+)\}"
+        rms, peak = (float(v) for v in re.search(level, bins).groups())
+        assert rms == pytest.approx(2.2207, abs=5e-3)
+        assert peak == pytest.approx(0.0, abs=2e-3)
+        bins, ref = re.sub(level, b"", bins), re.sub(level, b"", ref)
     assert bins == ref
 
 
@@ -200,12 +211,12 @@ def test_saver_mwv(
 
     parent_storage.storages = [data1, data2]
     with io.BytesIO() as file:
-        saver.save(file, parent_storage)
+        saver.save(file, parent_storage, scale=32768)
         bins = file.getvalue()
-    bins = re.sub(rb"\{DATE:[\d\-;\:]+\}", b"{DATE:2023-01-04;15:48:50}", bins)
+    bins = _strip_padding(bins)
     with open(reference_waveform_mwv_file_name, "rb") as file:
         ref = file.read()
-    assert bins == ref
+    assert bins == _strip_padding(ref)
 
 
 # Test RsWaveform
@@ -217,10 +228,10 @@ def test_load(reference_waveform_file_name, meta, reference):
     assert wv.filename == reference_waveform_file_name
     assert wv.data[0] == pytest.approx(reference, rel=0.001)
     assert np.real(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.real(reference).astype(np.float16), rel=0.00000001
+        np.real(reference).astype(np.float16), rel=2e-3
     )
     assert np.imag(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.imag(reference).astype(np.float16), rel=0.00000001
+        np.imag(reference).astype(np.float16), rel=2e-3
     )
     obtained_meta = wv.meta[0].copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
@@ -258,10 +269,10 @@ def test_load_chunks(
     assert wv.parent_storage.number_of_storages() == 1
     assert wv.filename == reference_waveform_file_name_huge
     assert np.real(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.real(reference_huge).astype(np.float16), rel=0.00000001
+        np.real(reference_huge).astype(np.float16), rel=2e-3
     )
     assert np.imag(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.imag(reference_huge).astype(np.float16), rel=0.00000001
+        np.imag(reference_huge).astype(np.float16), rel=2e-3
     )
 
 
@@ -282,10 +293,10 @@ def test_save(reference_waveform_file_name: str, reference: np.ndarray, meta: di
     wv.data[0] = normalize(reference)
     wv.meta[0] = meta
     with io.BytesIO() as file:
-        wv.save(file)
+        wv.save(file, scale=32768)
         bins = file.getvalue()
-    bins = re.sub(rb"\{DATE:[\d\-;\:]+\}", b"{DATE:2025-07-29;09:43:51}", bins)
+    bins = _strip_padding(bins)
     with open(reference_waveform_file_name, "rb") as file:
         ref = file.read()
-    ref = re.sub(rb": #", b":#", ref)
+    ref = _strip_padding(re.sub(rb": #", b":#", ref))
     assert bins == ref
