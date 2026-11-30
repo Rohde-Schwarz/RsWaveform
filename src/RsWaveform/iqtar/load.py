@@ -125,7 +125,8 @@ class Load(LoadInterface):
         if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
             raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
         try:
-            return ET.fromstring(content)
+            # Expat does not resolve external entities and limits entity expansion.
+            return ET.fromstring(content)  # nosec B314
         except ET.ParseError as exc:
             raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
 
