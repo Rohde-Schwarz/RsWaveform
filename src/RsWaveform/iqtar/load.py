@@ -1,34 +1,81 @@
-"""Load implementation for iqtar."""
+"""Load implementation for iqtar (iq-tar file format version 2).
+
+Everything is read in memory: no file is ever extracted to disk.
+"""
 
 from __future__ import annotations
 
-import os
 import typing
+import warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime
-from io import BytesIO
 
 import numpy as np
 
-from RsWaveform.meta import Meta
-
-from ..iqw import Load as LoadIqw
+from ..errors import IqTarParseError, IqTarSpecWarning
 from ..load_interface import LoadInterface
+from ..meta import Meta
 from ..parent_storage import ParentStorage
 from ..storage import Storage
-from ..utility.file_handling import read_file_handle, read_file_handle_tar
+from ..utility.file_handling import read_file_handle_tar
 from ..utility.meta_utils import map_meta_information_name
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
+_ELEMENT_ORDER = (
+    "Name",
+    "Comment",
+    "DateTime",
+    "Samples",
+    "Clock",
+    "Format",
+    "DataType",
+    "ScalingFactor",
+    "NumberOfChannels",
+    "DataFilename",
+    "UserData",
+    "PreviewData",
+)
+_MANDATORY = ("Samples", "Clock", "Format", "DataType", "DataFilename")
+_WIRE_TYPES = {
+    "int8": ("<i1", 8),
+    "int16": ("<i2", 16),
+    "int32": ("<i4", 32),
+    "float32": ("<f4", 0),
+    "float64": ("<f8", 0),
+}
+_LEGACY_WRITER_NAME = "Python iq.tar Writer"
+
+
+def _report(message: str, strict: bool) -> None:
+    if strict:
+        raise IqTarParseError(message)
+    warnings.warn(message, IqTarSpecWarning, stacklevel=4)
+
 
 class Load(LoadInterface):
-    """Load class for iqw."""
+    """Load class for iq.tar."""
 
-    def load(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
-        """Load iq tar data from file."""
-        parent_storage = self._read(file)
+    def load(
+        self,
+        file: typing.Union[str, typing.IO, Path],
+        *,
+        strict: bool = False,
+        legacy_block_layout: bool = False,
+        dtype: typing.Union[type, str, np.dtype] = np.complex64,
+    ) -> ParentStorage:
+        """Load iq tar data from file.
+
+        Args:
+            file: Path or binary stream.
+            strict: Raise ``IqTarParseError`` on spec deviations instead of warning.
+            legacy_block_layout: Multichannel data are stored channel after channel
+                (RsWaveform <= 0.5 wrote files like that). The specification
+                interleaves the channels by time, which is the default.
+            dtype: ``complex64`` (default) or ``complex128``.
+        """
+        parent_storage = self._read(file, strict, legacy_block_layout, dtype)
         if isinstance(file, str):
             parent_storage.filename = file
         return parent_storage
@@ -44,7 +91,8 @@ class Load(LoadInterface):
 
     def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
         """Load meta information only from iqtar file."""
-        xml_content = self._extract_data_from_xml_file(file)
+        with read_file_handle_tar(file) as tar:
+            xml_content = self._read_xml(tar)
         tags = self._split_data_via_tags(xml_content)
         meta = self._extract_meta(tags)
         parent_storage = ParentStorage()
@@ -52,9 +100,11 @@ class Load(LoadInterface):
         parent_storage.storages[0].meta = Meta(**meta)
         return parent_storage
 
+    # -- XML -------------------------------------------------------------------
+
     @staticmethod
     def _allowed_tags() -> list:
-        allowed_tags = [
+        return [
             [["Clock"], "unit"],
             [["DataFilename"], None],
             [["Samples"], None],
@@ -67,100 +117,143 @@ class Load(LoadInterface):
             [["DateTime"], None],
             [["UserData", "RohdeSchwarz", "SpectrumAnalyzer", "CenterFrequency"], None],
         ]
-        return allowed_tags
 
-    def _split_data_via_tags(self, content: bytes) -> dict:
-        with BytesIO(content) as content_handle:
-            tree = ET.parse(content_handle)
-            root = tree.getroot()
-            extracted: typing.Dict[str, typing.Any] = {}
-            allowed_tags = self._allowed_tags()
-            for tags, unit in allowed_tags:
-                tag = "/".join(tags)
-                search_tag = tag.replace("_", " ")
-                meta_key = tags[-1].lower()
-                xml_tag = root.find(search_tag)
-                if xml_tag is not None:
-                    value = xml_tag.text
-                    if unit:
-                        unit = xml_tag.get(unit)
-                    else:
-                        unit = None
-                    extracted.update(
-                        {map_meta_information_name(meta_key): [value, unit]}
-                    )
-            del root
+    @staticmethod
+    def _parse_xml(content: bytes) -> ET.Element:
+        head = content[:4096].upper()
+        if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
+            raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
+        try:
+            return ET.fromstring(content)
+        except ET.ParseError as exc:
+            raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
+
+    def _split_data_via_tags(self, content: bytes, strict: bool = False) -> dict:
+        root = self._parse_xml(content)
+        children = [child.tag for child in root]
+        known = [name for name in children if name in _ELEMENT_ORDER]
+        positions = [_ELEMENT_ORDER.index(name) for name in known]
+        if positions != sorted(positions):
+            _report("iq.tar XML elements are not in the specified order", strict)
+        for mandatory in _MANDATORY:
+            if root.find(mandatory) is None:
+                _report(f"iq.tar XML element {mandatory} is missing", strict)
+        extracted: typing.Dict[str, typing.Any] = {}
+        for tags, unit in self._allowed_tags():
+            xml_tag = root.find("/".join(tags))
+            if xml_tag is None:
+                continue
+            meta_key = map_meta_information_name(tags[-1].lower())
+            if meta_key == "centerfrequency":
+                meta_key = "center_frequency"
+            extracted[meta_key] = [xml_tag.text, xml_tag.get(unit) if unit else None]
         return extracted
 
     @staticmethod
+    def _parse_datetime(value: str) -> typing.Optional[datetime]:
+        text = value.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            return datetime.fromisoformat(text)
+        except ValueError:
+            warnings.warn(f"unparseable DateTime {value!r}", IqTarSpecWarning)
+            return None
+
+    @staticmethod
     def _extract_meta(tags: dict) -> dict:
-        meta = {}
+        meta: typing.Dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
             if isinstance(value, bytes):
                 value = value.decode()
-            if key == "clock":
+            if value is None:
+                value = ""
+            if key in ("clock", "scalingfactor", "center_frequency"):
                 value = float(value)
-            elif key == "samples":
+                if key == "scalingfactor" and unit and unit != "V":
+                    raise IqTarParseError("unsupported ScalingFactor unit!")
+            elif key in ("samples", "numberofchannels"):
                 value = int(value)
-            elif key == "numberofchannels":
-                value = int(value)
-            elif key == "scalingfactor":
-                value = float(value)
-                if unit and unit != "V":
-                    raise ValueError("unsupported unit!")
             elif key == "datafilename":
                 value = str(value)
             elif key == "date":
-                value = datetime.fromisoformat(value)
+                value = Load._parse_datetime(value)
+                if value is None:
+                    continue
             meta.update({key: value})
         return meta
 
-    @staticmethod
-    def _extract_data_from_xml_file(file: typing.Union[str, typing.IO, Path]) -> bytes:
-        with read_file_handle_tar(file) as tar:
-            files = tar.getnames()
-            xml_filenames = [file for file in files if ".xml" in file.lower()]
-            xml_filename = xml_filenames[0]
-            tar.extract(xml_filename)
-        with read_file_handle(xml_filename) as fp:
-            content = fp.read()
-        os.remove(xml_filename)
-        return content
+    # -- tar members --------------------------------------------------------------
 
     @staticmethod
-    def _extract_data_from_binary_file(
-        file: typing.Union[str, typing.IO, Path], binary_filename: str
-    ) -> bytes:
-        with read_file_handle_tar(file) as tar:
-            tar.extract(binary_filename)
-        with read_file_handle(binary_filename) as fp:
-            content = fp.read()
-        os.remove(binary_filename)
-        return content
+    def _read_xml(tar) -> bytes:
+        xml_names = [m.name for m in tar.getmembers() if m.name.lower().endswith(".xml")]
+        if not xml_names:
+            raise IqTarParseError("the iq.tar archive contains no XML file")
+        handle = tar.extractfile(xml_names[0])
+        if handle is None:
+            raise IqTarParseError("the iq.tar XML entry is not a regular file")
+        with handle:
+            return handle.read()
 
     @staticmethod
-    def _extract_data_from_binary_file_chunks(
-        file: typing.Union[str, typing.IO, Path],
-        binary_filename: str,
-        nr_samples: int,
-        samples_offset: int,
-    ) -> bytes:
-        with read_file_handle_tar(file) as tar:
-            tar.extract(binary_filename)
-        with read_file_handle(binary_filename) as fp:
-            fp.read(samples_offset * 4 * 2)
-            content = fp.read(nr_samples * 4 * 2)
-        os.remove(binary_filename)
-        return content
+    def _open_member(tar, filename: str):
+        names = {m.name: m for m in tar.getmembers()}
+        base = filename.replace("\\", "/").split("/")[-1]
+        member = names.get(filename) or next(
+            (m for name, m in names.items() if name.split("/")[-1] == base), None
+        )
+        if member is None:
+            raise IqTarParseError(f"the iq.tar archive has no entry {filename!r}")
+        handle = tar.extractfile(member)
+        if handle is None:
+            raise IqTarParseError(f"iq.tar entry {filename!r} is not a regular file")
+        return handle
+
+    # -- sample decoding ---------------------------------------------------------
 
     @staticmethod
-    def _extract_data(content: bytes) -> np.ndarray:
-        parent_storage = ParentStorage()
-        parent_storage.storages = []
-        load_iqw = LoadIqw()
-        with BytesIO(content) as file_handle:
-            iq_storage = load_iqw.load(file_handle)
-        return iq_storage.storages[0].data
+    def _decode(
+        content: bytes,
+        meta: dict,
+        channels: int,
+        dtype: typing.Any = np.complex64,
+        legacy_block_layout: bool = False,
+    ) -> typing.List[np.ndarray]:
+        data_type = str(meta.get("datatype", "float32")).lower()
+        fmt = str(meta.get("format", "complex")).lower()
+        if data_type not in _WIRE_TYPES:
+            raise IqTarParseError(f"unsupported DataType {data_type!r}")
+        if fmt not in ("complex", "real", "polar"):
+            raise IqTarParseError(f"unsupported Format {fmt!r}")
+        wire, bits = _WIRE_TYPES[data_type]
+        raw = np.frombuffer(content, dtype=wire)
+        per_sample = 1 if fmt == "real" else 2
+        if raw.size % (per_sample * channels):
+            raise IqTarParseError("the binary size does not match the channel layout")
+        real_type = np.float32 if np.dtype(dtype) == np.complex64 else np.float64
+        values = raw.astype(real_type)
+        if bits:
+            values /= real_type(2 ** (bits - 1))
+        scaling = float(meta.get("scalingfactor", 1) or 1)
+        if scaling != 1:
+            values *= real_type(scaling)
+        if legacy_block_layout:
+            blocks = values.reshape(channels, -1, per_sample)
+        else:
+            blocks = values.reshape(-1, channels, per_sample).transpose(1, 0, 2)
+        result = []
+        for block in blocks:
+            out = np.empty(block.shape[0], dtype=dtype)
+            if fmt == "real":
+                out.real, out.imag = block[:, 0], 0
+            elif fmt == "polar":
+                out[:] = block[:, 0] * np.exp(1j * block[:, 1])
+            else:
+                view = out.view(real_type).reshape(-1, 2)
+                view[...] = block
+            result.append(out)
+        return result
 
     @staticmethod
     def _scale_data(data: np.ndarray, meta: dict) -> np.ndarray:
@@ -169,27 +262,41 @@ class Load(LoadInterface):
             data = scaling_factor * data
         return data
 
-    def _read(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
-        xml_content = self._extract_data_from_xml_file(file)
-
-        tags = self._split_data_via_tags(xml_content)
-        meta = self._extract_meta(tags)
-
-        binary_file_name = meta.pop("datafilename")
-        binary_content = self._extract_data_from_binary_file(file, binary_file_name)
-
-        samples = self._extract_data(binary_content)
-        samples = self._scale_data(samples, meta)
-
+    def _read(
+        self,
+        file: typing.Union[str, typing.IO, Path],
+        strict: bool = False,
+        legacy_block_layout: bool = False,
+        dtype: typing.Any = np.complex64,
+    ) -> ParentStorage:
+        with read_file_handle_tar(file) as tar:
+            xml_content = self._read_xml(tar)
+            tags = self._split_data_via_tags(xml_content, strict)
+            meta = self._extract_meta(tags)
+            binary_file_name = meta.pop("datafilename", None)
+            if binary_file_name is None:
+                raise IqTarParseError("the iq.tar XML has no DataFilename")
+            with self._open_member(tar, binary_file_name) as handle:
+                content = handle.read()
+        channels = meta.pop("numberofchannels", 1)
+        if (
+            channels > 1
+            and not legacy_block_layout
+            and str(meta.get("name", "")).startswith(_LEGACY_WRITER_NAME)
+        ):
+            warnings.warn(
+                "this multichannel file was written by RsWaveform <= 0.5 with "
+                "channels stored one after another; pass legacy_block_layout=True "
+                "to read it that way",
+                IqTarSpecWarning,
+                stacklevel=3,
+            )
+        channel_data = self._decode(content, meta, channels, dtype, legacy_block_layout)
         parent_storage = ParentStorage()
         parent_storage.storages = []
-        number_of_channels = meta.pop("numberofchannels", 1)
-        for channel in range(number_of_channels):
+        for samples in channel_data:
             storage = Storage()
-            samples_per_channel = int(len(samples) / number_of_channels)
-            storage.data = samples[
-                channel * samples_per_channel : samples_per_channel * (channel + 1)
-            ]
+            storage.data = samples
             storage.meta = Meta(**meta)
             parent_storage.storages.append(storage)
         return parent_storage
@@ -200,28 +307,25 @@ class Load(LoadInterface):
         nr_samples: int,
         samples_offset: int,
     ) -> ParentStorage:
-        xml_content = self._extract_data_from_xml_file(file)
-
-        tags = self._split_data_via_tags(xml_content)
-        meta = self._extract_meta(tags)
-
-        number_of_channels = meta.pop("numberofchannels", 1)
-        if number_of_channels > 1:
-            raise ValueError("Reading in chunks only supported for single channel!")
-
-        binary_file_name = meta.pop("datafilename")
-        binary_content = self._extract_data_from_binary_file_chunks(
-            file, binary_file_name, nr_samples, samples_offset
-        )
-
-        samples = self._extract_data(binary_content)
-        samples = self._scale_data(samples, meta)
-
+        with read_file_handle_tar(file) as tar:
+            tags = self._split_data_via_tags(self._read_xml(tar))
+            meta = self._extract_meta(tags)
+            if meta.pop("numberofchannels", 1) > 1:
+                raise ValueError("Reading in chunks only supported for single channel!")
+            binary_file_name = meta.pop("datafilename", None)
+            if binary_file_name is None:
+                raise IqTarParseError("the iq.tar XML has no DataFilename")
+            wire, bits = _WIRE_TYPES.get(str(meta.get("datatype", "float32")), ("<f4", 0))
+            fmt = str(meta.get("format", "complex")).lower()
+            sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
+            with self._open_member(tar, binary_file_name) as handle:
+                handle.seek(samples_offset * sample_bytes)
+                content = handle.read(nr_samples * sample_bytes)
+        samples = self._decode(content, meta, 1)[0]
         parent_storage = ParentStorage()
-        parent_storage.storages = []
-
         storage = Storage()
         storage.data = samples
         storage.meta = Meta(**meta)
-        parent_storage.storages.append(storage)
+        parent_storage.storages = [storage]
         return parent_storage
+

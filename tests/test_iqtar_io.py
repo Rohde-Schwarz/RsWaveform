@@ -1,0 +1,185 @@
+"""Tests for the in-memory iq.tar reader and writer."""
+
+from __future__ import annotations
+
+import io
+import os
+import tarfile
+
+import numpy as np
+import pytest
+
+import RsWaveform
+from RsWaveform.errors import IqTarParseError, IqTarSpecWarning
+
+XML = """<?xml version="1.0" encoding="UTF-8"?>
+<RS_IQ_TAR_FileFormat fileFormatVersion="2">
+<Name>test</Name>
+<Samples>{samples}</Samples>
+<Clock unit="Hz">1000</Clock>
+<Format>{fmt}</Format>
+<DataType>{dtype}</DataType>
+<ScalingFactor unit="V">{scaling}</ScalingFactor>
+<NumberOfChannels>{channels}</NumberOfChannels>
+<DataFilename>{binary}</DataFilename>
+</RS_IQ_TAR_FileFormat>
+"""
+
+
+def make_tar(
+    raw: bytes,
+    samples: int,
+    fmt="complex",
+    dtype="int16",
+    channels=1,
+    scaling=1,
+    binary="d.complex.1ch.int16",
+    xml=None,
+) -> io.BytesIO:
+    xml = xml or XML.format(**{**locals(), "samples": samples})
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, payload in (
+            (binary, raw),
+            ("d.xml", xml.encode()),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+    buf.seek(0)
+    return buf
+
+
+def test_int16_data_are_scaled_by_two_to_the_fifteen():
+    raw = np.array([16384, -16384, 0, 32767], dtype="<i2").tobytes()
+    wf = RsWaveform.IqTar(file=make_tar(raw, 2))
+    np.testing.assert_allclose(wf.data[0], [0.5 - 0.5j, 32767 / 32768 * 1j], atol=1e-7)
+
+
+def test_scaling_factor_is_applied():
+    raw = np.array([1.0, 2.0], dtype="<f4").tobytes()
+    wf = RsWaveform.IqTar(file=make_tar(raw, 1, dtype="float32", scaling=2.5))
+    assert wf.data[0][0] == 2.5 + 5j
+
+
+def test_real_and_polar_formats():
+    real = RsWaveform.IqTar(
+        file=make_tar(np.array([1, 2], "<f4").tobytes(), 2, "real", "float32")
+    )
+    np.testing.assert_array_equal(real.data[0], [1 + 0j, 2 + 0j])
+    polar = RsWaveform.IqTar(
+        file=make_tar(np.array([2, np.pi / 2], "<f4").tobytes(), 1, "polar", "float32")
+    )
+    np.testing.assert_allclose(polar.data[0], [2j], atol=1e-6)
+
+
+def test_multichannel_is_interleaved_by_time_by_default():
+    raw = np.array([1, 0, 10, 0, 2, 0, 20, 0], dtype="<f4").tobytes()
+    wf = RsWaveform.IqTar(
+        file=make_tar(raw, 2, dtype="float32", channels=2, binary="d.f")
+    )
+    np.testing.assert_array_equal(wf.data[0].real, [1, 2])
+    np.testing.assert_array_equal(wf.data[1].real, [10, 20])
+
+
+def test_legacy_block_layout_option():
+    raw = np.array([1, 0, 2, 0, 10, 0, 20, 0], dtype="<f4").tobytes()
+    tar = make_tar(raw, 2, dtype="float32", channels=2, binary="d.f")
+    wf = RsWaveform.IqTar()
+    wf.load(tar, legacy_block_layout=True)
+    np.testing.assert_array_equal(wf.data[0].real, [1, 2])
+    np.testing.assert_array_equal(wf.data[1].real, [10, 20])
+
+
+def test_legacy_writer_multichannel_file_warns(reference_iqtar_file_name_multi_channel):
+    with pytest.warns(IqTarSpecWarning, match="legacy_block_layout"):
+        RsWaveform.IqTar(file=reference_iqtar_file_name_multi_channel)
+
+
+def test_writer_roundtrip_multichannel_and_stream(tmp_path):
+    rng = np.random.default_rng(1)
+    chans = [
+        (rng.standard_normal(64) + 1j * rng.standard_normal(64)).astype(np.complex64)
+        for _ in range(3)
+    ]
+    wf = RsWaveform.IqTar()
+    wf.parent_storage.storages = []
+    for chan in chans:
+        storage = RsWaveform.storage.Storage()
+        storage.data = chan
+        storage.meta["clock"] = 1e6
+        wf.parent_storage.add_storage(storage)
+    buf = io.BytesIO()
+    wf.save(buf)
+    buf.seek(0)
+    back = RsWaveform.IqTar(file=buf)
+    for original, loaded in zip(chans, back.parent_storage.storages):
+        np.testing.assert_array_equal(loaded.data, original)
+    with tarfile.open(fileobj=io.BytesIO(buf.getvalue())) as tar:
+        assert [m.name for m in tar.getmembers()] == [
+            "data.complex.3ch.float32",
+            "data.xml",
+        ]
+
+
+def test_writer_leaves_no_temporary_files(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    wf = RsWaveform.IqTar()
+    wf.data[0] = np.ones(4, dtype=np.complex64)
+    wf.meta[0]["clock"] = 1e3
+    target = tmp_path / "out.iq.tar"
+    wf.save(str(target))
+    assert sorted(os.listdir(tmp_path)) == ["home", "out.iq.tar"]
+    assert os.listdir(home) == []
+
+
+def test_reader_never_extracts_to_disk(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    raw = np.zeros(4, dtype="<i2").tobytes()
+    RsWaveform.IqTar(file=make_tar(raw, 2, binary="../evil.bin"))
+    assert os.listdir(tmp_path) == []
+    assert not (tmp_path.parent / "evil.bin").exists()
+
+
+def test_doctype_and_garbage_are_rejected():
+    bomb = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'
+    with pytest.raises(IqTarParseError):
+        RsWaveform.IqTar(file=make_tar(b"\0\0\0\0", 1, xml=bomb))
+    with pytest.raises(IqTarParseError):
+        RsWaveform.IqTar(file=make_tar(b"\0\0\0\0", 1, xml="<not xml"))
+
+
+def test_missing_binary_entry_is_a_parse_error():
+    xml = XML.format(
+        samples=1, fmt="complex", dtype="int16", scaling=1, channels=1,
+        binary="nothere.bin",
+    )  # fmt: skip
+    tar = make_tar(b"\0\0\0\0", 1, binary="other.bin", xml=xml)
+    with pytest.raises(IqTarParseError):
+        RsWaveform.IqTar(file=tar)
+
+
+def test_element_order_deviation_warns_and_strict_raises():
+    swapped = XML.replace("<Name>test</Name>\n", "").replace(
+        "</RS_IQ_TAR_FileFormat>", "<Name>late</Name>\n</RS_IQ_TAR_FileFormat>"
+    )
+    xml = swapped.format(
+        samples=1, fmt="complex", dtype="int16", scaling=1, channels=1,
+        binary="d.complex.1ch.int16",
+    )  # fmt: skip
+    raw = np.zeros(2, dtype="<i2").tobytes()
+    with pytest.warns(IqTarSpecWarning, match="order"):
+        RsWaveform.IqTar(file=make_tar(raw, 1, xml=xml))
+    wf = RsWaveform.IqTar()
+    with pytest.raises(IqTarParseError):
+        wf.load(make_tar(raw, 1, xml=xml), strict=True)
+
+
+def test_chunks_read_only_the_requested_window(reference_iqtar_file_name_huge):
+    wf = RsWaveform.IqTar(
+        file=reference_iqtar_file_name_huge, nr_samples=3, samples_offset=2
+    )
+    assert len(wf.data[0]) == 3

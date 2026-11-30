@@ -1,16 +1,38 @@
-"""Save implementation for iqtar."""
+"""Save implementation for iqtar (iq-tar file format version 2).
 
-import os
+The archive is assembled in memory; no temporary files are written.
+"""
+
+from __future__ import annotations
+
+import io
 import re
+import tarfile
 import typing
+from datetime import datetime
 from pathlib import Path
+from xml.sax.saxutils import escape
 
-from ..iqw.save import Save as SaveIqw
+import numpy as np
+
+from ..formats.float32_iq import encode_float_iq
 from ..meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
 from ..storage import Storage
-from ..utility.file_handling import write_file_handle, write_file_handle_tar
+from ..utility.file_handling import write_file_handle_tar
+
+_LEGACY_WRITER_NAME = "Python iq.tar Writer"
+_FLOAT_TYPES = {"float32": "<f4", "float64": "<f8"}
+
+
+def _writer_name(meta: typing.Mapping) -> str:
+    from .. import __version__
+
+    name = str(meta.get("name") or "")
+    if not name or name.startswith(_LEGACY_WRITER_NAME):
+        return f"RsWaveform {__version__}"
+    return name
 
 
 class Save(SaveInterface):
@@ -26,18 +48,17 @@ class Save(SaveInterface):
         self._write(file, datas, scale)
 
     @staticmethod
-    def _write_date(file: typing.IO, data: ParentStorage):
-        date = data.timestamp
+    def _write_date(file: typing.IO, data: ParentStorage, storage=None):
+        date = storage.meta.get("date") if storage is not None else None
+        if not isinstance(date, datetime):
+            date = data.timestamp
         line = f"<DateTime>{date.isoformat()}</DateTime>\n"
         file.write(line.encode("utf-8"))
 
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
-        line = (
-            f"<Comment>{data.meta.get('comment', META_DEFAULTS['comment'])}"
-            f"</Comment>\n"
-        )
-        file.write(line.encode("utf-8"))
+        comment = escape(str(data.meta.get("comment", META_DEFAULTS["comment"])))
+        file.write(f"<Comment>{comment}</Comment>\n".encode("utf-8"))
 
     @staticmethod
     def _write_samples(file: typing.IO, data: Storage):
@@ -49,7 +70,7 @@ class Save(SaveInterface):
         clock = data.meta.get("clock")
         if not clock:
             raise ValueError("Clock is a mandatory parameter!")
-        line = f'<Clock unit="Hz">{clock}</Clock>'
+        line = f'<Clock unit="Hz">{clock}</Clock>\n'
         file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -73,7 +94,7 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_overhead(file: typing.IO):
+    def _write_overhead(file: typing.IO, name: str = "RsWaveform"):
         file.write('<?xml version="1.0" encoding="UTF-8"?>\n'.encode("utf-8"))
         file.write(
             '<?xml-stylesheet type="text/xsl" '
@@ -87,11 +108,11 @@ class Save(SaveInterface):
             'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
             "\n".encode("utf-8")
         )
-        file.write("<Name>Python iq.tar Writer</Name>\n".encode("utf-8"))
+        file.write(f"<Name>{escape(name)}</Name>\n".encode("utf-8"))
 
     @staticmethod
     def _write_datafilename(file: typing.IO, filenameiqw):
-        line = "<DataFilename>" + filenameiqw + "</DataFilename>\n"
+        line = "<DataFilename>" + escape(filenameiqw) + "</DataFilename>\n"
         file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -101,34 +122,37 @@ class Save(SaveInterface):
             f"{data.meta.get('scalingfactor', 1)}</ScalingFactor>\n"
         )
         file.write(line.encode("utf-8"))
-        pass
 
-    def _write_xml(
-        self,
-        data: ParentStorage,
-        filename_xml: typing.Union[str, Path],
-        filename_iqw: str,
-    ):
-        with write_file_handle(filename_xml) as xml_file:
-            self._write_overhead(xml_file)
-            self._write_date(xml_file, data)
-            self._write_comment(xml_file, data.storages[0])
-            self._write_samples(xml_file, data.storages[0])
-            self._write_clock(xml_file, data.storages[0])
+    def _build_xml(
+        self, data: ParentStorage, data_type: str, filename: str
+    ) -> bytes:
+        first = data.storages[0]
+        with io.BytesIO() as xml_file:
+            self._write_overhead(xml_file, _writer_name(first.meta))
+            self._write_comment(xml_file, first)
+            self._write_date(xml_file, data, first)
+            self._write_samples(xml_file, first)
+            self._write_clock(xml_file, first)
             xml_file.write("<Format>complex</Format>\n".encode("utf-8"))
-            xml_file.write("<DataType>float32</DataType>\n".encode("utf-8"))
-            self._write_scaling_factor(xml_file, data.storages[0])
-            self._write_datafilename(xml_file, filename_iqw)
+            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode("utf-8"))
+            self._write_scaling_factor(xml_file, first)
             self._write_number_of_channels(xml_file, data)
-            self._write_center_frequency(xml_file, data.storages[0])
+            self._write_datafilename(xml_file, filename)
+            self._write_center_frequency(xml_file, first)
             xml_file.write("</RS_IQ_TAR_FileFormat>\n".encode("utf-8"))
+            return xml_file.getvalue()
 
     @staticmethod
-    def _write_data(
-        binaryfile: typing.Union[str, Path], data: ParentStorage, scale: float = 1.0
-    ):
-        save_iqw = SaveIqw()
-        save_iqw.save(binaryfile, data, scale)
+    def _interleave(data: ParentStorage, scale: float, wire: str) -> bytes:
+        """Encode all channels interleaved by time as the specification requires."""
+        channels = [np.asarray(s.data) for s in data.storages]
+        length = len(channels[0])
+        if any(len(channel) != length for channel in channels):
+            raise ValueError("all channels must have the same number of samples")
+        if scale != 1.0:
+            channels = [(1 / scale) * channel for channel in channels]
+        stacked = np.stack(channels, axis=1) if len(channels) > 1 else channels[0]
+        return encode_float_iq(stacked.reshape(-1), wire).tobytes()
 
     def _write(
         self,
@@ -136,23 +160,23 @@ class Save(SaveInterface):
         data: ParentStorage,
         scale: float = 1.0,
     ):
-        if isinstance(file, str):
-            filename = Path(file).name
-            path = Path(file).parent
-            binaryfile = re.sub(
-                "iq.tar", "complex.1ch.float32", filename, flags=re.IGNORECASE
-            )
-            xml_filename = re.sub("iq.tar", "xml", filename, flags=re.IGNORECASE)
+        data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
+        if data_type not in _FLOAT_TYPES:
+            data_type = "float32"
+        channels = data.number_of_storages()
+        if isinstance(file, (str, Path)):
+            stem = re.sub(r"\.iq\.tar$", "", Path(file).name, flags=re.IGNORECASE)
         else:
-            path = Path.home() / ".RsWaveform"
-            binaryfile = "data.complex.1ch.float32"
-            xml_filename = "data.xml"
-
-        self._write_data(path / binaryfile, data, scale)
-        self._write_xml(data, path / xml_filename, binaryfile)
-
+            stem = "data"
+        binary_name = f"{stem}.complex.{channels}ch.{data_type}"
+        xml_name = f"{stem}.xml"
+        binary = self._interleave(data, scale, _FLOAT_TYPES[data_type])
+        xml = self._build_xml(data, data_type, binary_name)
+        date = data.storages[0].meta.get("date")
+        mtime = (date if isinstance(date, datetime) else data.timestamp).timestamp()
         with write_file_handle_tar(file) as tar:
-            tar.add(str(path / binaryfile), arcname=binaryfile)
-            tar.add(str(path / xml_filename), arcname=xml_filename)
-        os.remove(os.path.join(path, binaryfile))
-        os.remove(os.path.join(path, xml_filename))
+            for name, payload in ((binary_name, binary), (xml_name, xml)):
+                info = tarfile.TarInfo(name)
+                info.size = len(payload)
+                info.mtime = int(mtime)
+                tar.addfile(info, io.BytesIO(payload))
