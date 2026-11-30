@@ -80,10 +80,20 @@ def test_huge_announced_payload_does_not_allocate():
         RsWaveform.RsWaveform().frombytes(wv)
 
 
+def _parse_seconds(tag_count: int) -> float:
+    wv = b"{TYPE: SMU-WV,0}" + b"{X: 1}" * tag_count + b"{WAVEFORM-5:#\0\0\0\0}"
+    best = float("inf")
+    for _ in range(3):
+        started = time.perf_counter()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            RsWaveform.RsWaveform().frombytes(wv)
+        best = min(best, time.perf_counter() - started)
+    return best
+
+
 def test_many_tags_parse_in_linear_time():
-    wv = b"{TYPE: SMU-WV,0}" + b"{X: 1}" * 200_000 + b"{WAVEFORM-5:#\0\0\0\0}"
-    started = time.perf_counter()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        RsWaveform.RsWaveform().frombytes(wv)
-    assert time.perf_counter() - started < 5.0
+    """Four times the tags must cost well under 16 times the time (quadratic)."""
+    small = _parse_seconds(50_000)
+    large = _parse_seconds(200_000)
+    assert large < 10 * small
