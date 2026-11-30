@@ -42,14 +42,20 @@ class Storage(abc.ABC):
             Defaults to None.
         no_defaults (bool, optional): Storage meta data should have no defaults at
             initialization. Defaults to False.
+        allow_pickle (bool, optional): Allow unpickling ``serialized`` if msgpack
+            is not installed. Unpickling untrusted data can execute arbitrary code.
+            Defaults to False.
     """
 
     def __init__(
-        self, serialized: typing.Optional[bytes] = None, no_defaults: bool = False
+        self,
+        serialized: typing.Optional[bytes] = None,
+        no_defaults: bool = False,
+        allow_pickle: bool = False,
     ) -> None:
         """Initialize Storage class."""
         if serialized:
-            self.deserialize(serialized)
+            self.deserialize(serialized, allow_pickle=allow_pickle)
         else:
             self.data: np.ndarray = np.zeros((1024,), dtype=np.complex128)
             self.meta: Meta = Meta(no_defaults=no_defaults)
@@ -67,10 +73,22 @@ class Storage(abc.ABC):
             content = pickle.dumps(self.__dict__)
         return content
 
-    def deserialize(self, bins: bytes) -> None:
-        """Deserialize content from binary."""
+    def deserialize(self, bins: bytes, allow_pickle: bool = False) -> None:
+        """Deserialize content from binary.
+
+        Without msgpack, the data are pickled. Unpickling untrusted data can
+        execute arbitrary code, so it needs ``allow_pickle=True``.
+
+        Raises:
+            ValueError: If msgpack is missing and ``allow_pickle`` is False.
+        """
         if msgpack_import:
             content = pickle.loads(bins, object_hook=decode_datetime)
+        elif allow_pickle:
+            content = pickle.loads(bins)  # nosec B301
         else:
-            content = pickle.loads(bins)
+            raise ValueError(
+                "msgpack is not installed, so the data are pickled. Install msgpack "
+                "and msgpack-numpy or pass allow_pickle=True for trusted data."
+            )
         self.__dict__ = content

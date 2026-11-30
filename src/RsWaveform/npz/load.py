@@ -23,10 +23,35 @@ LOGGER = logging.getLogger(__name__)
 class Load(LoadInterface, NpzInterface):
     """Load class for generic waveform."""
 
-    def load(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
-        """Load waveform data from npz file."""
-        content = np.load(file=file, allow_pickle=True)
-        data_objs = content.get("storages")
+    def load(
+        self,
+        file: typing.Union[str, typing.IO, Path],
+        allow_pickle: bool = False,
+    ) -> ParentStorage:
+        """Load waveform data from npz file.
+
+        Files written by RsWaveform store their metadata as pickled objects.
+        Unpickling can execute arbitrary code, so it is off by default.
+
+        Args:
+            file: The npz file.
+            allow_pickle: Allow unpickling object arrays. Only enable it for files
+                you trust.
+
+        Raises:
+            ValueError: If the file needs pickle and ``allow_pickle`` is False.
+        """
+        content = np.load(file=file, allow_pickle=allow_pickle)
+        try:
+            data_objs = content.get("storages")
+        except ValueError as exc:
+            if allow_pickle:
+                raise
+            raise ValueError(
+                f"File {file} stores pickled objects. Pass allow_pickle=True "
+                "(load_options={\"allow_pickle\": True} for convert) only if you "
+                "trust the file."
+            ) from exc
         if not data_objs:
             raise ValueError(f"File {file} is not compliant to data schema.")
         parent = ParentStorage(number_of_storages=len(data_objs))
@@ -69,9 +94,10 @@ class Load(LoadInterface, NpzInterface):
         file: typing.Union[str, typing.IO, Path],
         samples: int,
         offset: int,
+        allow_pickle: bool = False,
     ) -> ParentStorage:
         """Load chunk waveform data from file."""
-        parent = self.load(file)
+        parent = self.load(file, allow_pickle=allow_pickle)
         for idx, storage in enumerate(parent.storages):
             if offset + samples > len(storage.data):
                 raise ValueError(
@@ -82,9 +108,11 @@ class Load(LoadInterface, NpzInterface):
             storage.data = storage.data[offset : offset + samples]
         return parent
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(
+        self, file: typing.Union[str, typing.IO, Path], allow_pickle: bool = False
+    ) -> ParentStorage:
         """Load meta information only from wv file."""
-        parent = self.load(file)
+        parent = self.load(file, allow_pickle=allow_pickle)
         for storage in parent.storages:
             storage.data = np.empty((0, 0))
         return parent

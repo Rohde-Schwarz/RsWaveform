@@ -61,7 +61,7 @@ def test_save(mock_np: MagicMock, reference, meta):
 def test_load(reference, meta, reference_npz_file_name):
     loader = Load()
     loader.dtype = np.float16
-    parent_storage = loader.load(reference_npz_file_name)
+    parent_storage = loader.load(reference_npz_file_name, allow_pickle=True)
     storage = parent_storage.storages[0]
     assert np.array_equal(
         np.real(storage.data).astype(np.float16), np.real(reference).astype(np.float16)
@@ -87,7 +87,7 @@ def test_load_skip_i_is_none(mock_np, reference_npz_file_name, caplog):
     mock_np.load.return_value.get.return_value = [{"i": None}]
     loader = Load()
     loader.dtype = np.float16
-    loader.load(reference_npz_file_name)
+    loader.load(reference_npz_file_name, allow_pickle=True)
     assert caplog.record_tuples[0] == (
         "RsWaveform.npz.load",
         30,
@@ -105,7 +105,7 @@ def test_load_q_is_none(mock_np, reference_npz_file_name):
     mock_np.load.return_value.get.return_value = [{"i": real_values, "q": None}]
     loader = Load()
     loader.dtype = np.float16
-    parent_storage = loader.load(reference_npz_file_name)
+    parent_storage = loader.load(reference_npz_file_name, allow_pickle=True)
     storage = parent_storage.storages[0]
     assert np.array_equal(real_values, storage.data)
 
@@ -118,7 +118,7 @@ def test_load_skip_i_and_q_not_equal(mock_np, reference_npz_file_name, caplog):
     ]
     loader = Load()
     loader.dtype = np.float16
-    loader.load(reference_npz_file_name)
+    loader.load(reference_npz_file_name, allow_pickle=True)
     assert caplog.record_tuples[0] == (
         "RsWaveform.npz.load",
         30,
@@ -132,7 +132,9 @@ def test_load_skip_i_and_q_not_equal(mock_np, reference_npz_file_name, caplog):
 def test_load_in_chunks(reference, meta, reference_npz_file_name):
     loader = Load()
     loader.dtype = np.float16
-    parent_storage = loader.load_in_chunks(reference_npz_file_name, 1, 0)
+    parent_storage = loader.load_in_chunks(
+        reference_npz_file_name, 1, 0, allow_pickle=True
+    )
     storage = parent_storage.storages[0]
     assert np.array_equal(
         np.real(storage.data[:1]).astype(np.float16),
@@ -150,6 +152,25 @@ def test_load_in_chunks(reference, meta, reference_npz_file_name):
 def test_load_meta(meta, reference_npz_file_name):
     loader = Load()
     loader.dtype = np.float16
-    parent_storage = loader.load_meta(reference_npz_file_name)
+    parent_storage = loader.load_meta(reference_npz_file_name, allow_pickle=True)
     storage = parent_storage.storages[0]
     assert storage.meta == meta
+
+
+def test_load_refuses_pickled_file_by_default(reference_npz_file_name):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Load().load(reference_npz_file_name)
+
+
+def test_saved_file_roundtrips_with_opt_in(reference, meta, tmp_path):
+    storage = Storage()
+    storage.data = reference
+    storage.meta = meta
+    parent = ParentStorage()
+    parent.storages[0] = storage
+    path = str(tmp_path / "x.npz")
+    Save().save(path, parent)
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Load().load(path)
+    loaded = Load().load(path, allow_pickle=True)
+    assert loaded.storages[0].meta == meta
