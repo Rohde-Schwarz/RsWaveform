@@ -2,6 +2,10 @@
 
 ### 0.6.0 (unreleased)
 
+#### Removed
+
+- Python 3.9 (end of life since October 2025). RsWaveform now requires Python 3.10 or newer.
+
 #### Fixed
 
 - Loading a wv file is up to several hundred times faster (vectorized decoding, tag
