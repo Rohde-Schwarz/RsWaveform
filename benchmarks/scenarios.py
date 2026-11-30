@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import os
+import tempfile
 import time
 from typing import Callable, Dict
 
@@ -56,12 +58,47 @@ def build(samples: int) -> Dict[str, Callable[[], object]]:
         wf.save(buf)
         return buf
 
+    work = tempfile.mkdtemp(prefix="rswf_bench_")
+    os.chdir(work)  # 0.5.0 extracts iq.tar members into the current directory
+
+    def _tar_waveform(channels: int):
+        wf = RsWaveform.IqTar()
+        wf.parent_storage.storages = []
+        for channel in range(channels):
+            storage = RsWaveform.storage.Storage()
+            storage.data = iq * (1.0 - 0.1 * channel)
+            storage.meta["clock"] = 1e6
+            wf.parent_storage.add_storage(storage)
+        return wf
+
+    tar_files = {}
+    for channels in (1, 2):
+        path = os.path.join(work, f"bench{channels}.iq.tar")
+        _tar_waveform(channels).save(path)
+        tar_files[channels] = path
+
+    def iqtar_load():
+        return RsWaveform.IqTar(file=tar_files[1])
+
+    def iqtar_save():
+        _tar_waveform(1).save(os.path.join(work, "out1.iq.tar"))
+
+    def iqtar_load_2ch():
+        return RsWaveform.IqTar(file=tar_files[2])
+
+    def iqtar_save_2ch():
+        _tar_waveform(2).save(os.path.join(work, "out2.iq.tar"))
+
     return {
         "wv_load": wv_load,
         "wv_save": wv_save,
         "wv_meta": wv_meta,
         "iqw_load": iqw_load,
         "iqw_save": iqw_save,
+        "iqtar_load": iqtar_load,
+        "iqtar_save": iqtar_save,
+        "iqtar_load_2ch": iqtar_load_2ch,
+        "iqtar_save_2ch": iqtar_save_2ch,
     }
 
 

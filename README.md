@@ -126,12 +126,16 @@ Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` 
 
 | Operation | 0.5.0 | 0.6.0 |
 |-----------|------:|------:|
-| wv load | 2027 ms | 7 ms |
-| wv save | 26 ms | 54 ms |
-| iqw load | 263 ms | 4 ms |
-| iqw save | 378 ms | 9 ms |
+| wv load | 2330 ms | 6 ms |
+| wv save | 29 ms | 31 ms |
+| iqw load | 218 ms | 2 ms |
+| iqw save | 312 ms | 5 ms |
+| iq.tar load, 1 channel | 244 ms | 12 ms |
+| iq.tar save, 1 channel | 421 ms | 24 ms |
+| iq.tar load, 2 channels | 650 ms | 26 ms |
+| iq.tar save, 2 channels | 910 ms | 54 ms |
 
-wv save is slower than 0.5.0 because it now rounds half away from zero, clips, checks for non-finite values, and pads deterministically.
+Measured with `benchmarks/run.py` (1M samples, best of 7), 0.5.0 and 0.6.0 back to back on the same machine; see `benchmarks/results/before_full.json` and `after.json`. Timings vary by about 20% between runs. wv save is on par with 0.5.0 although it now also rounds half away from zero, clips and checks for non-finite values.
 
 ### Load iqw files
 
