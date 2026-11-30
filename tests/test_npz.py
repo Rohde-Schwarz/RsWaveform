@@ -92,6 +92,7 @@ def test_file_with_object_array_is_refused_by_default(tmp_path):
     with pytest.raises(ValueError):
         Load().load(path)
 
+
 def test_load(reference, meta, reference_npz_file_name):
     loader = Load()
     loader.dtype = np.float16

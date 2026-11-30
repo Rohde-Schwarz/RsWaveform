@@ -121,6 +121,7 @@ class Load(LoadInterface, NpzInterface):
                 '(load_options={"allow_pickle": True} for convert) only if you '
                 "trust the file."
             ) from exc
+
     def load_in_chunks(
         self,
         file: typing.Union[str, typing.IO, Path],
