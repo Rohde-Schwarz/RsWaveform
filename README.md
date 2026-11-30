@@ -108,13 +108,13 @@ from RsWaveform import WvWriter, convert, write_many
 
 with WvWriter("big.wv", clock=100e6) as writer:   # constant memory
     for block in blocks:
-        writer.append(block)
+        writer.write(block)
 
 convert("capture.iqw", "capture.wv")             # format detected from the suffix
 write_many(items, workers=4)                       # many files, shared header work
 ```
 
-`load_in_chunks` reads a window of a wv file without reading the whole file.
+`RsWaveform.load_in_chunks` reads a window of a wv file without reading the whole file.
 
 ### Payload codecs
 

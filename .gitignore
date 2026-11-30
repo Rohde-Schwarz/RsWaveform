@@ -146,3 +146,4 @@ pylint.json
 flake8.json
 report.xml
 tmp/
+.codegraph/
