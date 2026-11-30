@@ -37,7 +37,9 @@ def test_manifest_matches_files():
         pytest.skip("no manifest.sha256 in the corpus")
     for line in manifest.read_text().splitlines():
         digest, _, name = line.partition("  ")
-        assert hashlib.sha256((manifest.parent / name).read_bytes()).hexdigest() == digest
+        assert (
+            hashlib.sha256((manifest.parent / name).read_bytes()).hexdigest() == digest
+        )
 
 
 @pytest.mark.parametrize("path", _files("**/*.wv"), ids=lambda p: p.name)
