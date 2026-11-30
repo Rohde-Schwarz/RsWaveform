@@ -280,7 +280,7 @@ class Load(LoadInterface):
         """Extract the I (start=0) or Q (start=1) int16 values as bytes."""
         _deprecated("_extract_pairs")
         values = np.frombuffer(buf, dtype="<i2")
-        pairs = values[: len(values) // 2 * 2].reshape(-1, 2)
+        pairs: np.ndarray = values[: len(values) // 2 * 2].reshape(-1, 2)
         if length and length <= len(pairs):
             first = min(offset, len(pairs) - length)
             pairs = pairs[first : first + length]
