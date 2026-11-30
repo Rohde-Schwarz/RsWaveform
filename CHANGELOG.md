@@ -30,6 +30,9 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   `pickle` when `msgpack` is not installed; they raise `ValueError` unless
   `allow_pickle=True` is passed.
 - CI runs a security check (`bandit`, `pip-audit`) and creates an SBOM (CycloneDX).
+- New optional extra `iqtar-secure`: with `defusedxml` installed, the iq.tar XML is
+  parsed with it. Without it, DOCTYPE and ENTITY declarations are still rejected.
+
 #### Removed
 
 - Python 3.9 (end of life since October 2025). RsWaveform now requires Python 3.10 or newer.

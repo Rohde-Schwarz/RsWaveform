@@ -21,6 +21,11 @@ from ..storage import Storage
 from ..utility.file_handling import read_file_handle_tar
 from ..utility.meta_utils import map_meta_information_name
 
+try:  # optional hardening: pip install RsWaveform[iqtar-secure]
+    from defusedxml import ElementTree as _DEFUSED_ET
+except ImportError:  # pragma: no cover - depends on the environment
+    _DEFUSED_ET = None
+
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
@@ -125,9 +130,12 @@ class Load(LoadInterface):
         if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
             raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
         try:
-            # Expat does not resolve external entities and limits entity expansion.
+            if _DEFUSED_ET is not None:
+                return _DEFUSED_ET.fromstring(content)
+            # DOCTYPE/ENTITY are rejected above and Expat does not resolve external
+            # entities; defusedxml (extra iqtar-secure) adds further checks.
             return ET.fromstring(content)  # nosec B314
-        except ET.ParseError as exc:
+        except (ET.ParseError, ValueError) as exc:
             raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
 
     def _split_data_via_tags(self, content: bytes, strict: bool = False) -> dict:

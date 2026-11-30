@@ -26,6 +26,17 @@ $ pip install RsWaveform
 
 You need at least Python 3.10.
 
+If you load iq.tar files from untrusted sources, install the `iqtar-secure` extra:
+
+```sh
+$ pip install "RsWaveform[iqtar-secure]"
+```
+
+With it, the iq.tar XML is parsed with [defusedxml](https://pypi.org/project/defusedxml/).
+Without it, RsWaveform uses the standard library parser and rejects DOCTYPE and ENTITY
+declarations itself, which blocks entity expansion attacks; defusedxml adds further
+protection against malicious XML.
+
 ## Setup environment
 
 To set up your environment, just run

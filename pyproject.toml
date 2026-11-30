@@ -31,6 +31,7 @@ docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
 test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-mock"]
 jit = ["numba"]
 msgpack = ["msgpack", "msgpack-numpy"]
+iqtar-secure = ["defusedxml"]
 
 [build-system]
 requires = ["setuptools>=60", "wheel", "setuptools-scm>=8.0"]
