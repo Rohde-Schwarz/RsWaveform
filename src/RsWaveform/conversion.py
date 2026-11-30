@@ -71,7 +71,9 @@ def convert(
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:
     def convert_files(
-        source: typing.Union[str, Path], target: typing.Union[str, Path], **meta: typing.Any
+        source: typing.Union[str, Path],
+        target: typing.Union[str, Path],
+        **meta: typing.Any,
     ) -> None:
         convert(
             source,

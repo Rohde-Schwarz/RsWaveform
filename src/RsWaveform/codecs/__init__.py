@@ -58,7 +58,7 @@ class IdentityCodec:
 _LOCK = threading.RLock()
 _REGISTERED: typing.Dict[str, PayloadCodec] = {}
 _DISCOVERED: typing.Optional[typing.Dict[str, PayloadCodec]] = None
-_BUILTIN: typing.Dict[str, PayloadCodec] = {"WAVEFORM": IdentityCodec()}
+_BUILTIN: typing.Dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
 
 
 def _entry_points() -> typing.Iterable[typing.Any]:
@@ -67,7 +67,7 @@ def _entry_points() -> typing.Iterable[typing.Any]:
     eps = metadata.entry_points()
     if hasattr(eps, "select"):
         return eps.select(group=ENTRY_POINT_GROUP)
-    return eps.get(ENTRY_POINT_GROUP, [])  # type: ignore[union-attr]
+    return typing.cast(typing.Any, eps).get(ENTRY_POINT_GROUP, [])
 
 
 def _validate(codec: typing.Any) -> PayloadCodec:
@@ -95,7 +95,9 @@ def _discover() -> typing.Dict[str, PayloadCodec]:
     for entry in _entry_points():
         try:
             codec = _validate(entry.load())
-        except Exception as exc:  # noqa: BLE001 - a broken plugin must not break loading
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - a broken plugin must not break loading
             warnings.warn(
                 f"ignoring codec entry point {entry.name!r}: {exc}", RuntimeWarning
             )

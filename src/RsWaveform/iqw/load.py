@@ -65,4 +65,4 @@ class Load(LoadInterface):
     def _extract_pairs(buf: bytes, start: int = 0) -> bytes:
         """Extract the I (start=0) or Q (start=1) float32 values as bytes."""
         values = np.frombuffer(buf, dtype="<f4")
-        return values[start :: 2].tobytes()
+        return values[start::2].tobytes()

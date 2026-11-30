@@ -111,4 +111,3 @@ def iter_tags(
 def parse(buf: typing.Any) -> typing.List[Tag]:
     """Return all tags of a complete wv buffer."""
     return list(iter_tags(buf))
-

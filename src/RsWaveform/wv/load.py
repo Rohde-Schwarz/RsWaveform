@@ -196,7 +196,9 @@ class Load(LoadInterface):
     ) -> ParentStorage:
         """Load chunk waveform data from file."""
         with read_file_handle(file) as fp:
-            tag_list, payload_start, payload_len, consumed, header = self._read_header(fp)
+            tag_list, payload_start, payload_len, consumed, header = self._read_header(
+                fp
+            )
             if tag_list[-1].name == "WWAVEFORM":
                 raise ValueError("chunked loading is not supported for encrypted data")
             total = payload_len // 4
@@ -312,7 +314,9 @@ class Load(LoadInterface):
         for tag in tag_list:
             if tag.binary and tag.name == "CONTROL LIST WIDTH4" and samples is not None:
                 raw = bytes(content[tag.start : tag.end])
-                return {"control_list": unpack_bytes_to_bool_array(raw, _to_int(samples))}
+                return {
+                    "control_list": unpack_bytes_to_bool_array(raw, _to_int(samples))
+                }
         return {}
 
     @staticmethod
@@ -471,4 +475,3 @@ def _seekable(fp: typing.IO) -> bool:
         return bool(fp.seekable())
     except (AttributeError, ValueError):
         return False
-

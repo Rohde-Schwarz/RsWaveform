@@ -26,7 +26,7 @@ _LEGACY_WRITER_NAME = "Python iq.tar Writer"
 _FLOAT_TYPES = {"float32": "<f4", "float64": "<f8"}
 
 
-def _writer_name(meta: typing.Mapping) -> str:
+def _writer_name(meta: typing.Any) -> str:
     from .. import __version__
 
     name = str(meta.get("name") or "")
@@ -123,9 +123,7 @@ class Save(SaveInterface):
         )
         file.write(line.encode("utf-8"))
 
-    def _build_xml(
-        self, data: ParentStorage, data_type: str, filename: str
-    ) -> bytes:
+    def _build_xml(self, data: ParentStorage, data_type: str, filename: str) -> bytes:
         first = data.storages[0]
         with io.BytesIO() as xml_file:
             self._write_overhead(xml_file, _writer_name(first.meta))

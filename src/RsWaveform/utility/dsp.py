@@ -31,7 +31,9 @@ def calculate_rms(data: np.ndarray) -> np.ndarray:
     """Calculate root-mean-square (RMS) value in dB."""
     samples = np.asarray(data)
     if np.iscomplexobj(samples):
-        power = np.mean(samples.real.astype(np.float64) ** 2 + samples.imag.astype(np.float64) ** 2)
+        power = np.mean(
+            samples.real.astype(np.float64) ** 2 + samples.imag.astype(np.float64) ** 2
+        )
     else:
         power = np.mean(samples.astype(np.float64) ** 2)
     return convert_to_db(np.sqrt(power))

@@ -14,7 +14,9 @@ if typing.TYPE_CHECKING:
 
 def is_stream(file: typing.Any) -> bool:
     """Return True for file-like objects (anything with read or write)."""
-    return isinstance(file, io.IOBase) or hasattr(file, "read") or hasattr(file, "write")
+    return (
+        isinstance(file, io.IOBase) or hasattr(file, "read") or hasattr(file, "write")
+    )
 
 
 @contextmanager

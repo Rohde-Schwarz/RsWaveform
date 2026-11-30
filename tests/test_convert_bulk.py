@@ -31,12 +31,12 @@ def test_iqw_to_iqtar_to_wv_chain(tmp_path):
 
     convert_module.iqtar2wv(tmp_path / "a.iq.tar", tmp_path / "a.wv")
     back_wv = RsWaveform.RsWaveform(file=str(tmp_path / "a.wv"))
-    np.testing.assert_allclose(back_wv.data[0], iq, atol=2 ** -15)
+    np.testing.assert_allclose(back_wv.data[0], iq, atol=2**-15)
     assert back_wv.meta[0]["clock"] == 1e6
 
     convert_module.wv2iqw(tmp_path / "a.wv", tmp_path / "b.iqw")
     again = RsWaveform.Iqw(file=str(tmp_path / "b.iqw"))
-    np.testing.assert_allclose(again.data[0], iq, atol=2 ** -15)
+    np.testing.assert_allclose(again.data[0], iq, atol=2**-15)
 
 
 def test_unknown_suffix_and_format():

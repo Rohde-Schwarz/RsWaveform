@@ -59,7 +59,9 @@ class WvWriter:
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
         self._fp: typing.IO = (
-            open(file, "wb") if self._owns else typing.cast(typing.IO, file)
+            open(typing.cast(str, file), "wb")
+            if self._owns
+            else typing.cast(typing.IO, file)
         )
         self._seekable = self._can_seek(self._fp)
         if samples is None and not self._seekable:
@@ -123,7 +125,8 @@ class WvWriter:
             return
         if self._declared is not None and self._count + samples.size > self._declared:
             raise ValueError("more samples written than declared")
-        codes = encode_int16_iq(samples, self._scale, self._rounding)  # type: ignore[arg-type]
+        rounding = typing.cast(typing.Any, self._rounding)
+        codes = encode_int16_iq(samples, self._scale, rounding)
         if not self._level_known():
             flat = samples if np.iscomplexobj(samples) else samples + 0j
             magnitude = np.abs(flat.astype(np.complex128))

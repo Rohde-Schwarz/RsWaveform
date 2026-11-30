@@ -9,9 +9,9 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 
 from . import iqtar, iqw, wv
-from .load_interface import LoadInterface
 from .conversion import convert
 from .formats.int16_iq import FULL_SCALE
+from .load_interface import LoadInterface
 from .meta import Meta
 from .parent_storage import ParentStorage
 from .save_interface import SaveInterface
@@ -78,7 +78,9 @@ class RsWaveform(object):
         if meta:
             self._parent_storage.storages[0].meta.update(meta)
 
-    def load(self, file: typing.Union[str, typing.IO, Path], **options: typing.Any) -> None:
+    def load(
+        self, file: typing.Union[str, typing.IO, Path], **options: typing.Any
+    ) -> None:
         """Load a waveform file with a set loader class.
 
         ``options`` (for example ``strict=True`` or ``dtype=np.complex128``) are
@@ -183,10 +185,13 @@ class Iqw(RsWaveform, object):
         super().__init__(load, save, file, nr_samples, samples_offset, False)
 
     def save(
-        self, file: typing.Union[str, typing.IO, Path], scale: float = 1.0
+        self,
+        file: typing.Union[str, typing.IO, Path],
+        scale: float = 1.0,
+        **options: typing.Any,
     ) -> None:
-        """Saver an iqw file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale)
+        """Save an iqw file with a set saver class."""
+        self.saver.save(file, self._parent_storage, scale, **options)
 
 
 class IqTar(RsWaveform, object):
@@ -205,10 +210,13 @@ class IqTar(RsWaveform, object):
         super().__init__(load, save, file, nr_samples, samples_offset, only_meta_data)
 
     def save(
-        self, file: typing.Union[str, typing.IO, Path], scale: float = 1.0
+        self,
+        file: typing.Union[str, typing.IO, Path],
+        scale: float = 1.0,
+        **options: typing.Any,
     ) -> None:
-        """Saver an iqw file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale)
+        """Save an iq.tar file with a set saver class."""
+        self.saver.save(file, self._parent_storage, scale, **options)
 
 
 __all__ = [

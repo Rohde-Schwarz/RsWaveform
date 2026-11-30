@@ -46,7 +46,10 @@ def write_many(
 
     def one(item: Item) -> Path:
         path, data = item[0], item[1]
-        meta = {**common_meta, **(item[2] if len(item) == 3 else {})}  # type: ignore[misc]
+        extra: typing.Mapping[str, typing.Any] = {}
+        if len(item) == 3:
+            extra = item[2]  # type: ignore[misc]
+        meta = {**common_meta, **extra}
         parent = ParentStorage()
         storage = Storage()
         storage.data = np.asarray(data)

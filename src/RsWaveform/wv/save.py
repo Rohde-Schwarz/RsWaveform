@@ -61,7 +61,8 @@ class Save(SaveInterface):
         if encrypted and type(self)._prepare_data is Save._prepare_data:
             codec = get_codec("WWAVEFORM")
             return np.frombuffer(
-                codec.encode(prepared.tobytes(), storage.meta), dtype="<i2"
+                codec.encode(prepared.tobytes(), typing.cast(typing.Any, storage.meta)),
+                dtype="<i2",
             )
         return prepared
 
@@ -193,7 +194,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_level_offset(file: typing.IO, data: Storage):
-        def invert_values(value: float) -> float:
+        def invert_values(value: typing.Any) -> typing.Any:
             if not np.isfinite(value):
                 return 0.0
             if value != 0.0:

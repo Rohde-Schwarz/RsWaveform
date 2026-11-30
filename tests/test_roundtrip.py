@@ -20,7 +20,6 @@ NAMES = ["single", "single_odd"]
 # Removed by RW-04/RW-05 once the symmetric 32767 mapping lands.
 
 
-
 @pytest.mark.parametrize("name", NAMES)
 def test_golden_decode_matches_codes(name):
     codes = np.load(GOLDENS / f"{name}.codes.npy")
@@ -55,4 +54,3 @@ def test_codes_roundtrip_through_numpy_and_back():
     second.data[0] = np.array(first.data[0])
     second.meta[0]["clock"] = 1e6
     np.testing.assert_array_equal(payload_codes(second.tobytes()), codes)
-

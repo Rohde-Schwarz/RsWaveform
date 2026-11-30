@@ -46,5 +46,3 @@ def test_normalize():
     data = get_array()
     normalized = dsp.normalize(data, reference)
     assert np.max(np.abs(normalized)) == reference
-
-

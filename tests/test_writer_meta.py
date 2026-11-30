@@ -95,21 +95,18 @@ def test_mwv_segments_keep_their_order_and_mode_tags(tmp_path):
 
 
 def test_constructor_kwargs_populate_meta():
-    wf = RsWaveform.RsWaveform(clock=1e9, comment='hello')
+    wf = RsWaveform.RsWaveform(clock=1e9, comment="hello")
     assert wf.meta[0].clock == 1e9
-    assert wf.meta[0]['comment'] == 'hello'
-
+    assert wf.meta[0]["comment"] == "hello"
 
 
 def test_marker_key_with_spaces_is_accepted():
     wf = _wave()
-    wf.meta[0].marker.update({'marker list 1': [[0, 1], [4, 0]]})
-    assert b'{MARKER LIST 1: 0:1;4:0}' in _save(wf)
-
+    wf.meta[0].marker.update({"marker list 1": [[0, 1], [4, 0]]})
+    assert b"{MARKER LIST 1: 0:1;4:0}" in _save(wf)
 
 
 def test_default_meta_is_not_shared_between_instances():
     first = RsWaveform.RsWaveform()
-    first.meta[0].marker.update({'marker_list_1': [[0, 1]]})
+    first.meta[0].marker.update({"marker_list_1": [[0, 1]]})
     assert RsWaveform.RsWaveform().meta[0].marker == {}
-

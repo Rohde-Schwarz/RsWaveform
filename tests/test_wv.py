@@ -99,13 +99,9 @@ def test_loader(reference_waveform_file_name, meta, reference):
     data = parent_storage.storages[0].data
     assert data == pytest.approx(reference, rel=0.001)
     real_valued = np.real(data).astype(np.float16)
-    assert real_valued == pytest.approx(
-        np.real(reference).astype(np.float16), rel=2e-3
-    )
+    assert real_valued == pytest.approx(np.real(reference).astype(np.float16), rel=2e-3)
     imag_valued = np.imag(data).astype(np.float16)
-    assert imag_valued == pytest.approx(
-        np.imag(reference).astype(np.float16), rel=2e-3
-    )
+    assert imag_valued == pytest.approx(np.imag(reference).astype(np.float16), rel=2e-3)
     obtained_meta = parent_storage.storages[0].meta.copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
     ref_meta = meta.copy()

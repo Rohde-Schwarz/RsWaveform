@@ -187,7 +187,9 @@ class Load(LoadInterface):
 
     @staticmethod
     def _read_xml(tar) -> bytes:
-        xml_names = [m.name for m in tar.getmembers() if m.name.lower().endswith(".xml")]
+        xml_names = [
+            m.name for m in tar.getmembers() if m.name.lower().endswith(".xml")
+        ]
         if not xml_names:
             raise IqTarParseError("the iq.tar archive contains no XML file")
         handle = tar.extractfile(xml_names[0])
@@ -232,7 +234,7 @@ class Load(LoadInterface):
         if raw.size % (per_sample * channels):
             raise IqTarParseError("the binary size does not match the channel layout")
         real_type = np.float32 if np.dtype(dtype) == np.complex64 else np.float64
-        values = raw.astype(real_type)
+        values: typing.Any = raw.astype(real_type)
         if bits:
             values /= real_type(2 ** (bits - 1))
         scaling = float(meta.get("scalingfactor", 1) or 1)
@@ -259,7 +261,7 @@ class Load(LoadInterface):
     def _scale_data(data: np.ndarray, meta: dict) -> np.ndarray:
         scaling_factor = meta.get("scalingfactor", 1)
         if scaling_factor != 1:
-            data = scaling_factor * data
+            data = float(scaling_factor) * data
         return data
 
     def _read(
@@ -315,7 +317,9 @@ class Load(LoadInterface):
             binary_file_name = meta.pop("datafilename", None)
             if binary_file_name is None:
                 raise IqTarParseError("the iq.tar XML has no DataFilename")
-            wire, bits = _WIRE_TYPES.get(str(meta.get("datatype", "float32")), ("<f4", 0))
+            wire, bits = _WIRE_TYPES.get(
+                str(meta.get("datatype", "float32")), ("<f4", 0)
+            )
             fmt = str(meta.get("format", "complex")).lower()
             sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
             with self._open_member(tar, binary_file_name) as handle:
@@ -328,4 +332,3 @@ class Load(LoadInterface):
         storage.meta = Meta(**meta)
         parent_storage.storages = [storage]
         return parent_storage
-
