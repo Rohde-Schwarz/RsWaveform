@@ -29,8 +29,8 @@ def test_import_surface():
 
 def test_constructor_and_save_signatures():
     params = list(inspect.signature(RsWaveform.RsWaveform.__init__).parameters)
-    assert params == ["self", "load", "save", "file", "nr_samples",
-                      "samples_offset", "only_meta_data"]  # fmt: skip
+    assert params[:7] == ["self", "load", "save", "file", "nr_samples",
+                          "samples_offset", "only_meta_data"]  # fmt: skip
     save_params = list(inspect.signature(RsWaveform.RsWaveform.save).parameters)
     assert save_params[:3] == ["self", "file", "scale"]  # extra options are additive
 

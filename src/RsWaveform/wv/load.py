@@ -296,6 +296,9 @@ class Load(LoadInterface):
                 extracted[_key(tag.name)] = value
             elif re.fullmatch(r"MWV_SEGMENT\d+_COMMENT", tag.name):
                 extracted[_key(tag.name)] = value
+            elif tag.name in ("MWV_SEGMENT_CLOCK_MODE", "MWV_SEGMENT_LEVEL_MODE"):
+                if value.strip().upper() != b"UNCHANGED":  # default stays implicit
+                    extracted[_key(tag.name)] = value
             elif not tag.name.startswith("MWV_SEGMENT"):
                 unknown.append((tag.name, value))
         if unknown:

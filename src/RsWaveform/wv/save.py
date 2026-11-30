@@ -120,8 +120,13 @@ class Save(SaveInterface):
             self._write_mwv_segment_count(header, datas)
             self._write_mwv_segment_length(header, datas.storages)
             self._write_mwv_segment_start(header, datas.storages)
-            self._write_mwv_clock_mode(header)
-            self._write_mwv_level_mode(header)
+            first_meta = datas.storages[0].meta
+            self._write_mwv_clock_mode(
+                header, str(first_meta.get("mwv_segment_clock_mode") or "UNCHANGED")
+            )
+            self._write_mwv_level_mode(
+                header, str(first_meta.get("mwv_segment_level_mode") or "UNCHANGED")
+            )
 
             self._write_mwv_clock(header, datas.storages)
             self._write_mwv_segment_level_offs(header, datas.storages)
@@ -173,19 +178,36 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
+    def _level_offs_from_meta(meta: typing.Any) -> typing.Tuple[typing.Any, typing.Any]:
+        """Return (rms, peak) from ``rms``/``peak`` or a ``level_offs`` entry."""
+        rms, peak = meta.get("rms"), meta.get("peak")
+        explicit = meta.get("level_offs", meta.get("level offs"))
+        if explicit is not None:
+            if isinstance(explicit, (str, bytes)):
+                text = explicit.decode() if isinstance(explicit, bytes) else explicit
+                explicit = text.split(",")
+            from_entry_rms, from_entry_peak = (float(v) for v in explicit)
+            rms = from_entry_rms if rms is None else rms
+            peak = from_entry_peak if peak is None else peak
+        return rms, peak
+
+    @staticmethod
     def _write_level_offset(file: typing.IO, data: Storage):
         def invert_values(value: float) -> float:
+            if not np.isfinite(value):
+                return 0.0
             if value != 0.0:
                 value = value * -1
             return value
 
-        peak = data.meta.get("peak")
-        rms = data.meta.get("rms")
+        rms, peak = Save._level_offs_from_meta(data.meta)
+        if len(data.data) == 0 and (rms is None or peak is None):
+            return  # metadata-only file: do not invent a level
         if peak is None:
             peak = invert_values(calculate_peak(data.data))
         if rms is None:
             rms = invert_values(calculate_rms(data.data))
-        line = f"{{LEVEL OFFS:{rms:.6f},{peak:.6f}}}"
+        line = f"{{LEVEL OFFS:{float(rms):.6f},{float(peak):.6f}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -210,19 +232,15 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_marker(file: typing.IO, data: Storage):
-        marker_keys = [
-            key for key in data.meta.get("marker", {}) if key.startswith("marker_list")
-        ]
-        if not marker_keys:
-            return
-        for marker in marker_keys:
+        markers = data.meta.get("marker", {})
+        for key in markers:
+            name = str(key).lower().replace(" ", "_")  # accept "marker list 1" too
+            if not name.startswith("marker_list"):
+                continue
             marker_string = ";".join(
-                [
-                    ":".join([str(el) for el in entry])
-                    for entry in data.meta["marker"][marker]
-                ]
+                ":".join(str(el) for el in entry) for entry in markers[key]
             )
-            line = f"{{{marker.replace('_', ' ').upper()}: {marker_string}}}"
+            line = f"{{{name.replace('_', ' ').upper()}: {marker_string}}}"
             file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -321,8 +339,16 @@ class Save(SaveInterface):
     def _write_mwv_segment_level_offs(file: typing.IO, datas: typing.List[Storage]):
         level_offs = []
         for data in datas:
-            level_offs.append(str(data.meta.get("rms", 0)))
-            level_offs.append(str(data.meta.get("peak", 0)))
+            rms, peak = Save._level_offs_from_meta(data.meta)
+            if (rms is None or peak is None) and len(data.data):
+                if peak is None:
+                    peak = calculate_peak(data.data)
+                    peak = -peak if np.isfinite(peak) else 0.0
+                if rms is None:
+                    rms = calculate_rms(data.data)
+                    rms = -rms if np.isfinite(rms) else 0.0
+            level_offs.append(str(float(rms or 0)))
+            level_offs.append(str(float(peak or 0)))
         line = f"{{MWV_SEGMENT_LEVEL_OFFS:{','.join(level_offs)}}}"
         file.write(line.encode("utf-8"))
 

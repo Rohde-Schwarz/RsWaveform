@@ -45,8 +45,13 @@ class RsWaveform(object):
         nr_samples: typing.Union[None, int] = None,
         samples_offset: typing.Union[None, int] = None,
         only_meta_data: bool = False,
+        **meta: typing.Any,
     ) -> None:
-        """Initialize an R&S Waveform class."""
+        """Initialize an R&S Waveform class.
+
+        Additional keyword arguments populate the metadata of the first storage,
+        for example ``RsWaveform(clock=1e9)``.
+        """
         if not issubclass(load, LoadInterface):
             raise ValueError(f"Loader is not of type {type(LoadInterface)}")
         if not issubclass(save, SaveInterface):
@@ -67,6 +72,8 @@ class RsWaveform(object):
                     )
             else:
                 self.load_meta(file)
+        if meta:
+            self._parent_storage.storages[0].meta.update(meta)
 
     def load(self, file: typing.Union[str, typing.IO, Path], **options: typing.Any) -> None:
         """Load a waveform file with a set loader class.
