@@ -145,3 +145,12 @@ def test_register_validates_and_rejects_duplicates(rot_codec):
 def test_builtin_plain_codec_and_tag_listing():
     assert "WAVEFORM" in codecs.available_tags()
     assert codecs.get_codec("waveform").decode(b"ab", {}) == b"ab"
+
+
+def test_tag_names_may_contain_slashes_and_other_punctuation():
+    """Real instrument files write tags such as FW/SW VERSION."""
+    from RsWaveform.wv import _container
+
+    data = b"{TYPE:SMU-WV,0}{FW/SW VERSION:5.50.072 beta}{WAVEFORM-5:#\x01\x00\x02\x00}"
+    names = [tag.name for tag in _container.iter_tags(data)]
+    assert "FW/SW VERSION" in names

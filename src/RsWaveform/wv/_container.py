@@ -12,7 +12,7 @@ import typing
 
 from ..errors import WvParseError
 
-_OPEN = re.compile(rb"\{([A-Za-z0-9_ .]+?)(?:-(\d+))?:")
+_OPEN = re.compile(rb"\{([^{}:\x00-\x1f\x80-\xff]{1,64}?)(?:-(\d+))?:")
 _WAVEFORM_NAMES = ("WAVEFORM", "WWAVEFORM")
 _SKIP = b" \t\r\n\x00"
 
