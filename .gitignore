@@ -147,3 +147,5 @@ flake8.json
 report.xml
 tmp/
 .codegraph/
+
+sbom/
