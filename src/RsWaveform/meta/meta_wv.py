@@ -1,6 +1,7 @@
 """WV meta data for Storage container."""
 
 import datetime
+import copy
 import typing
 
 import numpy as np
@@ -17,7 +18,7 @@ class MetaWv(MetaBase):
         if no_defaults:
             values = {}
         else:
-            values = META_WV_DEFAULTS.copy()
+            values = copy.deepcopy(META_WV_DEFAULTS)
         values.update(kwargs)
         MetaBase.__init__(self, values)
 

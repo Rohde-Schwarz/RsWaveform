@@ -106,3 +106,10 @@ def test_marker_key_with_spaces_is_accepted():
     wf.meta[0].marker.update({'marker list 1': [[0, 1], [4, 0]]})
     assert b'{MARKER LIST 1: 0:1;4:0}' in _save(wf)
 
+
+
+def test_default_meta_is_not_shared_between_instances():
+    first = RsWaveform.RsWaveform()
+    first.meta[0].marker.update({'marker_list_1': [[0, 1]]})
+    assert RsWaveform.RsWaveform().meta[0].marker == {}
+
