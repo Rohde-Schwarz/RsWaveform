@@ -33,30 +33,64 @@ def meta() -> Meta:
     )
 
 
-@patch("RsWaveform.npz.save.np")
-def test_save(mock_np: MagicMock, reference, meta):
-    mock_np.real = np.real
-    mock_np.imag = np.imag
-    mock_np.iinfo = np.iinfo
-    parent_storage = ParentStorage()
+def _parent(reference, meta) -> ParentStorage:
     storage = Storage()
     storage.data = reference
     storage.meta = meta
-    parent_storage.storages[0] = storage
+    parent = ParentStorage()
+    parent.storages[0] = storage
+    return parent
+
+
+def test_save_writes_plain_arrays_without_pickle(reference, meta, tmp_path):
+    path = tmp_path / "x.npz"
     saver = Save()
     saver.dtype = np.float16
-    filename = "test.npz"
-    saver.save(filename, parent_storage)
-    call_args = mock_np.savez_compressed.call_args[1]
-    assert filename == call_args.get("file")
-    assert np.array_equal(
-        np.real(reference).astype(np.float16), call_args.get("storages")[0]["i"]
-    )
-    assert np.array_equal(
-        np.imag(reference).astype(np.float16), call_args.get("storages")[0]["q"]
-    )
-    assert meta._items == call_args.get("storages")[0]["meta"]  # pylint: disable=W0212
+    saver.save(str(path), _parent(reference, meta))
+    with np.load(path, allow_pickle=False) as content:
+        assert all(content[name].dtype != object for name in content.files)
+        assert np.array_equal(content["i_0"], np.real(reference).astype(np.float16))
+        assert np.array_equal(content["q_0"], np.imag(reference).astype(np.float16))
 
+
+def test_saved_file_loads_without_opt_in(reference, meta, tmp_path):
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(reference, meta))
+    loaded = Load().load(path)
+    assert loaded.storages[0].meta == meta
+    assert np.allclose(loaded.storages[0].data, reference, atol=1e-3)
+
+
+def test_meta_with_bytes_tuples_and_datetime_round_trips(reference, tmp_path):
+    meta = Meta(no_defaults=True)
+    meta["unknown_tags"] = [("FOO", b"\x00\xff")]
+    meta["date"] = datetime(2024, 5, 6, 7, 8, 9)
+    meta["clock"] = np.float64(1e6)
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(reference, meta))
+    loaded = Load().load(path).storages[0].meta
+    assert loaded["unknown_tags"] == [("FOO", b"\x00\xff")]
+    assert loaded["date"] == datetime(2024, 5, 6, 7, 8, 9)
+    assert loaded["clock"] == 1e6
+
+
+def test_unstorable_meta_value_is_rejected(reference, tmp_path):
+    meta = Meta(no_defaults=True)
+    meta["bad"] = object()
+    with pytest.raises(TypeError):
+        Save().save(str(tmp_path / "x.npz"), _parent(reference, meta))
+
+
+def test_file_with_object_array_is_refused_by_default(tmp_path):
+    path = str(tmp_path / "evil.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([{"x": 1}], dtype=object),
+    )
+    with pytest.raises(ValueError):
+        Load().load(path)
 
 def test_load(reference, meta, reference_npz_file_name):
     loader = Load()
@@ -160,17 +194,3 @@ def test_load_meta(meta, reference_npz_file_name):
 def test_load_refuses_pickled_file_by_default(reference_npz_file_name):
     with pytest.raises(ValueError, match="allow_pickle=True"):
         Load().load(reference_npz_file_name)
-
-
-def test_saved_file_roundtrips_with_opt_in(reference, meta, tmp_path):
-    storage = Storage()
-    storage.data = reference
-    storage.meta = meta
-    parent = ParentStorage()
-    parent.storages[0] = storage
-    path = str(tmp_path / "x.npz")
-    Save().save(path, parent)
-    with pytest.raises(ValueError, match="allow_pickle=True"):
-        Load().load(path)
-    loaded = Load().load(path, allow_pickle=True)
-    assert loaded.storages[0].meta == meta

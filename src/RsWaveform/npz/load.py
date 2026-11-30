@@ -11,7 +11,9 @@ from ..load_interface import LoadInterface
 from ..meta import Meta
 from ..parent_storage import ParentStorage
 from ..storage import Storage
+from . import meta_json
 from .npz_inteface import NpzInterface
+from .save import FORMAT_ID
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -30,28 +32,25 @@ class Load(LoadInterface, NpzInterface):
     ) -> ParentStorage:
         """Load waveform data from npz file.
 
-        Files written by RsWaveform store their metadata as pickled objects.
-        Unpickling can execute arbitrary code, so it is off by default.
+        Files written by RsWaveform 0.6 and newer hold plain arrays and JSON meta
+        data and need no pickle. Files from older versions store their meta data
+        as pickled objects. Unpickling can execute arbitrary code, so it is off by
+        default.
 
         Args:
             file: The npz file.
-            allow_pickle: Allow unpickling object arrays. Only enable it for files
-                you trust.
+            allow_pickle: Allow unpickling object arrays of files written by older
+                versions. Only enable it for files you trust.
 
         Raises:
-            ValueError: If the file needs pickle and ``allow_pickle`` is False.
+            ValueError: If the file is an old file that needs pickle and
+                ``allow_pickle`` is False, or if it does not match the schema.
         """
         content = np.load(file=file, allow_pickle=allow_pickle)
-        try:
-            data_objs = content.get("storages")
-        except ValueError as exc:
-            if allow_pickle:
-                raise
-            raise ValueError(
-                f"File {file} stores pickled objects. Pass allow_pickle=True "
-                "(load_options={\"allow_pickle\": True} for convert) only if you "
-                "trust the file."
-            ) from exc
+        if "format" in content:
+            data_objs = self._read_entries(content, file)
+        else:
+            data_objs = self._read_legacy_entries(content, file, allow_pickle)
         if not data_objs:
             raise ValueError(f"File {file} is not compliant to data schema.")
         parent = ParentStorage(number_of_storages=len(data_objs))
@@ -89,6 +88,39 @@ class Load(LoadInterface, NpzInterface):
             parent.storages[idx] = storage
         return parent
 
+    @staticmethod
+    def _read_entries(content: typing.Any, file: typing.Any) -> list:
+        """Read the pickle-free layout (``i_<n>``, ``q_<n>``, ``meta_<n>``)."""
+        if str(content["format"]) != FORMAT_ID:
+            raise ValueError(f"File {file} has an unknown npz format.")
+        entries = []
+        for index in range(int(content["count"])):
+            entry: typing.Dict[str, typing.Any] = {}
+            if f"i_{index}" in content:
+                entry["i"] = content[f"i_{index}"]
+            if f"q_{index}" in content:
+                entry["q"] = content[f"q_{index}"]
+            if f"meta_{index}" in content:
+                entry["meta"] = meta_json.loads(str(content[f"meta_{index}"]))
+            entries.append(entry)
+        return entries
+
+    @staticmethod
+    def _read_legacy_entries(
+        content: typing.Any, file: typing.Any, allow_pickle: bool
+    ) -> typing.Any:
+        """Read the layout of RsWaveform <= 0.5 (a pickled list of dicts)."""
+        try:
+            return content.get("storages")
+        except ValueError as exc:
+            if allow_pickle:
+                raise
+            raise ValueError(
+                f"File {file} was written by RsWaveform 0.5 or older and stores "
+                "pickled objects. Pass allow_pickle=True "
+                '(load_options={"allow_pickle": True} for convert) only if you '
+                "trust the file."
+            ) from exc
     def load_in_chunks(
         self,
         file: typing.Union[str, typing.IO, Path],

@@ -8,10 +8,14 @@ import numpy as np
 
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
+from . import meta_json
 from .npz_inteface import NpzInterface
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+
+FORMAT_ID = "rswaveform-npz-2"
 
 
 class Save(SaveInterface, NpzInterface):
@@ -23,11 +27,18 @@ class Save(SaveInterface, NpzInterface):
         datas: ParentStorage,
         scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
     ) -> None:
-        """Save waveform data to file."""
-        data_objs = []
-        for storage in datas.storages:
-            i_values = np.real(storage.data).astype(self.dtype)
-            q_values = np.imag(storage.data).astype(self.dtype)
+        """Save waveform data to file.
+
+        The file holds plain arrays (``i_<n>``, ``q_<n>``) and the meta data of each
+        storage as JSON text (``meta_<n>``), so it loads without pickle.
+        """
+        arrays: typing.Dict[str, typing.Any] = {
+            "format": np.array(FORMAT_ID),
+            "count": np.array(len(datas.storages)),
+        }
+        for index, storage in enumerate(datas.storages):
+            arrays[f"i_{index}"] = np.real(storage.data).astype(self.dtype)
+            arrays[f"q_{index}"] = np.imag(storage.data).astype(self.dtype)
             meta = storage.meta._items  # pylint: disable=W0212
-            data_objs.append({"i": i_values, "q": q_values, "meta": meta})
-        np.savez_compressed(file=file, storages=data_objs)  # type: ignore
+            arrays[f"meta_{index}"] = np.array(meta_json.dumps(meta))
+        np.savez_compressed(file, **arrays)  # type: ignore

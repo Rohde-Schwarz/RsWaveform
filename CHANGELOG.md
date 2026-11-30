@@ -21,14 +21,15 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 
 #### Security
 
-- `npz.Load.load`, `load_in_chunks` and `load_meta` refuse pickled data by default and
-  raise `ValueError` naming `allow_pickle=True`. Files written by RsWaveform store
-  their metadata as pickled objects, so pass `allow_pickle=True` (or
-  `load_options={"allow_pickle": True}` for `convert`) for files you trust.
+- The npz saver writes plain arrays and the metadata as JSON, so new npz files load
+  without pickle. Files written by 0.5.x and older store pickled objects: loading them
+  needs `allow_pickle=True` (or `load_options={"allow_pickle": True}` for `convert`);
+  without it `npz.Load` raises `ValueError`. Files written by 0.6.0 cannot be read by
+  older versions.
 - `Storage.deserialize` and `Storage(serialized)` no longer fall back silently to
   `pickle` when `msgpack` is not installed; they raise `ValueError` unless
   `allow_pickle=True` is passed.
-
+- CI runs a security check (`bandit`, `pip-audit`) and creates an SBOM (CycloneDX).
 #### Removed
 
 - Python 3.9 (end of life since October 2025). RsWaveform now requires Python 3.10 or newer.
