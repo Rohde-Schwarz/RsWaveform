@@ -1,5 +1,5 @@
 from datetime import datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -91,6 +91,7 @@ def test_file_with_object_array_is_refused_by_default(tmp_path):
     )
     with pytest.raises(ValueError):
         Load().load(path)
+
 
 def test_load(reference, meta, reference_npz_file_name):
     loader = Load()
