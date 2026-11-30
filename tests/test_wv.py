@@ -317,7 +317,8 @@ def test_chunks_from_stream_without_seek_inside_header_block():
     for offset in (0, 3, 17):
         stream = _NoSeek(raw)
         loaded = Load().load_in_chunks(stream, 5, offset)
-        assert np.allclose(loaded.storages[0].data, data[offset : offset + 5], atol=1e-3)
+        expected = data[offset : offset + 5]
+        assert np.allclose(loaded.storages[0].data, expected, atol=1e-3)
 
 
 def _small_parent() -> ParentStorage:
