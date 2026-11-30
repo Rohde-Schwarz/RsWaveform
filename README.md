@@ -97,7 +97,41 @@ wv.save(r"someFileName.wv")
 ```
 
 Marker dictionary keys use underscores, such as `marker_list_1`. The writer
-converts these keys to the waveform file's `MARKER LIST 1` tags.
+X### Scaling, errors and validation
+
+Full scale is +-1.0 = +-32767 (the wv specification). Use `save(..., scale=32768, rounding="half_even")` to reproduce 0.5.x bytes. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
+
+### Streaming, bulk writing and conversion
+
+```py
+from RsWaveform import WvWriter, convert, write_many
+
+with WvWriter("big.wv", clock=100e6) as writer:   # constant memory
+    for block in blocks:
+        writer.append(block)
+
+convert("capture.iqw", "capture.wv")             # format detected from the suffix
+write_many(items, workers=4)                       # many files, shared header work
+```
+
+`load_in_chunks` reads a window of a wv file without reading the whole file.
+
+### Payload codecs
+
+Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` entry-point group (or with `RsWaveform.codecs.register_codec`). A codec provides `tags`, `api_version = 1`, `decode(payload, tags)` and `encode(payload, meta)`. If no codec is installed for a tag, loading raises `CodecNotFoundError`.
+
+### Performance
+
+1M samples, best of 3 (`python benchmarks/run.py --label <name>`):
+
+| Operation | 0.5.0 | 0.6.0 |
+|-----------|------:|------:|
+| wv load | 2027 ms | 7 ms |
+| wv save | 26 ms | 54 ms |
+| iqw load | 263 ms | 4 ms |
+| iqw save | 378 ms | 9 ms |
+
+wv save is slower than 0.5.0 because it now rounds half away from zero, clips, checks for non-finite values, and pads deterministically.
 
 ### Load iqw files
 
