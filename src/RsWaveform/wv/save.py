@@ -295,7 +295,8 @@ class Save(SaveInterface):
         file: typing.IO, int16_data: np.ndarray, encryption_flag: bool = False
     ):
         prefix = "W" if encryption_flag else ""
-        view = memoryview(np.ascontiguousarray(int16_data, dtype="<i2")).cast("B")
+        packed = np.ascontiguousarray(int16_data, dtype="<i2")
+        view = memoryview(typing.cast(typing.Any, packed)).cast("B")
         line = f"{{{prefix}WAVEFORM-{len(view) + 1}:#"
         file.write(line.encode())
         for start in range(0, len(view), _WRITE_BLOCK):

@@ -133,7 +133,7 @@ class WvWriter:
             magnitude = np.abs(flat.astype(np.complex128))
             self._peak = max(self._peak, float(magnitude.max()))
             self._power += float(np.square(magnitude).sum())
-        self._fp.write(memoryview(codes).cast("B"))
+        self._fp.write(memoryview(typing.cast(typing.Any, codes)).cast("B"))
         self._count += samples.size
 
     def close(self) -> None:

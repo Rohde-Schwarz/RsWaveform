@@ -53,6 +53,8 @@ class Save(SaveInterface):
 
     def _write_data(self, file: typing.IO, data: Storage, scale: float = 1.0):
         scaled = self._scale_data(np.asarray(data.data), scale)
-        view = memoryview(encode_float_iq(scaled, "<f4")).cast("B")
+        view = memoryview(typing.cast(typing.Any, encode_float_iq(scaled, "<f4"))).cast(
+            "B"
+        )
         for start in range(0, len(view), _WRITE_BLOCK):
             file.write(view[start : start + _WRITE_BLOCK])
