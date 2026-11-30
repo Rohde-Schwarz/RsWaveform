@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import typing
+import warnings
 from datetime import datetime
 
 import numpy as np
@@ -257,6 +258,7 @@ class Load(LoadInterface):
     def _extract_iq_chunks(
         tags: dict, nr_samples: int, samples_offset: int
     ) -> np.ndarray:
+        _deprecated("_extract_iq_chunks")
         iq_bytes = tags.pop("waveform")
         if not iq_bytes:
             raise ValueError("No waveform data availabe.")
@@ -267,6 +269,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _fix_to_double(values: np.ndarray, to_float_type: np.dtype) -> np.ndarray:
+        _deprecated("_fix_to_double")
         maximum = np.iinfo(values.dtype).max
         return to_float_type.type(values) / to_float_type.type(maximum)
 
@@ -275,6 +278,7 @@ class Load(LoadInterface):
         buf: bytes, start: int = 0, offset: int = 0, length: int = 0
     ) -> bytes:
         """Extract the I (start=0) or Q (start=1) int16 values as bytes."""
+        _deprecated("_extract_pairs")
         values = np.frombuffer(buf, dtype="<i2")
         pairs = values[: len(values) // 2 * 2].reshape(-1, 2)
         if length and length <= len(pairs):
@@ -468,6 +472,14 @@ class Load(LoadInterface):
             [("MARKER MODE", f" {idx}", r"[\w]+") for idx in range(1, 5)]
         )
         return token_specification
+
+
+def _deprecated(name: str) -> None:
+    warnings.warn(
+        f"Load.{name} is deprecated and will be removed in 1.0",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def _seekable(fp: typing.IO) -> bool:

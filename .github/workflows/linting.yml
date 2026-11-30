@@ -44,3 +44,6 @@ jobs:
       - name: Analysing the code with flake
         run: |
             tox -e flake
+      - name: Checking for oversized or stray binary files
+        run: |
+          python tools/check_binaries.py
