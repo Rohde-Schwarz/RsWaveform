@@ -60,9 +60,9 @@ def test_non_seekable_target_needs_declared_size():
             return len(b)
 
     with pytest.raises(ValueError):
-        WvWriter(Sink(), clock=1e6)
+        WvWriter(Sink(), clock=1e6)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
-        WvWriter(Sink(), clock=1e6, samples=10)
+        WvWriter(Sink(), clock=1e6, samples=10)  # type: ignore[arg-type]
 
 
 def test_declared_sample_count_is_enforced(tmp_path):

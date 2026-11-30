@@ -8,7 +8,6 @@ built-in :class:`IdentityCodec`; other codecs register through the
 
 from __future__ import annotations
 
-import sys
 import threading
 import typing
 import warnings
@@ -49,9 +48,11 @@ class IdentityCodec:
     api_version = API_VERSION
 
     def decode(self, payload: bytes, tags: typing.Mapping[str, typing.Any]) -> bytes:
+        """Return the stored bytes unchanged."""
         return payload
 
     def encode(self, payload: bytes, meta: typing.Mapping[str, typing.Any]) -> bytes:
+        """Return the samples unchanged."""
         return payload
 
 
@@ -67,7 +68,8 @@ def _entry_points() -> typing.Iterable[typing.Any]:
     eps = metadata.entry_points()
     if hasattr(eps, "select"):
         return eps.select(group=ENTRY_POINT_GROUP)
-    return typing.cast(typing.Any, eps).get(ENTRY_POINT_GROUP, [])
+    legacy = typing.cast(typing.Any, eps)  # Python < 3.10 returns a dict
+    return legacy.get(ENTRY_POINT_GROUP, [])  # pylint: disable=no-member
 
 
 def _validate(codec: typing.Any) -> PayloadCodec:

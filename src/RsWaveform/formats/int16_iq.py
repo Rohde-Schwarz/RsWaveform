@@ -79,7 +79,7 @@ def encode_int16_iq(
         scaled += real_type(0.5)
         np.floor(scaled, out=scaled)
     elif rounding == "half_away":
-        scaled += np.copysign(real_type(0.5), scaled)
+        scaled += np.copysign(real_type(0.5), scaled)  # type: ignore[call-overload]
         np.trunc(scaled, out=scaled)
     else:
         raise ValueError(f"unknown rounding mode {rounding!r}")

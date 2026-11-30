@@ -17,7 +17,7 @@ from ..load_interface import LoadInterface
 from ..meta import Meta
 from ..parent_storage import ParentStorage
 from ..storage import Storage
-from ..utility.file_handling import is_stream, open_buffer, read_file_handle
+from ..utility.file_handling import open_buffer, read_file_handle
 from ._container import Tag, Truncated, iter_tags
 from ._validate import report
 from .utility.array_to_bytes import unpack_bytes_to_bool_array

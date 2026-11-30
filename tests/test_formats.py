@@ -55,7 +55,7 @@ def test_clipping_and_validation():
     with pytest.raises(ValueError):
         encode_int16_iq(np.array([np.nan + 0j]))
     with pytest.raises(ValueError):
-        encode_int16_iq(np.zeros(1), rounding="bogus")
+        encode_int16_iq(np.zeros(1), rounding="bogus")  # type: ignore[arg-type]
 
 
 def test_legacy_scale_and_rounding_reproduce_0_5_output():

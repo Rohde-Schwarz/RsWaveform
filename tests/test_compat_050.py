@@ -89,14 +89,14 @@ def test_legacy_subclass_hooks_still_drive_load_and_save():
 
     class LegacySave(WvSave):
         @staticmethod
-        def _prepare_data(data, scale=32768):
+        def _prepare_data(data, scale=32768):  # type: ignore[override]
             prepared = WvSave._prepare_data(data, scale)
             data.meta["encryption_flag"] = True  # set while preparing, as rsg does
             return (prepared ^ 0x1111).astype(np.int16)
 
     class LegacyLoad(WvLoad):
         @staticmethod
-        def _extract_iq(tags):
+        def _extract_iq(tags):  # type: ignore[override]
             if tags.get("encryption_flag"):
                 raw = np.frombuffer(tags["waveform"], dtype=np.int16) ^ 0x1111
                 tags["waveform"] = raw.astype(np.int16).tobytes()

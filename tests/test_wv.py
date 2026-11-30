@@ -182,7 +182,7 @@ def test_saver(
     ref = _strip_padding(re.sub(rb": #", b":#", ref))
     if calculate:  # computed in float64 now, 0.5.x rounded through float16
         level = rb"\{LEVEL OFFS:([\d\.\-]+),([\d\.\-]+)\}"
-        rms, peak = (float(v) for v in re.search(level, bins).groups())
+        rms, peak = (float(v) for v in re.search(level, bins).groups())  # type: ignore[union-attr]
         assert rms == pytest.approx(2.2207, abs=5e-3)
         assert peak == pytest.approx(0.0, abs=2e-3)
         bins, ref = re.sub(level, b"", bins), re.sub(level, b"", ref)

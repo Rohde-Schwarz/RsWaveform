@@ -201,7 +201,7 @@ class IqTar(RsWaveform, object):
         self,
         load: typing.Type[LoadInterface] = iqtar.Load,
         save: typing.Type[SaveInterface] = iqtar.Save,
-        file: typing.Union[None, str, Path] = None,
+        file: typing.Union[None, str, Path, typing.IO] = None,
         nr_samples: typing.Union[None, int] = None,
         samples_offset: typing.Union[None, int] = None,
         only_meta_data: bool = False,

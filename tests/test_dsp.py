@@ -10,7 +10,7 @@ def get_array() -> np.ndarray:
 
 
 def test_convert_to_db():
-    db = dsp.convert_to_db(10)
+    db = dsp.convert_to_db(10)  # type: ignore[arg-type]
     assert db == 20
 
 

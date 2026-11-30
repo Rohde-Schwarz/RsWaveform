@@ -23,7 +23,6 @@ def test_iqw_to_iqtar_to_wv_chain(tmp_path):
     w.data[0] = iq
     w.save(str(iqw_path))
 
-    RsWaveform.convert_module = convert_module  # noqa: F841 - keep import used
     convert_module.iqw2iqtar(iqw_path, tmp_path / "a.iq.tar", clock=1e6)
     back_tar = RsWaveform.IqTar(file=str(tmp_path / "a.iq.tar"))
     np.testing.assert_array_equal(back_tar.data[0], iq)

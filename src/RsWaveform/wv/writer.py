@@ -49,6 +49,7 @@ class WvWriter:
         rounding: str = "half_away",
         **meta: typing.Any,
     ) -> None:
+        """Open `file` and prepare the header; `clock` is mandatory."""
         if not meta.get("clock"):
             raise ValueError("Clock is a mandatory parameter!")
         self._storage = Storage(no_defaults=False)
@@ -162,9 +163,11 @@ class WvWriter:
                 self._fp.close()
 
     def __enter__(self) -> "WvWriter":
+        """Return the writer for use in a `with` block."""
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
+        """Finish the file on success; abort without finishing on error."""
         if exc_type is None:
             self.close()
         else:

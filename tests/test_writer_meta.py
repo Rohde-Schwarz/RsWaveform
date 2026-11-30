@@ -72,7 +72,7 @@ def test_output_is_deterministic():
 
 def test_waveform_payload_is_four_byte_aligned():
     out = _save(_wave())
-    start = re.search(rb"\{WAVEFORM-\d+:#", out).end()
+    start = re.search(rb"\{WAVEFORM-\d+:#", out).end()  # type: ignore[union-attr]
     assert start % 4 == 0
 
 

@@ -1,4 +1,4 @@
-"""Seeded mutation tests: damaged input must raise ValueError (or load), nothing else."""
+"""Seeded mutation tests: damaged input raises ValueError or loads, nothing else."""
 
 from __future__ import annotations
 
