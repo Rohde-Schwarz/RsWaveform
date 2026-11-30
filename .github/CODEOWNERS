@@ -1,0 +1,8 @@
+# CODEOWNERS - replace each @<ROLE> placeholder with the GitHub handle (or team)
+# of the person holding that role, then enable "Require review from Code Owners".
+*                              @<MAINTAINER>
+/src/RsWaveform/codecs/        @<CODEC_OWNER>
+/src/RsWaveform/formats/       @<CODEC_OWNER>
+/src/RsWaveform/wv/            @<WV_OWNER>
+/src/RsWaveform/iqtar/         @<IQTAR_OWNER>
+/.github/                      @<MAINTAINER>
