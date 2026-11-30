@@ -298,3 +298,62 @@ def test_save(reference_waveform_file_name: str, reference: np.ndarray, meta: di
         ref = file.read()
     ref = _strip_padding(re.sub(rb": #", b":#", ref))
     assert bins == ref
+
+
+def _tag_header_size(data: bytes) -> int:
+    return data.index(b"{WAVEFORM-") if b"{WAVEFORM-" in data else 0
+
+
+class _NoSeek(io.BytesIO):
+    def seekable(self):
+        return False
+
+
+def test_chunks_from_stream_without_seek_inside_header_block():
+    buf = io.BytesIO()
+    Save().save(buf, _small_parent())
+    raw = buf.getvalue()
+    data = np.arange(40, dtype=np.float32) / 100 + 1j * np.arange(40) / 200
+    for offset in (0, 3, 17):
+        stream = _NoSeek(raw)
+        loaded = Load().load_in_chunks(stream, 5, offset)
+        assert np.allclose(loaded.storages[0].data, data[offset : offset + 5], atol=1e-3)
+
+
+def _small_parent() -> ParentStorage:
+    storage = Storage()
+    storage.data = np.arange(40, dtype=np.float32) / 100 + 1j * np.arange(40) / 200
+    storage.meta = Meta(clock=1e6, type="SMU-WV")
+    parent = ParentStorage()
+    parent.storages = [storage]
+    return parent
+
+
+def test_own_multi_segment_file_loads_without_warning():
+    import warnings
+
+    parent = ParentStorage()
+    storages = []
+    for size in (8, 16):
+        item = Storage()
+        item.data = (np.arange(size) / 100 + 0j).astype(np.complex64)
+        item.meta = Meta(clock=1e6, type="SMU-MWV")
+        storages.append(item)
+    parent.storages = storages
+    buf = io.BytesIO()
+    Save().save(buf, parent)
+    buf.seek(0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loaded = Load().load(buf, strict=True)
+    assert [len(s.data) for s in loaded.storages] == [8, 16]
+
+
+def test_mismatched_segment_length_is_reported():
+    header = (
+        b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 2}"
+        b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 2}{WAVEFORM-9:#"
+    )
+    raw = header + bytes(4) + b"}"
+    with pytest.raises(Exception):
+        Load().load(io.BytesIO(raw), strict=True)

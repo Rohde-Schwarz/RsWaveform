@@ -76,3 +76,24 @@ def test_float_iq_roundtrip_multichannel():
     np.testing.assert_array_equal(two[1], data[1::2])
     with pytest.raises(ValueError):
         decode_float_iq(raw, channels=3)
+
+
+@pytest.mark.parametrize("rounding", ["half_away", "half_up", "half_even"])
+def test_value_just_below_tie_rounds_down(rounding):
+    data = np.array([np.nextafter(np.float32(0.5), np.float32(0))], np.complex64)
+    out = encode_int16_iq(data, scale=1.0, rounding=rounding)
+    assert out.tolist() == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("rounding", "expected"),
+    [
+        ("half_away", [1, 2, 3, -1, -2, -3]),
+        ("half_up", [1, 2, 3, 0, -1, -2]),
+        ("half_even", [0, 2, 2, 0, -2, -2]),
+    ],
+)
+def test_ties(rounding, expected):
+    ties = np.array([0.5, 1.5, 2.5, -0.5, -1.5, -2.5], np.float32)
+    out = encode_int16_iq(ties.astype(np.complex64), scale=1.0, rounding=rounding)
+    assert out[0::2].tolist() == expected

@@ -86,8 +86,19 @@ class Load(LoadInterface):
             parent_storage.filename = file
         mwv_segment_count = _to_int(tags.pop("mwv_segment_count", b"1"))
         if mwv_segment_count > 1:  # multi segment waveform
+            if "mwv_segment_length" not in tags:
+                raise WvParseError("multi segment waveform without MWV_SEGMENT_LENGTH")
             value = tags.pop("mwv_segment_length").decode()
             segment_lengths = [_to_int(length) for length in value.split(",")]
+            if len(segment_lengths) != mwv_segment_count:
+                report(
+                    f"MWV_SEGMENT_LENGTH lists {len(segment_lengths)} segments, "
+                    f"MWV_SEGMENT_COUNT is {mwv_segment_count}",
+                    strict,
+                )
+                segment_lengths = (segment_lengths + [0] * mwv_segment_count)[
+                    :mwv_segment_count
+                ]
         else:
             segment_lengths = [samples or 0]
 
@@ -149,6 +160,8 @@ class Load(LoadInterface):
         if names and names[0] != "TYPE":
             report("the TYPE tag must be the first tag of a wv file", strict, 4)
         for mandatory in _MANDATORY:
+            if mandatory == "LEVEL OFFS" and "MWV_SEGMENT_LEVEL_OFFS" in names:
+                continue  # multi segment files carry one pair per segment
             if mandatory not in names:
                 report(f"mandatory tag {mandatory} is missing", strict, 4)
 
@@ -212,8 +225,9 @@ class Load(LoadInterface):
                     fp.seek(skip, 1) if _seekable(fp) else fp.read(skip)
                 raw = fp.read(samples * 4)
             else:  # requested window starts inside the already read header block
-                fp.seek(wanted) if _seekable(fp) else None
-                raw = fp.read(samples * 4)
+                raw = header[wanted : wanted + samples * 4]
+                if len(raw) < samples * 4:
+                    raw += fp.read(samples * 4 - len(raw))
         tags = self._tags_from(tag_list, header)
         mwv_segment_count = _to_int(tags.pop("mwv_segment_count", b"1"))
         if mwv_segment_count > 1:  # multi segment waveform
