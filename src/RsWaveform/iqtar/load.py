@@ -5,6 +5,7 @@ Everything is read in memory: no file is ever extracted to disk.
 
 from __future__ import annotations
 
+import re
 import typing
 import warnings
 import xml.etree.ElementTree as ET
@@ -154,6 +155,9 @@ class Load(LoadInterface):
         text = value.strip()
         if text.endswith("Z"):
             text = text[:-1] + "+00:00"
+        # .NET writes 7 fractional digits; Python before 3.11 accepts 3 or 6 only
+        text = re.sub(r"(\.\d{6})\d+", r"\1", text)
+        text = re.sub(r"\.(\d{1,5})(?!\d)", lambda m: "." + m.group(1).ljust(6, "0"), text)
         try:
             return datetime.fromisoformat(text)
         except ValueError:
