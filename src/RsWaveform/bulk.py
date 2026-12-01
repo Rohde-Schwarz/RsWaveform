@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .errors import WriteManyError
+from .errors import ReadManyError, WriteManyError
 from .formats.int16_iq import resolve_wv_scale
 from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
@@ -95,6 +95,52 @@ def write_many(
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(listed))
     return typing.cast(typing.List[Path], values)
+
+
+def read_many(
+    paths: typing.Iterable[typing.Union[str, Path]],
+    *,
+    workers: int = 1,
+    format: typing.Optional[str] = None,
+    **load_options: typing.Any,
+) -> typing.List[ParentStorage]:
+    """Load waveform files of any format, one loader per file.
+
+    Args:
+        paths: Files to load. The format of each comes from its suffix, or from
+            ``format``.
+        workers: Number of threads, at least 1.
+        format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every file. If omitted,
+            each file's format comes from its suffix.
+        **load_options: Keyword options forwarded to every loader, for example
+            ``dtype=np.complex128``. Loaders take different options, so pass only
+            options that all files of the call accept.
+
+    Returns:
+        One :class:`ParentStorage` per file, in input order, as the single-file
+        loaders return it.
+
+    Raises:
+        ValueError: ``workers`` is below 1 or ``format`` or a suffix is unknown.
+            Nothing is read in these cases.
+        ReadManyError: One or more files could not be read. Every file is still
+            processed. ``errors`` lists ``(index, path, exception)`` for each failure,
+            and ``results`` holds the loaded objects with ``None`` at each failed
+            index.
+    """
+    _check_workers(workers)
+    listed = [Path(path) for path in paths]
+    names = _format_names(listed, format)
+
+    def one(index: int) -> ParentStorage:
+        loader = _registry()[names[index]][0]()
+        return loader.load(str(listed[index]), **load_options)
+
+    values, failures = _run_many(range(len(listed)), one, workers)
+    if failures:
+        errors = [(index, listed[index], error) for index, error in failures]
+        raise ReadManyError(errors, len(listed), values)
+    return typing.cast(typing.List[ParentStorage], values)
 
 
 @dataclasses.dataclass(frozen=True)

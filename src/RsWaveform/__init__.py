@@ -37,7 +37,7 @@ from .utility.dsp import (
     normalize,
 )
 from .utility.integer_indexedproperty import IntegerIndexedProperty
-from .bulk import write_many
+from .bulk import read_many, write_many
 from .wv.writer import WvWriter
 
 if typing.TYPE_CHECKING:
@@ -323,6 +323,7 @@ __all__ = [
     "convert_to_db",
     "convert",
     "write_many",
+    "read_many",
     "WvWriter",
     "RsWaveformError",
     "BulkError",
