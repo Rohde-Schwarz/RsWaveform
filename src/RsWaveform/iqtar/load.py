@@ -334,7 +334,7 @@ class Load(LoadInterface):
         values: typing.Any = raw.astype(real_type)
         if bits:
             values /= real_type(2 ** (bits - 1))
-        scaling = float(meta.get("scalingfactor", 1) or 1)
+        scaling = float(meta.get("scalingfactor", 1))
         # Polar samples carry the ScalingFactor in the magnitude column only.
         if fmt != "polar" and scaling != 1:
             values *= real_type(scaling)
@@ -373,6 +373,8 @@ class Load(LoadInterface):
             xml_content = self._read_xml(tar)
             tags = self._split_data_via_tags(xml_content, strict)
             meta = self._extract_meta(tags)
+            if meta.get("scalingfactor") == 0:
+                _report("iq.tar ScalingFactor must not be zero", strict)
             binary_file_name = meta.pop("datafilename", None)
             if binary_file_name is None:
                 raise IqTarParseError("the iq.tar XML has no DataFilename")

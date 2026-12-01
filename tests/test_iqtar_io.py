@@ -75,6 +75,21 @@ def test_real_and_polar_formats():
     np.testing.assert_allclose(polar.data[0], [2j], atol=1e-6)
 
 
+def test_zero_scaling_factor_is_not_replaced_by_one():
+    raw = np.array([1.0, 2.0], "<f4").tobytes()
+    tar = make_tar(raw, 1, dtype="float32", scaling=0)
+    with pytest.warns(IqTarSpecWarning, match="ScalingFactor"):
+        wf = RsWaveform.IqTar(file=tar)
+    np.testing.assert_array_equal(wf.data[0], [0j])
+
+
+def test_zero_scaling_factor_is_refused_in_strict_mode():
+    raw = np.array([1.0, 2.0], "<f4").tobytes()
+    tar = make_tar(raw, 1, dtype="float32", scaling=0)
+    with pytest.raises(IqTarParseError, match="ScalingFactor"):
+        RsWaveform.IqTar().load(tar, strict=True)
+
+
 def test_polar_scaling_factor_scales_only_the_magnitude():
     raw = np.array([2, np.pi / 2], "<f4").tobytes()
     wf = RsWaveform.IqTar(file=make_tar(raw, 1, "polar", "float32", scaling=2.5))
