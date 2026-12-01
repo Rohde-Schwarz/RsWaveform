@@ -5,11 +5,14 @@ Everything is read in memory: no file is ever extracted to disk.
 
 from __future__ import annotations
 
+import math
 import re
+import tarfile
 import typing
 import warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime
+from xml.parsers import expat
 
 import numpy as np
 
@@ -52,12 +55,34 @@ _WIRE_TYPES = {
     "float64": ("<f8", 0),
 }
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
+_MAX_MEMBERS = 4096
+_MAX_XML_BYTES = 1 << 20
 
 
 def _report(message: str, strict: bool) -> None:
     if strict:
         raise IqTarParseError(message)
     warnings.warn(message, IqTarSpecWarning, stacklevel=4)
+
+
+def _reject_declarations(content: bytes) -> None:
+    """Raise if the XML declares a DOCTYPE or an entity, in any encoding.
+
+    expat decodes the document (UTF-8, UTF-16 with or without BOM, declared
+    encodings) before it reports declarations, so a byte search is not needed.
+    The check stops at the first declaration, before any entity is expanded.
+    """
+
+    def forbidden(*_args: typing.Any) -> None:
+        raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = forbidden
+    parser.EntityDeclHandler = forbidden
+    try:
+        parser.Parse(content, True)
+    except expat.ExpatError as exc:
+        raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
 
 
 class Load(LoadInterface):
@@ -126,9 +151,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _parse_xml(content: bytes) -> ET.Element:
-        head = content[:4096].upper()
-        if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
-            raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
+        _reject_declarations(content)
         try:
             if _DEFUSED_ET is not None:
                 return _DEFUSED_ET.fromstring(content)
@@ -172,64 +195,145 @@ class Load(LoadInterface):
         try:
             return datetime.fromisoformat(text)
         except ValueError:
-            warnings.warn(  # noqa: B028 - keep the warning location unchanged
-                f"unparseable DateTime {value!r}", IqTarSpecWarning
-            )
             return None
 
     @staticmethod
-    def _extract_meta(tags: dict) -> dict:
-        meta: dict[str, typing.Any] = {}
+    def _finite_float(key: str, value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError as exc:
+            raise IqTarParseError(f"iq.tar XML {key} is not a number") from exc
+        if not math.isfinite(number):
+            raise IqTarParseError(f"iq.tar XML {key} is not finite")
+        return number
+
+    @staticmethod
+    def _integer(key: str, value: str, minimum: int) -> int:
+        try:
+            number = int(value)
+        except ValueError as exc:
+            raise IqTarParseError(f"iq.tar XML {key} is not an integer") from exc
+        if number < minimum:
+            raise IqTarParseError(f"iq.tar XML {key} must be at least {minimum}")
+        return number
+
+    @staticmethod
+    def _extract_meta(tags: dict, strict: bool = False) -> dict:
+        meta: typing.Dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
             if isinstance(value, bytes):
                 value = value.decode()
             if value is None:
                 value = ""
             if key in ("clock", "scalingfactor", "center_frequency"):
-                value = float(value)
+                value = Load._finite_float(key, value)
                 if key == "scalingfactor" and unit and unit != "V":
                     raise IqTarParseError("unsupported ScalingFactor unit!")
-            elif key in ("samples", "numberofchannels"):
-                value = int(value)
+            elif key == "samples":
+                value = Load._integer(key, value, minimum=0)
+            elif key == "numberofchannels":
+                value = Load._integer(key, value, minimum=1)
             elif key == "datafilename":
                 value = str(value)
             elif key == "date":
-                value = Load._parse_datetime(value)
-                if value is None:
+                parsed = Load._parse_datetime(value)
+                if parsed is None:
+                    _report(f"unparseable DateTime {value!r}", strict)
                     continue
+                value = parsed
             meta.update({key: value})
         return meta
 
     # -- tar members --------------------------------------------------------------
 
     @staticmethod
-    def _read_xml(tar) -> bytes:
-        xml_names = [
-            m.name for m in tar.getmembers() if m.name.lower().endswith(".xml")
-        ]
-        if not xml_names:
-            raise IqTarParseError("the iq.tar archive contains no XML file")
-        handle = tar.extractfile(xml_names[0])
-        if handle is None:
-            raise IqTarParseError("the iq.tar XML entry is not a regular file")
-        with handle:
-            return handle.read()
+    def _members(tar) -> list:
+        """List the archive members, refusing archives with too many of them."""
+        members = []
+        names: typing.Set[str] = set()
+        try:
+            for member in tar:
+                members.append(member)
+                if len(members) > _MAX_MEMBERS:
+                    raise IqTarParseError(
+                        f"the iq.tar archive has more than {_MAX_MEMBERS} members"
+                    )
+                if member.name in names:
+                    raise IqTarParseError(
+                        f"the iq.tar archive has more than one entry {member.name!r}"
+                    )
+                names.add(member.name)
+        except tarfile.TarError as exc:
+            raise IqTarParseError(f"the iq.tar archive is damaged: {exc}") from exc
+        return members
 
     @staticmethod
-    def _open_member(tar, filename: str):
-        names = {m.name: m for m in tar.getmembers()}
+    def _archive_size(tar) -> typing.Optional[int]:
+        stream = tar.fileobj
+        try:
+            position = stream.tell()
+            size = stream.seek(0, 2)
+            stream.seek(position)
+            return typing.cast(int, size)
+        except (AttributeError, OSError, ValueError):
+            return None
+
+    @classmethod
+    def _open_checked(cls, tar, member, limit: typing.Optional[int] = None):
+        """Open a member after checking type, size limit and archive bounds.
+
+        Sparse members would expand to their announced size in memory, and a
+        header may announce more bytes than the archive holds.
+        """
+        name = member.name
+        if member.issparse():
+            raise IqTarParseError(f"iq.tar entry {name!r} is a sparse file")
+        if not member.isreg():
+            raise IqTarParseError(f"iq.tar entry {name!r} is not a regular file")
+        if limit is not None and member.size > limit:
+            raise IqTarParseError(f"iq.tar entry {name!r} is larger than {limit} bytes")
+        archive_size = cls._archive_size(tar)
+        if archive_size is not None and member.offset_data + member.size > archive_size:
+            raise IqTarParseError(f"iq.tar entry {name!r} extends beyond the archive")
+        handle = tar.extractfile(member)
+        if handle is None:
+            raise IqTarParseError(f"iq.tar entry {name!r} is not a regular file")
+        return handle
+
+    @classmethod
+    def _read_xml(cls, tar) -> bytes:
+        xml_members = [m for m in cls._members(tar) if m.name.lower().endswith(".xml")]
+        if not xml_members:
+            raise IqTarParseError("the iq.tar archive contains no XML file")
+        if len(xml_members) > 1:
+            raise IqTarParseError("the iq.tar archive contains more than one XML file")
+        with cls._open_checked(tar, xml_members[0], _MAX_XML_BYTES) as handle:
+            return handle.read()
+
+    @classmethod
+    def _open_member(cls, tar, filename: str):
+        names = {m.name: m for m in cls._members(tar)}
         base = filename.replace("\\", "/").split("/")[-1]
         member = names.get(filename) or next(
             (m for name, m in names.items() if name.split("/")[-1] == base), None
         )
         if member is None:
             raise IqTarParseError(f"the iq.tar archive has no entry {filename!r}")
-        handle = tar.extractfile(member)
-        if handle is None:
-            raise IqTarParseError(f"iq.tar entry {filename!r} is not a regular file")
-        return handle
+        return cls._open_checked(tar, member)
 
     # -- sample decoding ---------------------------------------------------------
+
+    @staticmethod
+    def _sample_layout(meta: dict) -> typing.Tuple[str, int, str]:
+        """Return the wire dtype, the bit depth and the format of the samples."""
+        data_type = str(meta.get("datatype", "float32")).strip().lower()
+        fmt = str(meta.get("format", "complex")).strip().lower()
+        if data_type not in _WIRE_TYPES:
+            raise IqTarParseError(f"unsupported DataType {data_type!r}")
+        if fmt not in ("complex", "real", "polar"):
+            raise IqTarParseError(f"unsupported Format {fmt!r}")
+        wire, bits = _WIRE_TYPES[data_type]
+        return wire, bits, fmt
 
     @staticmethod
     def _decode(
@@ -238,14 +342,8 @@ class Load(LoadInterface):
         channels: int,
         dtype: typing.Any = np.complex64,
         legacy_block_layout: bool = False,
-    ) -> list[np.ndarray]:
-        data_type = str(meta.get("datatype", "float32")).lower()
-        fmt = str(meta.get("format", "complex")).lower()
-        if data_type not in _WIRE_TYPES:
-            raise IqTarParseError(f"unsupported DataType {data_type!r}")
-        if fmt not in ("complex", "real", "polar"):
-            raise IqTarParseError(f"unsupported Format {fmt!r}")
-        wire, bits = _WIRE_TYPES[data_type]
+    ) -> typing.List[np.ndarray]:
+        wire, bits, fmt = Load._sample_layout(meta)
         raw = np.frombuffer(content, dtype=wire)
         per_sample = 1 if fmt == "real" else 2
         if raw.size % (per_sample * channels):
@@ -254,8 +352,9 @@ class Load(LoadInterface):
         values: typing.Any = raw.astype(real_type)
         if bits:
             values /= real_type(2 ** (bits - 1))
-        scaling = float(meta.get("scalingfactor", 1) or 1)
-        if scaling != 1:
+        scaling = float(meta.get("scalingfactor", 1))
+        # Polar samples carry the ScalingFactor in the magnitude column only.
+        if fmt != "polar" and scaling != 1:
             values *= real_type(scaling)
         if legacy_block_layout:
             blocks = values.reshape(channels, -1, per_sample)
@@ -267,7 +366,7 @@ class Load(LoadInterface):
             if fmt == "real":
                 out.real, out.imag = block[:, 0], 0
             elif fmt == "polar":
-                out[:] = block[:, 0] * np.exp(1j * block[:, 1])
+                out[:] = block[:, 0] * real_type(scaling) * np.exp(1j * block[:, 1])
             else:
                 view = out.view(real_type).reshape(-1, 2)
                 view[...] = block
@@ -291,7 +390,9 @@ class Load(LoadInterface):
         with read_file_handle_tar(file) as tar:
             xml_content = self._read_xml(tar)
             tags = self._split_data_via_tags(xml_content, strict)
-            meta = self._extract_meta(tags)
+            meta = self._extract_meta(tags, strict)
+            if meta.get("scalingfactor") == 0:
+                _report("iq.tar ScalingFactor must not be zero", strict)
             binary_file_name = meta.pop("datafilename", None)
             if binary_file_name is None:
                 raise IqTarParseError("the iq.tar XML has no DataFilename")
@@ -311,6 +412,13 @@ class Load(LoadInterface):
                 stacklevel=3,
             )
         channel_data = self._decode(content, meta, channels, dtype, legacy_block_layout)
+        announced = meta.get("samples")
+        if announced is not None and any(len(c) != announced for c in channel_data):
+            _report(
+                f"iq.tar XML Samples is {announced} but the binary holds "
+                f"{len(channel_data[0])} samples per channel",
+                strict,
+            )
         parent_storage = ParentStorage()
         parent_storage.storages = []
         for samples in channel_data:
@@ -334,10 +442,7 @@ class Load(LoadInterface):
             binary_file_name = meta.pop("datafilename", None)
             if binary_file_name is None:
                 raise IqTarParseError("the iq.tar XML has no DataFilename")
-            wire, bits = _WIRE_TYPES.get(
-                str(meta.get("datatype", "float32")), ("<f4", 0)
-            )
-            fmt = str(meta.get("format", "complex")).lower()
+            wire, _bits, fmt = self._sample_layout(meta)
             sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
             with self._open_member(tar, binary_file_name) as handle:
                 handle.seek(samples_offset * sample_bytes)

@@ -78,11 +78,39 @@ def test_float_iq_roundtrip_multichannel():
         decode_float_iq(raw, channels=3)
 
 
+def test_float_iq_encode_widens_wider_complex_types():
+    # np.clongdouble is 32 bytes per sample on Linux and macOS x86; viewing it as
+    # float64 would emit four doubles per sample.
+    data = np.array([1 + 2j, -3 + 0.5j], dtype=np.clongdouble)
+    expected = encode_float_iq(data.astype(np.complex128), "<f8")
+    np.testing.assert_array_equal(encode_float_iq(data, "<f8"), expected)
+    assert encode_float_iq(data, "<f8").size == 4
+
+
+def test_float_iq_decode_rejects_zero_channels_and_real_dtype():
+    raw = np.zeros(4, dtype="<f4").tobytes()
+    with pytest.raises(ValueError, match="channels"):
+        decode_float_iq(raw, channels=0)
+    with pytest.raises(ValueError, match="complex64 or complex128"):
+        decode_float_iq(raw, dtype=np.float32)
+
+
 @pytest.mark.parametrize("rounding", ["half_away", "half_up", "half_even"])
 def test_value_just_below_tie_rounds_down(rounding):
     data = np.array([np.nextafter(np.float32(0.5), np.float32(0))], np.complex64)
     out = encode_int16_iq(data, scale=1.0, rounding=rounding)
     assert out.tolist() == [0, 0]
+
+
+@pytest.mark.parametrize("rounding", ["half_away", "half_up", "half_even"])
+def test_complex64_below_tie_rounds_down_at_full_scale(rounding):
+    # float32(1.5 / 32767) times 32767 is just below 1.5 in float64, but the
+    # float32 product would round up to exactly 1.5 and break the tie the wrong way.
+    value = np.float32(4.577776417136192e-05)
+    out = encode_int16_iq(
+        np.array([value + 0j], np.complex64), scale=32767, rounding=rounding
+    )
+    assert out.tolist() == [1, 0]
 
 
 @pytest.mark.parametrize(

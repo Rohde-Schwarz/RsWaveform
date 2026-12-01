@@ -1,9 +1,12 @@
 """Fail if oversized or unlisted binary files are tracked in git.
 
 Real instrument files (possibly proprietary) must stay out of the repository;
-point ``RSWAVEFORM_TESTDATA`` at a local corpus instead.
+point ``RSWAVEFORM_TESTDATA`` at a local corpus instead. A file counts as binary
+when its name has a listed suffix or when its first KiB contains a NUL byte. Binary
+files are allowed only in ``ALLOWED_DIRS``, each up to ``--max-bytes`` and all
+together up to ``--max-total-bytes``.
 
-Usage: python tools/check_binaries.py [--max-bytes 1048576]
+Usage: python tools/check_binaries.py [--max-bytes 1048576] [--max-total-bytes 8388608]
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from pathlib import Path
 
 ALLOWED_DIRS = ("tests/data/", "tests/goldens/", "benchmarks/results/", "docs/")
 BINARY_SUFFIXES = (".wv", ".iqw", ".tar", ".npz", ".npy", ".bin", ".float32")
+SNIFF_BYTES = 1024
 
 
 def tracked_files(root: Path) -> list:
@@ -24,27 +28,42 @@ def tracked_files(root: Path) -> list:
     return [name for name in out.decode().split("\0") if name]
 
 
-def violations(root: Path, max_bytes: int) -> list:
+def _is_binary(name: str, path: Path) -> bool:
+    if name.lower().endswith(BINARY_SUFFIXES):
+        return True
+    with path.open("rb") as handle:
+        return b"\0" in handle.read(SNIFF_BYTES)
+
+
+def violations(root: Path, max_bytes: int, max_total_bytes: int) -> list:
     problems = []
+    allowed_total = 0
     for name in tracked_files(root):
         path = root / name
-        if not path.is_file():
+        if not path.is_file() or not _is_binary(name, path):
             continue
         size = path.stat().st_size
-        looks_binary = name.lower().endswith(BINARY_SUFFIXES)
-        if looks_binary and not name.startswith(ALLOWED_DIRS):
+        if not name.startswith(ALLOWED_DIRS):
             problems.append(f"{name}: binary file outside the allowed folders")
-        elif looks_binary and size > max_bytes:
+            continue
+        allowed_total += size
+        if size > max_bytes:
             problems.append(f"{name}: {size} bytes exceeds {max_bytes}")
+    if allowed_total > max_total_bytes:
+        problems.append(
+            f"allowed folders hold {allowed_total} bytes of binary data, "
+            f"more than {max_total_bytes}"
+        )
     return problems
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--max-bytes", type=int, default=1048576)
+    parser.add_argument("--max-total-bytes", type=int, default=8388608)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    problems = violations(root, args.max_bytes)
+    problems = violations(root, args.max_bytes, args.max_total_bytes)
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

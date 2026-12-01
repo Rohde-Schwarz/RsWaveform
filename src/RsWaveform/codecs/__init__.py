@@ -4,6 +4,10 @@ A payload codec transforms the stored bytes of a binary wv tag to raw
 little-endian int16 IQ bytes (decode) and back (encode). Plain files use the
 built-in :class:`IdentityCodec`; other codecs register through the
 ``rswaveform.codecs`` entry-point group or :func:`register_codec`.
+
+An entry point named after its tag (for example ``WWAVEFORM = pkg:Codec``) is
+loaded alone when that tag is needed. Other entry points are imported only when
+no such entry point serves the tag.
 """
 
 from __future__ import annotations
@@ -29,7 +33,12 @@ class RawPayload:
 
 @typing.runtime_checkable
 class PayloadCodec(typing.Protocol):
-    """Protocol for payload codecs (``api_version`` 1)."""
+    """Protocol for payload codecs (``api_version`` 1).
+
+    One instance serves all threads (for example in ``write_many``), so
+    ``decode`` and ``encode`` must be thread-safe. Entry-point plugins are
+    imported while the registry lock is held, so keep their import light.
+    """
 
     tags: tuple[str, ...]
     api_version: int
@@ -57,9 +66,10 @@ class IdentityCodec:
 
 
 _LOCK = threading.RLock()
-_REGISTERED: dict[str, PayloadCodec] = {}
-_DISCOVERED: dict[str, PayloadCodec] | None = None
-_BUILTIN: dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
+_REGISTERED: typing.Dict[str, PayloadCodec] = {}
+_DISCOVERED: typing.Optional[typing.Dict[str, PayloadCodec]] = None
+_LOAD_FAILURES: typing.Tuple[str, ...] = ()  # from the last discovery
+_BUILTIN: typing.Dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
 
 
 def _entry_points() -> typing.Iterable[typing.Any]:
@@ -76,7 +86,11 @@ def _validate(codec: typing.Any) -> PayloadCodec:
     if isinstance(codec, type):
         codec = codec()
     tags = getattr(codec, "tags", None)
-    if not tags or not all(isinstance(tag, str) for tag in tags):
+    if (
+        not isinstance(tags, (tuple, list))
+        or not tags
+        or not all(isinstance(tag, str) for tag in tags)
+    ):
         raise CodecError("codec.tags must be a non-empty tuple of strings")
     if getattr(codec, "api_version", None) != API_VERSION:
         raise CodecError(
@@ -89,11 +103,13 @@ def _validate(codec: typing.Any) -> PayloadCodec:
     return codec
 
 
-def _discover() -> dict[str, PayloadCodec]:
-    global _DISCOVERED
+def _discover() -> typing.Dict[str, PayloadCodec]:
+    global _DISCOVERED, _LOAD_FAILURES
     if _DISCOVERED is not None:
         return _DISCOVERED
-    found: dict[str, PayloadCodec] = {}
+    found: typing.Dict[str, PayloadCodec] = {}
+    owners: typing.Dict[str, str] = {}
+    failures: typing.List[str] = []
     for entry in _entry_points():
         try:
             codec = _validate(entry.load())
@@ -101,10 +117,22 @@ def _discover() -> dict[str, PayloadCodec]:
             warnings.warn(  # noqa: B028 - keep the warning location unchanged
                 f"ignoring codec entry point {entry.name!r}: {exc}", RuntimeWarning
             )
+            failures.append(f"{entry.name!r} ({exc})")
             continue
         for tag in codec.tags:
-            found.setdefault(tag.upper(), codec)
+            key = tag.upper()
+            if key in found:
+                warnings.warn(
+                    f"codec tag {key!r} is claimed by entry points "
+                    f"{owners[key]!r} and {entry.name!r}; keeping {owners[key]!r}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                continue
+            found[key] = codec
+            owners[key] = entry.name
     _DISCOVERED = found
+    _LOAD_FAILURES = tuple(failures)
     return found
 
 
@@ -113,7 +141,8 @@ def register_codec(codec: typing.Any, *, replace: bool = False) -> PayloadCodec:
     valid = _validate(codec)
     with _LOCK:
         tags = [tag.upper() for tag in valid.tags]
-        clash = [t for t in tags if t in _REGISTERED and not replace]
+        taken = {*_BUILTIN, *_REGISTERED, *_discover()}
+        clash = [t for t in tags if t in taken and not replace]
         if clash:
             raise CodecError(f"codec already registered for {', '.join(clash)}")
         for tag in tags:
@@ -134,6 +163,28 @@ def clear_codec_cache() -> None:
         _DISCOVERED = None
 
 
+def _load_named(key: str) -> typing.Optional[PayloadCodec]:
+    """Load only the entry point named ``key`` and return it if it serves ``key``."""
+    for entry in _entry_points():
+        if entry.name.upper() != key:
+            continue
+        try:
+            codec = _validate(entry.load())
+        except Exception:  # noqa: BLE001 - the full discovery reports the failure
+            return None
+        if key in (tag.upper() for tag in codec.tags):
+            return codec
+    return None
+
+
+def _find_plugin(key: str) -> typing.Optional[PayloadCodec]:
+    if _DISCOVERED is None:
+        named = _load_named(key)
+        if named is not None:
+            return named
+    return _discover().get(key)
+
+
 def get_codec(tag: str) -> PayloadCodec:
     """Return the codec for ``tag`` or raise :class:`CodecNotFoundError`."""
     key = tag.upper()
@@ -142,12 +193,16 @@ def get_codec(tag: str) -> PayloadCodec:
             return _REGISTERED[key]
         if key in _BUILTIN:
             return _BUILTIN[key]
-        found = _discover().get(key)
+        found = _find_plugin(key)
     if found is None:
-        raise CodecNotFoundError(
+        message = (
             f"no payload codec is installed for tag {key!r}; install a package "
             f"that provides the {ENTRY_POINT_GROUP!r} entry point for it"
         )
+        if _LOAD_FAILURES:
+            failed = ", ".join(_LOAD_FAILURES)
+            message += f"; these entry points failed to load: {failed}"
+        raise CodecNotFoundError(message)
     return found
 
 

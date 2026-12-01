@@ -6,6 +6,9 @@ on:
     branches:
       - "main"
 
+permissions:
+  contents: read
+
 jobs:
   # Test all other supported Python version
   testing-py3xx:
@@ -15,6 +18,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      checks: write # the JUnit report action creates a check run
     steps:
       - uses: actions/checkout@v6
       - name: Set up Python
@@ -26,11 +32,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install tox
       - name: Run pytest with coverage
-        continue-on-error: true
         run: |
           tox -e test -- --junitxml=results.xml tests/
       - name: Test report
-        uses: mikepenz/action-junit-report@v6
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6
         if: always()
         with:
           check_name: Test Report (${{ matrix.os }}, ${{ matrix.python }})
@@ -46,6 +51,9 @@ jobs:
         python: ["3.11"]
         tests: ["", "-msgpack"]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      checks: write # the JUnit report action creates a check run
     steps:
       - uses: actions/checkout@v6
       - name: Set up Python
@@ -57,12 +65,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install tox
       - name: Run pytest with coverage
-        continue-on-error: true
         run: |
           cd ${{ github.workspace }}
           tox -e test${{ matrix.tests }} -- --junitxml=results.xml tests/
       - name: Test report
-        uses: mikepenz/action-junit-report@v6
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6
         if: always()
         with:
           check_name: Test Report (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.tests }})
@@ -102,7 +109,7 @@ jobs:
         run: |
           tox -e coverage
       - name: Code Coverage Report
-        uses: irongut/CodeCoverageSummary@v1.3.0
+        uses: irongut/CodeCoverageSummary@51cc3a756ddcd398d447c044c02cb6aa83fdae95 # v1.3.0
         with:
           filename: "**/coverage.xml"
           badge: true

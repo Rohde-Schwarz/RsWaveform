@@ -6,6 +6,7 @@ The archive is assembled in memory; no temporary files are written.
 from __future__ import annotations
 
 import io
+import math
 import re
 import tarfile
 import typing
@@ -18,12 +19,44 @@ import numpy as np
 from ..formats.float32_iq import encode_float_iq
 from ..meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface
+from ..save_interface import SaveInterface, warn_gain_ignored
 from ..storage import Storage
 from ..utility.file_handling import write_file_handle_tar
 
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
 _FLOAT_TYPES = {"float32": "<f4", "float64": "<f8"}
+
+
+_XML_ILLEGAL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(value: typing.Any) -> str:
+    """Escape a value as XML 1.0 text; None becomes empty text.
+
+    Raises:
+        ValueError: If the text holds a character that XML 1.0 cannot store.
+    """
+    text = "" if value is None else str(value)
+    if _XML_ILLEGAL.search(text):
+        raise ValueError("text holds characters that XML 1.0 cannot store")
+    return escape(text)
+
+
+def _scaling_factor_text(scale: float) -> str:
+    """Return the ScalingFactor text, the full-scale voltage in volts.
+
+    Integral values are written without a decimal point, so the default ``1.0``
+    is written as ``1``.
+
+    Raises:
+        ValueError: If the scale is not a positive, finite number.
+    """
+    number = float(scale)
+    if not (math.isfinite(number) and number > 0):
+        raise ValueError("scale must be a positive, finite number")
+    if number.is_integer():
+        return str(int(number))
+    return repr(number)
 
 
 def _writer_name(meta: typing.Any) -> str:
@@ -43,9 +76,30 @@ class Save(SaveInterface):
         file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = 1.0,
+        *,
+        legacy_block_layout: bool = False,
+        gain: float | None = None,
     ) -> None:
-        """Save iq samples to iqtar file."""
-        self._write(file, datas, scale)
+        """Save iq samples to iqtar file.
+
+        Args:
+            file: Path or binary stream.
+            datas: Storages to write; multichannel data are time-interleaved.
+            scale: Full-scale voltage, written as the ``ScalingFactor`` in volts.
+                The samples are written unchanged, and loading multiplies them by
+                this factor. The default writes 1.
+            legacy_block_layout: Store multichannel data channel after channel, as
+                RsWaveform <= 0.5 did. Readers of the specification expect the
+                time-interleaved default; use this only for 0.5.x tooling.
+            gain: Ignored, because iq.tar stores no gain. A value other than 1.0
+                emits a ``UserWarning``.
+
+        Raises:
+            ValueError: If ``scale`` is not a positive, finite number.
+        """
+        warn_gain_ignored("iq.tar", gain)
+        factor = _scaling_factor_text(scale)
+        self._write(file, datas, legacy_block_layout, factor)
 
     @staticmethod
     def _write_date(file: typing.IO, data: ParentStorage, storage=None):
@@ -57,8 +111,8 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
-        comment = escape(str(data.meta.get("comment", META_DEFAULTS["comment"])))
-        file.write(f"<Comment>{comment}</Comment>\n".encode())
+        comment = _xml_text(data.meta.get("comment", META_DEFAULTS["comment"]))
+        file.write(f"<Comment>{comment}</Comment>\n".encode("utf-8"))
 
     @staticmethod
     def _write_samples(file: typing.IO, data: Storage):
@@ -108,22 +162,20 @@ class Save(SaveInterface):
             b'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
             b"\n"
         )
-        file.write(f"<Name>{escape(name)}</Name>\n".encode())
+        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode("utf-8"))
 
     @staticmethod
     def _write_datafilename(file: typing.IO, filenameiqw):
-        line = "<DataFilename>" + escape(filenameiqw) + "</DataFilename>\n"
+        line = "<DataFilename>" + _xml_text(filenameiqw) + "</DataFilename>\n"
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_scaling_factor(file: typing.IO, data: Storage):
-        line = (
-            f'<ScalingFactor unit="V">'
-            f"{data.meta.get('scalingfactor', 1)}</ScalingFactor>\n"
-        )
-        file.write(line.encode("utf-8"))
+    def _write_scaling_factor(file: typing.IO, factor: str):
+        file.write(f'<ScalingFactor unit="V">{factor}</ScalingFactor>\n'.encode())
 
-    def _build_xml(self, data: ParentStorage, data_type: str, filename: str) -> bytes:
+    def _build_xml(
+        self, data: ParentStorage, data_type: str, filename: str, factor: str
+    ) -> bytes:
         first = data.storages[0]
         with io.BytesIO() as xml_file:
             self._write_overhead(xml_file, _writer_name(first.meta))
@@ -131,9 +183,9 @@ class Save(SaveInterface):
             self._write_date(xml_file, data, first)
             self._write_samples(xml_file, first)
             self._write_clock(xml_file, first)
-            xml_file.write(b"<Format>complex</Format>\n")
-            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode())
-            self._write_scaling_factor(xml_file, first)
+            xml_file.write("<Format>complex</Format>\n".encode("utf-8"))
+            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode("utf-8"))
+            self._write_scaling_factor(xml_file, factor)
             self._write_number_of_channels(xml_file, data)
             self._write_datafilename(xml_file, filename)
             self._write_center_frequency(xml_file, first)
@@ -141,22 +193,28 @@ class Save(SaveInterface):
             return xml_file.getvalue()
 
     @staticmethod
-    def _interleave(data: ParentStorage, scale: float, wire: str) -> bytes:
-        """Encode all channels interleaved by time as the specification requires."""
+    def _encode_channels(
+        data: ParentStorage, wire: str, legacy_block_layout: bool
+    ) -> bytes:
+        """Encode the channels time-interleaved, or block by block if legacy."""
         channels = [np.asarray(s.data) for s in data.storages]
         length = len(channels[0])
         if any(len(channel) != length for channel in channels):
             raise ValueError("all channels must have the same number of samples")
-        if scale != 1.0:
-            channels = [(1 / scale) * channel for channel in channels]
-        stacked = np.stack(channels, axis=1) if len(channels) > 1 else channels[0]
-        return encode_float_iq(stacked.reshape(-1), wire).tobytes()
+        if legacy_block_layout:
+            ordered = np.concatenate(channels)
+        elif len(channels) > 1:
+            ordered = np.stack(channels, axis=1)
+        else:
+            ordered = channels[0]
+        return encode_float_iq(ordered.reshape(-1), wire).tobytes()
 
     def _write(
         self,
         file: str | typing.IO | Path,
         data: ParentStorage,
-        scale: float = 1.0,
+        legacy_block_layout: bool,
+        factor: str,
     ):
         data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
         if data_type not in _FLOAT_TYPES:
@@ -168,8 +226,10 @@ class Save(SaveInterface):
             stem = "data"
         binary_name = f"{stem}.complex.{channels}ch.{data_type}"
         xml_name = f"{stem}.xml"
-        binary = self._interleave(data, scale, _FLOAT_TYPES[data_type])
-        xml = self._build_xml(data, data_type, binary_name)
+        binary = self._encode_channels(
+            data, _FLOAT_TYPES[data_type], legacy_block_layout
+        )
+        xml = self._build_xml(data, data_type, binary_name, factor)
         date = data.storages[0].meta.get("date")
         mtime = (date if isinstance(date, datetime) else data.timestamp).timestamp()
         with write_file_handle_tar(file) as tar:

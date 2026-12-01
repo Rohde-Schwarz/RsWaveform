@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+import warnings
 
 import numpy as np
 
@@ -14,6 +15,41 @@ _INT16_MAX = np.iinfo(np.int16).max
 _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64}
 
 Rounding = typing.Literal["half_away", "half_up", "half_even"]
+
+
+def resolve_wv_scale(scale: float | None, gain: float | None) -> float:
+    """Return the factor that maps a sample of 1.0 to a wv code.
+
+    Samples are multiplied by ``gain`` and mapped with :data:`FULL_SCALE`, so
+    the factor is ``FULL_SCALE * gain``. The explicit ``scale`` argument is
+    deprecated and still works as before.
+
+    Args:
+        scale: Deprecated code of full scale, or None when it is not given.
+        gain: Factor in (0, 1] that the samples are multiplied by, or None for 1.0.
+
+    Returns:
+        The factor for :func:`encode_int16_iq`.
+
+    Raises:
+        ValueError: If ``gain`` is given and not in (0, 1], or if ``scale`` and
+            ``gain`` are both given.
+    """
+    if scale is not None and gain is not None:
+        raise ValueError("pass either scale or gain, not both")
+    if scale is not None:
+        warnings.warn(
+            "the scale argument is deprecated and will be removed in 1.0; "
+            "use gain instead, or omit both for full scale",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return float(scale)
+    if gain is None:
+        return float(FULL_SCALE)
+    if not 0 < gain <= 1:  # also rejects NaN
+        raise ValueError(f"gain must satisfy 0 < gain <= 1, got {gain!r}")
+    return FULL_SCALE * gain
 
 
 def decode_int16_iq(
@@ -70,7 +106,8 @@ def encode_int16_iq(
         samples = samples.astype(np.complex128)
     real_type = _REAL_FOR[samples.dtype]
     flat = np.ascontiguousarray(samples).view(real_type)
-    scaled = flat * real_type(scale)
+    # Scale in float64 so that the rounding ties are decided on the exact product.
+    scaled = flat.astype(np.float64) * float(scale)
     if not np.isfinite(scaled).all():
         raise ValueError("samples must be finite")
     if rounding == "half_even":

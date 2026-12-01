@@ -1,65 +1,38 @@
-"""Write many wv files efficiently (issue #37)."""
+"""``write_many`` for wv files, kept for code written before the global function.
+
+The global :func:`RsWaveform.write_many` writes every registered format; this alias
+forces ``target_format="wv"``.
+"""
 
 from __future__ import annotations
 
 import typing
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import numpy as np
-
-from ..formats.int16_iq import FULL_SCALE
-from ..parent_storage import ParentStorage
-from ..storage import Storage
-from .save import Save
-
-Item = (
-    tuple[str | Path, np.ndarray]
-    | tuple[str | Path, np.ndarray, typing.Mapping[str, typing.Any]]
-)
+from ..bulk import WriteItems
+from ..bulk import write_many as _write_many
 
 
 def write_many(
-    items: typing.Iterable[Item],
+    items: WriteItems,
     *,
     workers: int = 1,
-    scale: float = FULL_SCALE,
+    scale: float | None = None,
     rounding: str = "half_away",
-    **common_meta: typing.Any,
-) -> list[Path]:
-    """Write ``(path, samples[, meta])`` items as single-segment wv files.
+    gain: float | None = None,
+) -> typing.List[Path]:
+    """Write ``(path, item)`` pairs as single-segment or multi-segment wv files.
 
-    Args:
-        items: Iterable of ``(path, complex_samples)`` or with a third meta mapping
-            that overrides ``common_meta`` for that file.
-        workers: Number of threads. Quantizing and writing release the GIL, so
-            several workers speed up hundreds of files.
-        scale: Code of full scale, see :meth:`Save.save`.
-        rounding: Tie handling, see :meth:`Save.save`.
-        **common_meta: Metadata applied to every file, for example ``clock=1e6``.
-
-    Returns:
-        The written paths in input order. The first error is raised after all
-        submitted files are processed.
+    Every path gets the wv format, whatever its suffix. Items and arguments are those
+    of :func:`RsWaveform.write_many`; ``gain`` and ``rounding`` apply to the wv files.
+    A keyword that the global function takes for another format, such as
+    ``target_format``, is an unknown keyword here and raises ``TypeError``.
     """
-    saver = Save()
-
-    def one(item: Item) -> Path:
-        path, data = item[0], item[1]
-        extra: typing.Mapping[str, typing.Any] = {}
-        if len(item) == 3:
-            extra = item[2]
-        meta = {**common_meta, **extra}
-        parent = ParentStorage()
-        storage = Storage()
-        storage.data = np.asarray(data)
-        storage.meta.update(meta)
-        parent.storages = [storage]
-        saver.save(str(path), parent, scale, rounding=rounding)
-        return Path(path)
-
-    listed = list(items)
-    if workers <= 1:
-        return [one(item) for item in listed]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(one, listed))
+    return _write_many(
+        items,
+        workers=workers,
+        target_format="wv",
+        scale=scale,
+        rounding=rounding,
+        gain=gain,
+    )

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import typing
 from pathlib import Path
 
 import numpy as np
 
-from ..formats.int16_iq import FULL_SCALE, encode_int16_iq
+from ..errors import EncryptionNotSupportedError
+from ..formats.int16_iq import encode_int16_iq, resolve_wv_scale
 from ..parent_storage import ParentStorage
 from ..storage import Storage
 from .save import Save
@@ -32,7 +34,15 @@ class WvWriter:
 
     The header is rewritten when the writer is closed, so ``file`` must be
     seekable unless ``samples`` is given up front and ``rms``/``peak`` are part of
-    ``meta`` (then the header is written once).
+    ``meta`` (then the header is written once, with the final payload size, and
+    exactly ``samples`` samples must be written). Otherwise ``ValueError`` is
+    raised at construction.
+
+    A path target is written to ``<path>.part`` and moved to ``path`` only when
+    the writer finishes successfully. If the ``with`` block raises or the sample
+    count does not match ``samples``, the temporary file is removed and an
+    existing file at ``path`` stays untouched. For a stream passed by the caller
+    the content is undefined after an error.
 
     Example:
         >>> with WvWriter("out.wv", clock=1e6) as writer:  # doctest: +SKIP
@@ -44,27 +54,39 @@ class WvWriter:
         self,
         file: str | Path | typing.IO,
         *,
-        samples: int | None = None,
-        scale: float = FULL_SCALE,
+        samples: typing.Optional[int] = None,
+        scale: float | None = None,
+        gain: float | None = None,
         rounding: str = "half_away",
         **meta: typing.Any,
     ) -> None:
-        """Open `file` and prepare the header; `clock` is mandatory."""
+        """Open `file` and prepare the header; `clock` is mandatory.
+
+        `gain` and the deprecated `scale` follow :meth:`Save.save`.
+        """
         if not meta.get("clock"):
             raise ValueError("Clock is a mandatory parameter!")
+        code = resolve_wv_scale(scale, gain)
+        unsupported = [
+            key
+            for key in ("encryption", "encryption_flag", "control_list")
+            if meta.get(key) is not None and meta.get(key) is not False
+        ]
+        if unsupported:
+            raise EncryptionNotSupportedError(
+                f"WvWriter does not support {', '.join(unsupported)}; "
+                "use RsWaveform.save() for encrypted payloads or control lists"
+            )
         self._storage = Storage(no_defaults=False)
         self._storage.meta.update(meta)
         self._parent = ParentStorage()
         self._declared = samples
-        self._scale = scale
+        self._scale = code
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
-        self._fp: typing.IO = (
-            open(typing.cast(str, file), "wb")
-            if self._owns
-            else typing.cast(typing.IO, file)
-        )
-        self._seekable = self._can_seek(self._fp)
+        self._target: typing.Optional[Path] = None
+        self._temp: typing.Optional[Path] = None
+        self._seekable = self._owns or self._can_seek(typing.cast(typing.IO, file))
         if samples is None and not self._seekable:
             raise ValueError("a non-seekable target needs 'samples' up front")
         if samples is not None and not self._seekable and not self._level_known():
@@ -75,8 +97,17 @@ class WvWriter:
         self._closed = False
         self._reserve = len(self._header(2**40, 2**40)) + _RESERVE_EXTRA
         self._reserve += -self._reserve % 4
+        first_header = self._build(samples or 0, (samples or 0) * 4)
+        if self._owns:
+            self._target = Path(typing.cast(str, file))
+            self._temp = self._target.with_name(self._target.name + ".part")
+            self._fp: typing.IO = open(self._temp, "wb")
+        else:
+            self._fp = typing.cast(typing.IO, file)
         self._origin = self._fp.tell() if self._seekable else 0
-        self._fp.write(self._build(samples or 0, 0))
+        # A target that cannot seek keeps this header, so it must already
+        # announce the final payload size.
+        self._fp.write(first_header)
 
     @staticmethod
     def _can_seek(fp: typing.IO) -> bool:
@@ -86,23 +117,16 @@ class WvWriter:
             return False
 
     def _level_known(self) -> bool:
-        meta = self._storage.meta
-        return meta.get("rms") is not None and meta.get("peak") is not None
+        rms, peak = Save._level_offs_from_meta(self._storage.meta)
+        return rms is not None and peak is not None
 
     def _header(self, samples: int, payload_bytes: int) -> bytes:
         storage = self._storage
         storage.data = _Sized(samples)  # ty: ignore[invalid-assignment]
         with io.BytesIO() as header:
-            Save._write_type(header, storage)
-            Save._write_copyright(header, storage)
-            Save._write_comment(header, storage)
-            if self._level_known():
-                Save._write_level_offset(header, storage)
-            Save._write_date(header, self._parent, storage)
-            Save._write_clock(header, storage)
-            Save._write_samples(header, storage)
-            Save._write_reflevel(header, storage)
-            Save._write_control_length(header, storage)
+            Save._write_common_header(
+                header, self._parent, storage, level=self._level_known()
+            )
             Save._write_marker(header, storage)
             return header.getvalue()
 
@@ -141,6 +165,7 @@ class WvWriter:
         if self._closed:
             return
         self._closed = True
+        finished = False
         try:
             if self._declared is not None and self._count != self._declared:
                 raise ValueError(
@@ -149,8 +174,8 @@ class WvWriter:
             self._fp.write(b"}")
             if self._seekable:
                 meta = self._storage.meta
-                if not self._level_known() and self._count:
-                    rms = math.sqrt(self._power / self._count)
+                if not self._level_known():
+                    rms = math.sqrt(self._power / self._count) if self._count else 0.0
                     meta["peak"] = -20 * math.log10(self._peak) if self._peak else 0.0
                     meta["rms"] = -20 * math.log10(rms) if rms else 0.0
                 end = self._fp.tell()
@@ -158,9 +183,19 @@ class WvWriter:
                 self._fp.write(self._build(self._count, self._count * 4))
                 self._fp.seek(end)
             self._fp.flush()
+            finished = True
         finally:
-            if self._owns:
-                self._fp.close()
+            self._release(finished)
+
+    def _release(self, finished: bool) -> None:
+        """Close an owned file; publish it at the target path only if finished."""
+        if not self._owns:
+            return
+        self._fp.close()
+        if finished:
+            os.replace(typing.cast(Path, self._temp), typing.cast(Path, self._target))
+        else:
+            typing.cast(Path, self._temp).unlink(missing_ok=True)
 
     def __enter__(self) -> WvWriter:
         """Return the writer for use in a `with` block."""
@@ -170,10 +205,9 @@ class WvWriter:
         """Finish the file on success; abort without finishing on error."""
         if exc_type is None:
             self.close()
-        else:
+        elif not self._closed:
             self._closed = True
-            if self._owns:
-                self._fp.close()
+            self._release(False)
 
 
 __all__ = ["WvWriter"]

@@ -56,18 +56,32 @@ def test_computed_level_offs_is_finite_for_all_zero_data():
     assert b"inf" not in out and b"{LEVEL OFFS:0.000000,0.000000}" in out
 
 
-def test_metadata_only_file_has_no_invented_level():
+def test_empty_data_writes_zero_level_offs_and_loads_back():
     wf = RsWaveform.RsWaveform()
     wf.data[0] = np.array([], dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     out = _save(wf)
-    assert b"LEVEL OFFS" not in out and b"inf" not in out
+    assert b"{LEVEL OFFS:0.000000,0.000000}" in out and b"inf" not in out
+    back = RsWaveform.RsWaveform()
+    back.frombytes(out)
+    assert len(back.data[0]) == 0
+    assert back.meta[0]["clock"] == 1e6
 
 
 def test_output_is_deterministic():
     wf = _wave()
     wf.meta[0]["date"] = datetime(2020, 1, 1)
     assert _save(wf) == _save(wf)
+
+
+def test_dateless_waveform_writes_its_timestamp_as_date():
+    wf = _wave()
+    stamp = wf.parent_storage.timestamp
+
+    out = _save(wf)
+
+    assert f"{{DATE:{stamp:%Y-%m-%d;%H:%M:%S}}}".encode() in out
+    assert _save(wf) == out
 
 
 def test_waveform_payload_is_four_byte_aligned():
@@ -110,3 +124,26 @@ def test_default_meta_is_not_shared_between_instances():
     first = RsWaveform.RsWaveform()
     first.meta[0].marker.update({"marker_list_1": [[0, 1]]})
     assert RsWaveform.RsWaveform().meta[0].marker == {}
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("comment", "x}{CLOCK:1}{SAMPLES:0"),
+        ("copyright", "line one\nline two"),
+    ],
+)
+def test_text_meta_cannot_inject_tags(key, value):
+    wf = _wave()
+    wf.meta[0][key] = value
+    with pytest.raises(ValueError, match=key):
+        _save(wf)
+
+
+def test_non_finite_levels_are_written_as_zero():
+    wf = _wave()
+    wf.meta[0]["rms"] = float("nan")
+    wf.meta[0]["peak"] = float("inf")
+    out = _save(wf)
+    assert b"{LEVEL OFFS:0.000000,0.000000}" in out
+    assert b"nan" not in out and b"inf" not in out

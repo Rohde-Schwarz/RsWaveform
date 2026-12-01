@@ -108,9 +108,13 @@ wv.save(r"someFileName.wv")
 ```
 
 Marker dictionary keys use underscores, such as `marker_list_1`. The writer
-X### Scaling, errors and validation
+converts these keys to the waveform file's `MARKER LIST 1` tags.
 
-Full scale is +-1.0 = +-32767 (the wv specification). Use `save(..., scale=32768, rounding="half_even")` to reproduce 0.5.x bytes. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
+### Scaling, errors and validation
+
+Full scale is +-1.0 = +-32767 (the wv specification). To write smaller codes, pass `gain` in (0, 1], for example `save(..., gain=0.5)`; passing `gain` together with `scale` raises `ValueError`. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
+
+The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces 0.5.x bytes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.
 
 ### Streaming, bulk writing and conversion
 
@@ -127,13 +131,32 @@ write_many(items, workers=4)                       # many files, shared header w
 
 `RsWaveform.load_in_chunks` reads a window of a wv file without reading the whole file.
 
+### Bulk reading and writing
+
+`write_many` and `read_many` handle many files in one call, in any format. Each file's format comes from its suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`) or from `target_format=`. `write_many` takes `(path, item)` pairs or a mapping from path to item. An item is either a `WaveformItem`, a dict with the samples under `data` and the meta data of one segment under `meta`, or a waveform instance: an `RsWaveform` (also `Iqw` and `IqTar`) or a `ParentStorage`. An instance is saved as it is, with all of its segments, channels and meta data, including a `date` it holds, so the results of `read_many` can be written back directly. A `WaveformItem` without a `date` gets the start time of the call, so the files of one call share one `DATE` tag. Put meta data that all files share into each item.
+
+Every item is checked before the first write. A malformed item, a duplicate path or an unknown keyword argument (`TypeError`) raises without writing anything. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
+
+The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so an iqw file holds one segment: saving a waveform with more than one segment raises `ValueError` and writes nothing, also in `write_many`. Save each segment to its own file. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
+
+```py
+from RsWaveform import WaveformItem, read_many, write_many
+
+wv_item: WaveformItem = {"data": samples_a, "meta": {"clock": 1e6}}
+paths = write_many([("a.wv", wv_item), ("b.iqw", {"data": samples_b})], workers=4)
+[a, b] = read_many(paths, workers=4)   # ParentStorage objects, input order
+a.storages[0].data                     # complex samples of a.wv
+
+write_many(zip(["a.npz", "b.npz"], [a, b]))   # keeps segments and meta data
+```
+
 ### Payload codecs
 
 Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` entry-point group (or with `RsWaveform.codecs.register_codec`). A codec provides `tags`, `api_version = 1`, `decode(payload, tags)` and `encode(payload, meta)`. If no codec is installed for a tag, loading raises `CodecNotFoundError`.
 
 ### Performance
 
-1M samples, best of 3 (`python benchmarks/run.py --label <name>`):
+1M samples, best of 7 (`python benchmarks/run.py --label <name> --repeat 7`):
 
 | Operation | 0.5.0 | 0.6.0 |
 |-----------|------:|------:|

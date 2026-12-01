@@ -4,15 +4,30 @@ from __future__ import annotations
 
 import io
 import typing
+import warnings
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np
 
 from . import iqtar, iqw, wv
+from .bulk import WaveformItem, read_many, write_many
 from .conversion import convert
-from .formats.int16_iq import FULL_SCALE
+from .errors import (
+    BulkError,
+    CodecError,
+    CodecNotFoundError,
+    EncryptionNotSupportedError,
+    IqTarParseError,
+    IqTarSpecWarning,
+    ReadManyError,
+    RsWaveformError,
+    WriteManyError,
+    WvParseError,
+    WvSpecWarning,
+)
 from .load_interface import LoadInterface
 from .meta import Meta
+from .meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
 from .parent_storage import ParentStorage
 from .save_interface import SaveInterface
 from .utility.dsp import (
@@ -23,7 +38,6 @@ from .utility.dsp import (
     normalize,
 )
 from .utility.integer_indexedproperty import IntegerIndexedProperty
-from .wv.bulk import write_many
 from .wv.writer import WvWriter
 
 if typing.TYPE_CHECKING:
@@ -35,6 +49,28 @@ try:
 except PackageNotFoundError:
     # package is not installed
     pass
+
+# Metadata keywords of the constructor. The defaults cover every Meta property.
+# The other names are written or read by the loaders and savers.
+_KNOWN_META_KEYS = frozenset(
+    {
+        *META_WV_DEFAULTS,
+        *META_IQTAR_DEFAULTS,
+        "encryption",
+        "encryption_flag",
+        "unknown_tags",
+        "datafilename",
+        "datatype",
+        "format",
+        "name",
+        "numberofchannels",
+        "mwv_segment0_comment",
+        "mwv_segment_clock",
+        "mwv_segment_count",
+        "mwv_segment_length",
+        "mwv_segment_level_offs",
+    }
+)
 
 
 class RsWaveform:
@@ -48,13 +84,17 @@ class RsWaveform:
         nr_samples: None | int = None,
         samples_offset: None | int = None,
         only_meta_data: bool = False,
+        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
         **meta: typing.Any,
     ) -> None:
         """Initialize an R&S Waveform class.
 
-        Additional keyword arguments populate the metadata of the first storage,
-        for example ``RsWaveform(clock=1e9)``.
+        ``load_options`` (for example ``{"allow_pickle": True}`` for a 0.5.x npz
+        file) are forwarded to the loader when ``file`` is given. Additional
+        keyword arguments populate the metadata of the first storage, for example
+        ``RsWaveform(clock=1e9)``.
         """
+        options = dict(load_options or {})
         if not issubclass(load, LoadInterface):
             raise ValueError(f"Loader is not of type {type(LoadInterface)}")
         if not issubclass(save, SaveInterface):
@@ -65,17 +105,25 @@ class RsWaveform:
         if file:
             if not only_meta_data:
                 if nr_samples is None and samples_offset is None:
-                    self.load(file)
+                    self.load(file, **options)
                 elif nr_samples is not None and samples_offset is not None:
-                    self.load_in_chunks(file, nr_samples, samples_offset)
+                    self.load_in_chunks(file, nr_samples, samples_offset, **options)
                 else:
                     raise ValueError(
                         "You need to define both nr_samples and "
                         "samples_offset to load chunks!"
                     )
             else:
-                self.load_meta(file)
+                self.load_meta(file, **options)
         if meta:
+            unknown = sorted(set(meta) - _KNOWN_META_KEYS)
+            if unknown:
+                warnings.warn(
+                    f"unknown metadata keyword(s) {', '.join(unknown)} are stored "
+                    "as given; check the spelling",
+                    UserWarning,
+                    stacklevel=2,
+                )
             self._parent_storage.storages[0].meta.update(meta)
 
     def load(self, file: str | typing.IO | Path, **options: typing.Any) -> None:
@@ -91,31 +139,44 @@ class RsWaveform:
         file: str | typing.IO | Path,
         nr_samples: int,
         samples_offset: int,
+        **options: typing.Any,
     ) -> None:
-        """Load a chunk of a waveform file with a set loader class."""
+        """Load a chunk of a waveform file with a set loader class.
+
+        ``options`` are forwarded to the loader.
+        """
         self._parent_storage = self.loader.load_in_chunks(
-            file, nr_samples, samples_offset
+            file, nr_samples, samples_offset, **options
         )
 
-    def load_meta(self, file: str | typing.IO | Path) -> None:
-        """Load meta of a waveform file with a set loader class."""
-        self._parent_storage = self.loader.load_meta(file)
+    def load_meta(
+        self, file: typing.Union[str, typing.IO, Path], **options: typing.Any
+    ) -> None:
+        """Load meta of a waveform file with a set loader class.
+
+        ``options`` are forwarded to the loader.
+        """
+        self._parent_storage = self.loader.load_meta(file, **options)
 
     def save(
         self,
-        file: str | typing.IO | Path,
-        scale: float = FULL_SCALE,
+        file: typing.Union[str, typing.IO, Path],
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
         """Save a waveform file with a set saver class.
 
         Args:
             file: Path or binary stream.
-            scale: Code that represents full scale. Default 32767 (wv convention);
-                0.5.x used 32768.
-            **options: Forwarded to the saver, for example ``rounding="half_even"``.
+            scale: Deprecated code of full scale for wv; passing it emits a
+                ``DeprecationWarning``. If omitted, the saver applies its default
+                (full scale 32767 for wv).
+            **options: Forwarded to the saver, for example ``gain=0.5`` for wv.
         """
-        self.saver.save(file, self._parent_storage, scale, **options)
+        if scale is None:
+            self.saver.save(file, self._parent_storage, **options)
+        else:
+            self.saver.save(file, self._parent_storage, scale, **options)
 
     def tobytes(self) -> bytes:
         """Get waveform file content as bytes."""
@@ -124,13 +185,15 @@ class RsWaveform:
             data = bio.getvalue()
         return data
 
-    def frombytes(self, binary_data: bytes | io.BytesIO) -> None:
-        """Load waveform from bytes file content."""
+    def frombytes(
+        self, binary_data: typing.Union[bytes, io.BytesIO], **options: typing.Any
+    ) -> None:
+        """Load waveform from bytes file content; ``options`` go to the loader."""
         if isinstance(binary_data, bytes):
             with io.BytesIO(binary_data) as bio:
-                self.load(bio)
+                self.load(bio, **options)
         else:
-            self.load(binary_data)
+            self.load(binary_data, **options)
 
     @property
     def filename(self) -> str:
@@ -173,23 +236,37 @@ class Iqw(RsWaveform):
 
     def __init__(
         self,
-        load: type[LoadInterface] = iqw.Load,
-        save: type[SaveInterface] = iqw.Save,
-        file: None | str | typing.IO | Path = None,
-        nr_samples: None | int = None,
-        samples_offset: None | int = None,
+        load: typing.Type[LoadInterface] = iqw.Load,
+        save: typing.Type[SaveInterface] = iqw.Save,
+        file: typing.Union[None, str, typing.IO, Path] = None,
+        nr_samples: typing.Union[None, int] = None,
+        samples_offset: typing.Union[None, int] = None,
+        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
     ) -> None:
         """Initialize a Iqw class."""
-        super().__init__(load, save, file, nr_samples, samples_offset, False)
+        super().__init__(
+            load,
+            save,
+            file,
+            nr_samples,
+            samples_offset,
+            False,
+            load_options=load_options,
+        )
 
     def save(
         self,
-        file: str | typing.IO | Path,
-        scale: float = 1.0,
+        file: typing.Union[str, typing.IO, Path],
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iqw file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale, **options)
+        """Save an iqw file with a set saver class; samples are written unchanged.
+
+        ``scale`` defaults to 1.0. iqw stores no gain, so ``scale`` and ``gain``
+        other than 1 emit a ``UserWarning`` and are ignored.
+        """
+        full_scale = 1.0 if scale is None else scale
+        self.saver.save(file, self._parent_storage, full_scale, **options)
 
 
 class IqTar(RsWaveform):
@@ -203,18 +280,32 @@ class IqTar(RsWaveform):
         nr_samples: None | int = None,
         samples_offset: None | int = None,
         only_meta_data: bool = False,
+        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
     ) -> None:
         """Initialize a IQtar class."""
-        super().__init__(load, save, file, nr_samples, samples_offset, only_meta_data)
+        super().__init__(
+            load,
+            save,
+            file,
+            nr_samples,
+            samples_offset,
+            only_meta_data,
+            load_options=load_options,
+        )
 
     def save(
         self,
-        file: str | typing.IO | Path,
-        scale: float = 1.0,
+        file: typing.Union[str, typing.IO, Path],
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iq.tar file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale, **options)
+        """Save an iq.tar file with a set saver class; samples are written unchanged.
+
+        ``scale`` defaults to 1.0 and is written as the full-scale ``ScalingFactor``
+        in volts. ``gain`` is ignored with a ``UserWarning``.
+        """
+        full_scale = 1.0 if scale is None else scale
+        self.saver.save(file, self._parent_storage, full_scale, **options)
 
 
 __all__ = [
@@ -230,5 +321,18 @@ __all__ = [
     "convert_to_db",
     "convert",
     "write_many",
+    "read_many",
+    "WaveformItem",
     "WvWriter",
+    "RsWaveformError",
+    "BulkError",
+    "WriteManyError",
+    "ReadManyError",
+    "WvParseError",
+    "IqTarParseError",
+    "CodecError",
+    "EncryptionNotSupportedError",
+    "CodecNotFoundError",
+    "WvSpecWarning",
+    "IqTarSpecWarning",
 ]

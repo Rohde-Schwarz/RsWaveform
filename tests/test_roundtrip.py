@@ -17,8 +17,6 @@ from ._wvhelp import make_wv_from_codes, payload_codes
 GOLDENS = Path(__file__).parent / "goldens"
 NAMES = ["single", "single_odd"]
 
-# Removed by RW-04/RW-05 once the symmetric 32767 mapping lands.
-
 
 @pytest.mark.parametrize("name", NAMES)
 def test_golden_decode_matches_codes(name):
