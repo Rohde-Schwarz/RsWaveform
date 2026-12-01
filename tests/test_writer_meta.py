@@ -70,6 +70,16 @@ def test_output_is_deterministic():
     assert _save(wf) == _save(wf)
 
 
+def test_dateless_waveform_writes_its_timestamp_as_date():
+    wf = _wave()
+    stamp = wf.parent_storage.timestamp
+
+    out = _save(wf)
+
+    assert f"{{DATE:{stamp:%Y-%m-%d;%H:%M:%S}}}".encode() in out
+    assert _save(wf) == out
+
+
 def test_waveform_payload_is_four_byte_aligned():
     out = _save(_wave())
     start = re.search(rb"\{WAVEFORM-\d+:#", out).end()  # type: ignore[union-attr]
