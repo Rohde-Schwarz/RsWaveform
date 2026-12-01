@@ -42,9 +42,9 @@ class WvWriter:
 
     def __init__(
         self,
-        file: typing.Union[str, Path, typing.IO],
+        file: str | Path | typing.IO,
         *,
-        samples: typing.Optional[int] = None,
+        samples: int | None = None,
         scale: float = FULL_SCALE,
         rounding: str = "half_away",
         **meta: typing.Any,
@@ -91,7 +91,7 @@ class WvWriter:
 
     def _header(self, samples: int, payload_bytes: int) -> bytes:
         storage = self._storage
-        storage.data = _Sized(samples)  # type: ignore[assignment]
+        storage.data = _Sized(samples)  # ty: ignore[invalid-assignment]
         with io.BytesIO() as header:
             Save._write_type(header, storage)
             Save._write_copyright(header, storage)
@@ -162,7 +162,7 @@ class WvWriter:
             if self._owns:
                 self._fp.close()
 
-    def __enter__(self) -> "WvWriter":
+    def __enter__(self) -> WvWriter:
         """Return the writer for use in a `with` block."""
         return self
 

@@ -24,14 +24,14 @@ class RawPayload:
     """Bytes of a binary tag together with its tag name."""
 
     tag: str
-    data: typing.Union[bytes, memoryview]
+    data: bytes | memoryview
 
 
 @typing.runtime_checkable
 class PayloadCodec(typing.Protocol):
     """Protocol for payload codecs (``api_version`` 1)."""
 
-    tags: typing.Tuple[str, ...]
+    tags: tuple[str, ...]
     api_version: int
 
     def decode(self, payload: bytes, tags: typing.Mapping[str, typing.Any]) -> bytes:
@@ -57,9 +57,9 @@ class IdentityCodec:
 
 
 _LOCK = threading.RLock()
-_REGISTERED: typing.Dict[str, PayloadCodec] = {}
-_DISCOVERED: typing.Optional[typing.Dict[str, PayloadCodec]] = None
-_BUILTIN: typing.Dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
+_REGISTERED: dict[str, PayloadCodec] = {}
+_DISCOVERED: dict[str, PayloadCodec] | None = None
+_BUILTIN: dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
 
 
 def _entry_points() -> typing.Iterable[typing.Any]:
@@ -69,7 +69,7 @@ def _entry_points() -> typing.Iterable[typing.Any]:
     if hasattr(eps, "select"):
         return eps.select(group=ENTRY_POINT_GROUP)
     legacy = typing.cast(typing.Any, eps)  # Python < 3.10 returns a dict
-    return legacy.get(ENTRY_POINT_GROUP, [])  # pylint: disable=no-member
+    return legacy.get(ENTRY_POINT_GROUP, [])
 
 
 def _validate(codec: typing.Any) -> PayloadCodec:
@@ -89,18 +89,16 @@ def _validate(codec: typing.Any) -> PayloadCodec:
     return codec
 
 
-def _discover() -> typing.Dict[str, PayloadCodec]:
+def _discover() -> dict[str, PayloadCodec]:
     global _DISCOVERED
     if _DISCOVERED is not None:
         return _DISCOVERED
-    found: typing.Dict[str, PayloadCodec] = {}
+    found: dict[str, PayloadCodec] = {}
     for entry in _entry_points():
         try:
             codec = _validate(entry.load())
-        except (
-            Exception
-        ) as exc:  # noqa: BLE001 - a broken plugin must not break loading
-            warnings.warn(
+        except Exception as exc:  # noqa: BLE001 - a broken plugin must not break loading
+            warnings.warn(  # noqa: B028 - keep the warning location unchanged
                 f"ignoring codec entry point {entry.name!r}: {exc}", RuntimeWarning
             )
             continue
@@ -153,7 +151,7 @@ def get_codec(tag: str) -> PayloadCodec:
     return found
 
 
-def available_tags() -> typing.List[str]:
+def available_tags() -> list[str]:
     """Return the tags that currently have a codec, sorted."""
     with _LOCK:
         return sorted({*_BUILTIN, *_REGISTERED, *_discover()})

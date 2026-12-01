@@ -13,10 +13,10 @@ from ..parent_storage import ParentStorage
 from ..storage import Storage
 from .save import Save
 
-Item = typing.Union[
-    typing.Tuple[typing.Union[str, Path], np.ndarray],
-    typing.Tuple[typing.Union[str, Path], np.ndarray, typing.Mapping[str, typing.Any]],
-]
+Item = (
+    tuple[str | Path, np.ndarray]
+    | tuple[str | Path, np.ndarray, typing.Mapping[str, typing.Any]]
+)
 
 
 def write_many(
@@ -26,7 +26,7 @@ def write_many(
     scale: float = FULL_SCALE,
     rounding: str = "half_away",
     **common_meta: typing.Any,
-) -> typing.List[Path]:
+) -> list[Path]:
     """Write ``(path, samples[, meta])`` items as single-segment wv files.
 
     Args:
@@ -48,7 +48,7 @@ def write_many(
         path, data = item[0], item[1]
         extra: typing.Mapping[str, typing.Any] = {}
         if len(item) == 3:
-            extra = item[2]  # type: ignore[misc]
+            extra = item[2]
         meta = {**common_meta, **extra}
         parent = ParentStorage()
         storage = Storage()

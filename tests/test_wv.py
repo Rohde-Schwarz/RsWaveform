@@ -32,7 +32,7 @@ def reference_huge() -> np.ndarray:
 @pytest.fixture
 def meta() -> Meta:
     return Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "type": "SMU-WV",
             "copyright": "Rohde & Schwarz",
             "comment": "Test waveform file",
@@ -53,7 +53,7 @@ def meta() -> Meta:
 @pytest.fixture
 def meta_mwv() -> Meta:
     return Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "type": "SMU-MWV",
             "copyright": "Rohde&Schwarz",
             "comment": "Test waveform file",
@@ -356,5 +356,5 @@ def test_mismatched_segment_length_is_reported():
         b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 2}{WAVEFORM-9:#"
     )
     raw = header + bytes(4) + b"}"
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017 - the strict error type is not fixed
         Load().load(io.BytesIO(raw), strict=True)

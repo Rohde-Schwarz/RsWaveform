@@ -17,7 +17,7 @@ _FORMATS = {
 _SUFFIXES = {".iq.tar": "iqtar", ".wv": "wv", ".iqw": "iqw", ".npz": "npz"}
 
 
-def detect_format(path: typing.Union[str, Path]) -> str:
+def detect_format(path: str | Path) -> str:
     """Return the format name of ``path`` (wv, iqw, iqtar or npz) by suffix."""
     name = str(path).lower()
     for suffix, fmt in _SUFFIXES.items():
@@ -27,13 +27,13 @@ def detect_format(path: typing.Union[str, Path]) -> str:
 
 
 def convert(
-    source: typing.Union[str, Path],
-    target: typing.Union[str, Path],
+    source: str | Path,
+    target: str | Path,
     *,
-    source_format: typing.Optional[str] = None,
-    target_format: typing.Optional[str] = None,
-    load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
-    save_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
+    source_format: str | None = None,
+    target_format: str | None = None,
+    load_options: typing.Mapping[str, typing.Any] | None = None,
+    save_options: typing.Mapping[str, typing.Any] | None = None,
     **meta: typing.Any,
 ) -> None:
     """Convert a waveform file to another format.
@@ -71,8 +71,8 @@ def convert(
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:
     def convert_files(
-        source: typing.Union[str, Path],
-        target: typing.Union[str, Path],
+        source: str | Path,
+        target: str | Path,
         **meta: typing.Any,
     ) -> None:
         convert(

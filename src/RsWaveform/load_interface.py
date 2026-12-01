@@ -15,15 +15,15 @@ class LoadInterface(abc.ABC):
     """Load R&S waveform implementation."""
 
     @abc.abstractmethod
-    def load(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load(self, file: str | typing.IO | Path) -> ParentStorage:
         """Abstract load implementation."""
 
     @abc.abstractmethod
     def load_in_chunks(
-        self, file: typing.Union[str, typing.IO, Path], samples: int, offset: int
+        self, file: str | typing.IO | Path, samples: int, offset: int
     ) -> ParentStorage:
         """Abstract load implementation for chunks."""
 
     @abc.abstractmethod
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Abstract load implementation for meta information only."""

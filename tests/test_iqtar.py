@@ -25,7 +25,7 @@ def reference_huge() -> np.ndarray:
 @pytest.fixture()
 def meta():
     _meta = Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "clock": 10000.0,
             "scalingfactor": 1.0,
             "datatype": "float32",
@@ -42,7 +42,7 @@ def meta():
 @pytest.fixture()
 def meta_multi_channel():
     _meta = Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "clock": 10000.0,
             "scalingfactor": 1.0,
             "datatype": "float32",

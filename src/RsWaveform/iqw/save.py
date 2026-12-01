@@ -23,7 +23,7 @@ class Save(SaveInterface):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = 1.0,
     ) -> None:
@@ -43,7 +43,7 @@ class Save(SaveInterface):
 
     def _write(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         data: ParentStorage,
         scale: float = 1.0,
     ):

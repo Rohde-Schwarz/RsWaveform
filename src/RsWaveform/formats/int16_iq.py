@@ -18,7 +18,7 @@ Rounding = typing.Literal["half_away", "half_up", "half_even"]
 
 def decode_int16_iq(
     buffer: typing.Any,
-    dtype: typing.Union[type, str, np.dtype] = np.complex64,
+    dtype: type | str | np.dtype = np.complex64,
     scale: float = FULL_SCALE,
 ) -> np.ndarray:
     """Decode little-endian interleaved int16 I/Q bytes to complex samples.

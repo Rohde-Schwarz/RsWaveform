@@ -27,7 +27,7 @@ class Load(LoadInterface, NpzInterface):
 
     def load(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         allow_pickle: bool = False,
     ) -> ParentStorage:
         """Load waveform data from npz file.
@@ -95,7 +95,7 @@ class Load(LoadInterface, NpzInterface):
             raise ValueError(f"File {file} has an unknown npz format.")
         entries = []
         for index in range(int(content["count"])):
-            entry: typing.Dict[str, typing.Any] = {}
+            entry: dict[str, typing.Any] = {}
             if f"i_{index}" in content:
                 entry["i"] = content[f"i_{index}"]
             if f"q_{index}" in content:
@@ -124,7 +124,7 @@ class Load(LoadInterface, NpzInterface):
 
     def load_in_chunks(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         samples: int,
         offset: int,
         allow_pickle: bool = False,
@@ -142,7 +142,7 @@ class Load(LoadInterface, NpzInterface):
         return parent
 
     def load_meta(
-        self, file: typing.Union[str, typing.IO, Path], allow_pickle: bool = False
+        self, file: str | typing.IO | Path, allow_pickle: bool = False
     ) -> ParentStorage:
         """Load meta information only from wv file."""
         parent = self.load(file, allow_pickle=allow_pickle)

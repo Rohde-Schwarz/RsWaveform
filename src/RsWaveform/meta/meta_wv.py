@@ -2,7 +2,6 @@
 
 import copy
 import datetime
-import typing
 
 import numpy as np
 
@@ -23,7 +22,7 @@ class MetaWv(MetaBase):
         MetaBase.__init__(self, values)
 
     @property
-    def type(self) -> typing.Optional[str]:
+    def type(self) -> str | None:
         """Waveform type for WV format."""
         return self._items.get("type")
 
@@ -32,7 +31,7 @@ class MetaWv(MetaBase):
         self._items["type"] = value
 
     @property
-    def copyright(self) -> typing.Optional[str]:
+    def copyright(self) -> str | None:
         """Coypright for WV format."""
         return self._items.get("copyright")
 
@@ -41,20 +40,20 @@ class MetaWv(MetaBase):
         self._items["copyright"] = value
 
     @property
-    def marker(self) -> typing.Dict[str, typing.List[typing.List[int]]]:
+    def marker(self) -> dict[str, list[list[int]]]:
         """Markers for WV format."""
         if "marker" not in self._items:
             self._items["marker"] = {}
         return self._items["marker"]
 
     @marker.setter
-    def marker(self, value: typing.Dict[str, typing.List[typing.List[int]]]) -> None:
+    def marker(self, value: dict[str, list[list[int]]]) -> None:
         self._items["marker"] = value
 
     @property
     def control_list(
         self,
-    ) -> typing.Union[None, np.ndarray, typing.List[typing.List[int]]]:
+    ) -> None | np.ndarray | list[list[int]]:
         """Binary marker element stream for WV format.
 
         The list/np.ndarray format should be 'Marker 1-4 x Samples'
@@ -68,22 +67,20 @@ class MetaWv(MetaBase):
         return self._items.get("control_list")
 
     @control_list.setter
-    def control_list(
-        self, value: typing.Union[np.ndarray, typing.List[typing.List[int]]]
-    ) -> None:
+    def control_list(self, value: np.ndarray | list[list[int]]) -> None:
         self._items["control_list"] = value
 
     @property
-    def control_length(self) -> typing.Optional[int]:
+    def control_length(self) -> int | None:
         """Control length for WV format."""
         return self._items.get("control_length")
 
     @control_length.setter
-    def control_length(self, value: typing.Optional[int]) -> None:
+    def control_length(self, value: int | None) -> None:
         self._items["control_length"] = value
 
     @property
-    def rms(self) -> typing.Optional[float]:
+    def rms(self) -> float | None:
         """The RMS value of the signal."""
         return self._items.get("rms")
 
@@ -92,7 +89,7 @@ class MetaWv(MetaBase):
         self._items["rms"] = value
 
     @property
-    def peak(self) -> typing.Optional[float]:
+    def peak(self) -> float | None:
         """The signal peak value of the signal."""
         return self._items.get("peak")
 
@@ -101,7 +98,7 @@ class MetaWv(MetaBase):
         self._items["peak"] = value
 
     @property
-    def samples(self) -> typing.Optional[int]:
+    def samples(self) -> int | None:
         """The sample count of the waveform."""
         return self._items.get("samples")
 
@@ -110,7 +107,7 @@ class MetaWv(MetaBase):
         self._items["samples"] = value
 
     @property
-    def reflevel(self) -> typing.Optional[float]:
+    def reflevel(self) -> float | None:
         """The reference value of the signal."""
         return self._items.get("reflevel")
 
@@ -119,7 +116,7 @@ class MetaWv(MetaBase):
         self._items["reflevel"] = value
 
     @property
-    def date(self) -> typing.Optional[datetime.datetime]:
+    def date(self) -> datetime.datetime | None:
         """The timestamp of the loaded file."""
         return self._items.get("date")
 

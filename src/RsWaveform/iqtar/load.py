@@ -65,11 +65,11 @@ class Load(LoadInterface):
 
     def load(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         *,
         strict: bool = False,
         legacy_block_layout: bool = False,
-        dtype: typing.Union[type, str, np.dtype] = np.complex64,
+        dtype: type | str | np.dtype = np.complex64,
     ) -> ParentStorage:
         """Load iq tar data from file.
 
@@ -87,7 +87,7 @@ class Load(LoadInterface):
         return parent_storage
 
     def load_in_chunks(
-        self, file: typing.Union[str, typing.IO, Path], samples: int, offset: int
+        self, file: str | typing.IO | Path, samples: int, offset: int
     ) -> ParentStorage:
         """Load chunk iq tar data from file."""
         parent_storage = self._read_in_chunks(file, samples, offset)
@@ -95,7 +95,7 @@ class Load(LoadInterface):
             parent_storage.filename = file
         return parent_storage
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from iqtar file."""
         with read_file_handle_tar(file) as tar:
             xml_content = self._read_xml(tar)
@@ -134,7 +134,7 @@ class Load(LoadInterface):
                 return _DEFUSED_ET.fromstring(content)
             # DOCTYPE/ENTITY are rejected above and Expat does not resolve external
             # entities; defusedxml (extra iqtar-secure) adds further checks.
-            return ET.fromstring(content)  # nosec B314
+            return ET.fromstring(content)  # nosec B314  # noqa: S314 - guarded above
         except (ET.ParseError, ValueError) as exc:
             raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
 
@@ -148,7 +148,7 @@ class Load(LoadInterface):
         for mandatory in _MANDATORY:
             if root.find(mandatory) is None:
                 _report(f"iq.tar XML element {mandatory} is missing", strict)
-        extracted: typing.Dict[str, typing.Any] = {}
+        extracted: dict[str, typing.Any] = {}
         for tags, unit in self._allowed_tags():
             xml_tag = root.find("/".join(tags))
             if xml_tag is None:
@@ -160,7 +160,7 @@ class Load(LoadInterface):
         return extracted
 
     @staticmethod
-    def _parse_datetime(value: str) -> typing.Optional[datetime]:
+    def _parse_datetime(value: str) -> datetime | None:
         text = value.strip()
         if text.endswith("Z"):
             text = text[:-1] + "+00:00"
@@ -172,12 +172,14 @@ class Load(LoadInterface):
         try:
             return datetime.fromisoformat(text)
         except ValueError:
-            warnings.warn(f"unparseable DateTime {value!r}", IqTarSpecWarning)
+            warnings.warn(  # noqa: B028 - keep the warning location unchanged
+                f"unparseable DateTime {value!r}", IqTarSpecWarning
+            )
             return None
 
     @staticmethod
     def _extract_meta(tags: dict) -> dict:
-        meta: typing.Dict[str, typing.Any] = {}
+        meta: dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
             if isinstance(value, bytes):
                 value = value.decode()
@@ -236,7 +238,7 @@ class Load(LoadInterface):
         channels: int,
         dtype: typing.Any = np.complex64,
         legacy_block_layout: bool = False,
-    ) -> typing.List[np.ndarray]:
+    ) -> list[np.ndarray]:
         data_type = str(meta.get("datatype", "float32")).lower()
         fmt = str(meta.get("format", "complex")).lower()
         if data_type not in _WIRE_TYPES:
@@ -281,7 +283,7 @@ class Load(LoadInterface):
 
     def _read(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         strict: bool = False,
         legacy_block_layout: bool = False,
         dtype: typing.Any = np.complex64,
@@ -320,7 +322,7 @@ class Load(LoadInterface):
 
     def _read_in_chunks(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         nr_samples: int,
         samples_offset: int,
     ) -> ParentStorage:

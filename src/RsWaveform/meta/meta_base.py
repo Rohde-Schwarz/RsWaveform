@@ -1,14 +1,12 @@
 """Meta base class implementation."""
 
-import typing
-
 META_DATA_DICT = ["_items", "meta_attribute"]
 
 
 class MetaBase:
     """Common meta data for Storage container."""
 
-    def __init__(self, defaults: typing.Optional[dict] = None) -> None:
+    def __init__(self, defaults: dict | None = None) -> None:
         """Initialize Base Meta class."""
         if defaults is None:
             defaults = {}
@@ -109,7 +107,7 @@ class MetaBase:
     # Shared properties ###
 
     @property
-    def comment(self) -> typing.Optional[str]:
+    def comment(self) -> str | None:
         """Mandatory parameter for all types of waveforms."""
         return self._items.get("comment")
 
@@ -119,7 +117,7 @@ class MetaBase:
         self._items["comment"] = value
 
     @property
-    def clock(self) -> typing.Optional[float]:
+    def clock(self) -> float | None:
         """Mandatory parameter for all types of waveforms."""
         return self._items.get("clock")
 

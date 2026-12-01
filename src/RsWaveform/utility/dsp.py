@@ -1,11 +1,9 @@
 """Common DSP methods (float64 internally)."""
 
-import typing
-
 import numpy as np
 
 
-def normalize(data: np.ndarray, reference: typing.Optional[float] = None):
+def normalize(data: np.ndarray, reference: float | None = None):
     """Normalize data against a reference value (default 1.0 = full scale)."""
     if not reference:
         reference = 1.0

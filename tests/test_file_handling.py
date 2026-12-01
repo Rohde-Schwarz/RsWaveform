@@ -27,7 +27,7 @@ def file_name() -> str:
 
 
 @pytest.fixture
-def file(file_name, content) -> str:  # type: ignore[misc]
+def file(file_name, content) -> str:  # ty: ignore[invalid-generator-return-type]
     with open(file_name, "wb") as fp:
         fp.write(content)
     yield file_name
@@ -36,7 +36,7 @@ def file(file_name, content) -> str:  # type: ignore[misc]
 
 
 @pytest.fixture
-def empty_file(file_name: str) -> str:  # type: ignore[misc]
+def empty_file(file_name: str) -> str:  # ty: ignore[invalid-generator-return-type]
     yield file_name
     if os.path.exists(file_name):
         os.remove(file_name)
@@ -44,7 +44,7 @@ def empty_file(file_name: str) -> str:  # type: ignore[misc]
 
 @contextmanager
 def create_temp_tarfile(
-    contents: typing.Dict[str, bytes],
+    contents: dict[str, bytes],
 ) -> typing.Generator[Path, None, None]:
     """Create a temporary tar file with the given contents."""
     with tempfile.NamedTemporaryFile(delete=False) as temp_file:

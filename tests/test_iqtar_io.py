@@ -105,7 +105,7 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
     wf = RsWaveform.IqTar()
     wf.parent_storage.storages = []
     for chan in chans:
-        storage = RsWaveform.storage.Storage()
+        storage = RsWaveform.storage.Storage()  # ty: ignore[possibly-missing-submodule]
         storage.data = chan
         storage.meta["clock"] = 1e6
         wf.parent_storage.add_storage(storage)
@@ -113,7 +113,7 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
     wf.save(buf)
     buf.seek(0)
     back = RsWaveform.IqTar(file=buf)
-    for original, loaded in zip(chans, back.parent_storage.storages):
+    for original, loaded in zip(chans, back.parent_storage.storages, strict=True):
         np.testing.assert_array_equal(loaded.data, original)
     with tarfile.open(fileobj=io.BytesIO(buf.getvalue())) as tar:
         assert [m.name for m in tar.getmembers()] == [

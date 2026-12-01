@@ -23,7 +23,7 @@ class Save(SaveInterface, NpzInterface):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
     ) -> None:
@@ -32,13 +32,13 @@ class Save(SaveInterface, NpzInterface):
         The file holds plain arrays (``i_<n>``, ``q_<n>``) and the meta data of each
         storage as JSON text (``meta_<n>``), so it loads without pickle.
         """
-        arrays: typing.Dict[str, typing.Any] = {
+        arrays: dict[str, typing.Any] = {
             "format": np.array(FORMAT_ID),
             "count": np.array(len(datas.storages)),
         }
         for index, storage in enumerate(datas.storages):
             arrays[f"i_{index}"] = np.real(storage.data).astype(self.dtype)
             arrays[f"q_{index}"] = np.imag(storage.data).astype(self.dtype)
-            meta = storage.meta._items  # pylint: disable=W0212
+            meta = storage.meta._items
             arrays[f"meta_{index}"] = np.array(meta_json.dumps(meta))
-        np.savez_compressed(file, **arrays)  # type: ignore
+        np.savez_compressed(file, **arrays)

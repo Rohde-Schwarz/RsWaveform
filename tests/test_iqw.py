@@ -55,7 +55,7 @@ def test_loader_chunks(reference_iqw_file_name_huge: str, reference_huge: np.nda
 
 def test_loader_only_meta(reference_iqw_file_name: str):
     loader = Load()
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017 - Iqw raises a plain Exception
         loader.load_meta(reference_iqw_file_name)
 
 

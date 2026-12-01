@@ -4,7 +4,7 @@ try:
 
     m.patch()
 except ImportError:
-    import pickle  # type: ignore
+    import pickle
 
 from datetime import datetime
 
@@ -65,7 +65,7 @@ def test_create_from_serialize(
     reference_serde, reference_meta, reference_now, reference_data, reference_name
 ):
     if msgpack_import:
-        bins = pickle.dumps(reference_serde, default=encode_datetime)
+        bins = pickle.dumps(reference_serde, default=encode_datetime)  # ty: ignore[unknown-argument]
     else:
         bins = pickle.dumps(reference_serde)
     storage = Storage(bins, allow_pickle=True)
@@ -79,11 +79,11 @@ def test_serialize(
     storage = Storage()
     storage.data = reference_data
     storage.meta = reference_meta
-    storage.filename = reference_name  # type: ignore[attr-defined]
-    storage.timestamp = reference_now  # type: ignore[attr-defined]
+    storage.filename = reference_name  # ty: ignore[missing-attribute]
+    storage.timestamp = reference_now  # ty: ignore[missing-attribute]
     bins = storage.serialize()
     if msgpack_import:
-        reference = pickle.dumps(reference_serde, default=encode_datetime)
+        reference = pickle.dumps(reference_serde, default=encode_datetime)  # ty: ignore[unknown-argument]
     else:
         reference = pickle.dumps(reference_serde)
     assert bins == reference
@@ -93,15 +93,15 @@ def test_deserialize(
     reference_serde, reference_meta, reference_now, reference_data, reference_name
 ):
     if msgpack_import:
-        bins = pickle.dumps(reference_serde, default=encode_datetime)
+        bins = pickle.dumps(reference_serde, default=encode_datetime)  # ty: ignore[unknown-argument]
     else:
         bins = pickle.dumps(reference_serde)
     storage = Storage()
     storage.deserialize(bins, allow_pickle=True)
     assert np.array_equal(storage.data, reference_data)
     assert storage.meta == reference_meta
-    assert storage.filename == reference_name  # type: ignore[attr-defined]
-    assert storage.timestamp == reference_now  # type: ignore[attr-defined]
+    assert storage.filename == reference_name  # ty: ignore[missing-attribute]
+    assert storage.timestamp == reference_now  # ty: ignore[missing-attribute]
 
 
 @pytest.mark.skipif(msgpack_import, reason="msgpack handles the data safely")

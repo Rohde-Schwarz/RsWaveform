@@ -1,13 +1,12 @@
 """Storage wrapper class for list of Storages."""
 
 import abc
-import typing
 from datetime import datetime
 
 from .storage import Storage
 
 
-class ParentStorage(abc.ABC):
+class ParentStorage(abc.ABC):  # noqa: B024 - base class kept abstract for API compatibility
     """ParentStorage class implementation.
 
     Args:
@@ -44,12 +43,12 @@ class ParentStorage(abc.ABC):
         self._storages.append(storage)
 
     @property
-    def storages(self) -> typing.List[Storage]:
+    def storages(self) -> list[Storage]:
         """Get storages."""
         return self._storages
 
     @storages.setter
-    def storages(self, storages: typing.List[Storage]):
+    def storages(self, storages: list[Storage]):
         """Set all storages."""
         self._storages = storages
 

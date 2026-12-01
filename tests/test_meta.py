@@ -97,7 +97,7 @@ def test_meta():
         "scalingfactor": 2,
     }
     defaults.update(kwargs)
-    meta = Meta(**kwargs)  # type: ignore[arg-type]
+    meta = Meta(**kwargs)  # ty: ignore[invalid-argument-type]
     properties = inspect.getmembers(type(meta), lambda o: isinstance(o, property))
     for prop, _ in properties:
         reference = defaults[prop]

@@ -62,7 +62,7 @@ def test_write_many_threads_match_serial(tmp_path):
         workers=3,
         clock=1e6,
     )
-    for a, b in zip(first, (p.read_bytes() for p in threaded)):
+    for a, b in zip(first, (p.read_bytes() for p in threaded), strict=True):
         # only the DATE tag may differ between the runs
         assert a.split(b"{CLOCK")[1] == b.split(b"{CLOCK")[1]
 
