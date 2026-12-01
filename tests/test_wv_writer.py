@@ -124,3 +124,49 @@ def test_stream_target_is_not_closed():
         writer.write(np.ones(4, dtype=np.complex64))
     assert not buf.closed
     assert len(payload_codes(buf.getvalue())) == 4
+
+
+def test_exception_in_with_block_leaves_no_file_at_target(tmp_path):
+    path = tmp_path / "x.wv"
+    with pytest.raises(RuntimeError, match="boom"):
+        with WvWriter(str(path), clock=1e6) as writer:
+            writer.write(np.ones(2, dtype=np.complex64))
+            raise RuntimeError("boom")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_failed_write_keeps_a_previous_file(tmp_path):
+    path = tmp_path / "x.wv"
+    path.write_bytes(b"previous")
+    with pytest.raises(RuntimeError):
+        with WvWriter(str(path), clock=1e6) as writer:
+            writer.write(np.ones(2, dtype=np.complex64))
+            raise RuntimeError("boom")
+    assert path.read_bytes() == b"previous"
+    assert [p.name for p in tmp_path.iterdir()] == ["x.wv"]
+
+
+def test_sample_count_mismatch_leaves_no_file_at_target(tmp_path):
+    path = tmp_path / "x.wv"
+    with pytest.raises(ValueError, match="declared"):
+        with WvWriter(str(path), clock=1e6, samples=10) as writer:
+            writer.write(np.zeros(4, dtype=np.complex64))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_successful_write_replaces_target_without_leftovers(tmp_path):
+    path = tmp_path / "x.wv"
+    path.write_bytes(b"previous")
+    with WvWriter(str(path), clock=1e6) as writer:
+        writer.write(np.ones(4, dtype=np.complex64))
+    assert [p.name for p in tmp_path.iterdir()] == ["x.wv"]
+    assert len(payload_codes(path.read_bytes())) == 4
+
+
+def test_rejected_arguments_do_not_touch_the_target(tmp_path):
+    path = tmp_path / "x.wv"
+    path.write_bytes(b"previous")
+    with pytest.raises(ValueError):
+        WvWriter(str(path))  # no clock
+    assert path.read_bytes() == b"previous"
+    assert [p.name for p in tmp_path.iterdir()] == ["x.wv"]

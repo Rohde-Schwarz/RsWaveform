@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import typing
 from pathlib import Path
 
@@ -36,6 +37,12 @@ class WvWriter:
     exactly ``samples`` samples must be written). Otherwise ``ValueError`` is
     raised at construction.
 
+    A path target is written to ``<path>.part`` and moved to ``path`` only when
+    the writer finishes successfully. If the ``with`` block raises or the sample
+    count does not match ``samples``, the temporary file is removed and an
+    existing file at ``path`` stays untouched. For a stream passed by the caller
+    the content is undefined after an error.
+
     Example:
         >>> with WvWriter("out.wv", clock=1e6) as writer:  # doctest: +SKIP
         ...     writer.write(chunk_1)
@@ -61,12 +68,9 @@ class WvWriter:
         self._scale = scale
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
-        self._fp: typing.IO = (
-            open(typing.cast(str, file), "wb")
-            if self._owns
-            else typing.cast(typing.IO, file)
-        )
-        self._seekable = self._can_seek(self._fp)
+        self._target: typing.Optional[Path] = None
+        self._temp: typing.Optional[Path] = None
+        self._seekable = self._owns or self._can_seek(typing.cast(typing.IO, file))
         if samples is None and not self._seekable:
             raise ValueError("a non-seekable target needs 'samples' up front")
         if samples is not None and not self._seekable and not self._level_known():
@@ -77,10 +81,17 @@ class WvWriter:
         self._closed = False
         self._reserve = len(self._header(2**40, 2**40)) + _RESERVE_EXTRA
         self._reserve += -self._reserve % 4
+        first_header = self._build(samples or 0, (samples or 0) * 4)
+        if self._owns:
+            self._target = Path(typing.cast(str, file))
+            self._temp = self._target.with_name(self._target.name + ".part")
+            self._fp: typing.IO = open(self._temp, "wb")
+        else:
+            self._fp = typing.cast(typing.IO, file)
         self._origin = self._fp.tell() if self._seekable else 0
         # A target that cannot seek keeps this header, so it must already
         # announce the final payload size.
-        self._fp.write(self._build(samples or 0, (samples or 0) * 4))
+        self._fp.write(first_header)
 
     @staticmethod
     def _can_seek(fp: typing.IO) -> bool:
@@ -145,6 +156,7 @@ class WvWriter:
         if self._closed:
             return
         self._closed = True
+        finished = False
         try:
             if self._declared is not None and self._count != self._declared:
                 raise ValueError(
@@ -162,9 +174,19 @@ class WvWriter:
                 self._fp.write(self._build(self._count, self._count * 4))
                 self._fp.seek(end)
             self._fp.flush()
+            finished = True
         finally:
-            if self._owns:
-                self._fp.close()
+            self._release(finished)
+
+    def _release(self, finished: bool) -> None:
+        """Close an owned file; publish it at the target path only if finished."""
+        if not self._owns:
+            return
+        self._fp.close()
+        if finished:
+            os.replace(typing.cast(Path, self._temp), typing.cast(Path, self._target))
+        else:
+            typing.cast(Path, self._temp).unlink(missing_ok=True)
 
     def __enter__(self) -> "WvWriter":
         """Return the writer for use in a `with` block."""
@@ -174,10 +196,9 @@ class WvWriter:
         """Finish the file on success; abort without finishing on error."""
         if exc_type is None:
             self.close()
-        else:
+        elif not self._closed:
             self._closed = True
-            if self._owns:
-                self._fp.close()
+            self._release(False)
 
 
 __all__ = ["WvWriter"]
