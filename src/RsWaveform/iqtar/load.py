@@ -6,6 +6,7 @@ Everything is read in memory: no file is ever extracted to disk.
 from __future__ import annotations
 
 import re
+import tarfile
 import typing
 import warnings
 import xml.etree.ElementTree as ET
@@ -48,6 +49,8 @@ _WIRE_TYPES = {
     "float64": ("<f8", 0),
 }
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
+_MAX_MEMBERS = 4096
+_MAX_XML_BYTES = 1 << 20
 
 
 def _report(message: str, strict: bool) -> None:
@@ -211,31 +214,73 @@ class Load(LoadInterface):
     # -- tar members --------------------------------------------------------------
 
     @staticmethod
-    def _read_xml(tar) -> bytes:
-        xml_names = [
-            m.name for m in tar.getmembers() if m.name.lower().endswith(".xml")
-        ]
-        if not xml_names:
-            raise IqTarParseError("the iq.tar archive contains no XML file")
-        handle = tar.extractfile(xml_names[0])
-        if handle is None:
-            raise IqTarParseError("the iq.tar XML entry is not a regular file")
-        with handle:
-            return handle.read()
+    def _members(tar) -> list:
+        """List the archive members, refusing archives with too many of them."""
+        members = []
+        try:
+            for member in tar:
+                members.append(member)
+                if len(members) > _MAX_MEMBERS:
+                    raise IqTarParseError(
+                        f"the iq.tar archive has more than {_MAX_MEMBERS} members"
+                    )
+        except tarfile.TarError as exc:
+            raise IqTarParseError(f"the iq.tar archive is damaged: {exc}") from exc
+        return members
 
     @staticmethod
-    def _open_member(tar, filename: str):
-        names = {m.name: m for m in tar.getmembers()}
+    def _archive_size(tar) -> typing.Optional[int]:
+        stream = tar.fileobj
+        try:
+            position = stream.tell()
+            size = stream.seek(0, 2)
+            stream.seek(position)
+            return typing.cast(int, size)
+        except (AttributeError, OSError, ValueError):
+            return None
+
+    @classmethod
+    def _open_checked(cls, tar, member, limit: typing.Optional[int] = None):
+        """Open a member after checking type, size limit and archive bounds.
+
+        Sparse members would expand to their announced size in memory, and a
+        header may announce more bytes than the archive holds.
+        """
+        name = member.name
+        if member.issparse():
+            raise IqTarParseError(f"iq.tar entry {name!r} is a sparse file")
+        if not member.isreg():
+            raise IqTarParseError(f"iq.tar entry {name!r} is not a regular file")
+        if limit is not None and member.size > limit:
+            raise IqTarParseError(f"iq.tar entry {name!r} is larger than {limit} bytes")
+        archive_size = cls._archive_size(tar)
+        if archive_size is not None and member.offset_data + member.size > archive_size:
+            raise IqTarParseError(f"iq.tar entry {name!r} extends beyond the archive")
+        handle = tar.extractfile(member)
+        if handle is None:
+            raise IqTarParseError(f"iq.tar entry {name!r} is not a regular file")
+        return handle
+
+    @classmethod
+    def _read_xml(cls, tar) -> bytes:
+        xml_members = [
+            m for m in cls._members(tar) if m.name.lower().endswith(".xml")
+        ]
+        if not xml_members:
+            raise IqTarParseError("the iq.tar archive contains no XML file")
+        with cls._open_checked(tar, xml_members[0], _MAX_XML_BYTES) as handle:
+            return handle.read()
+
+    @classmethod
+    def _open_member(cls, tar, filename: str):
+        names = {m.name: m for m in cls._members(tar)}
         base = filename.replace("\\", "/").split("/")[-1]
         member = names.get(filename) or next(
             (m for name, m in names.items() if name.split("/")[-1] == base), None
         )
         if member is None:
             raise IqTarParseError(f"the iq.tar archive has no entry {filename!r}")
-        handle = tar.extractfile(member)
-        if handle is None:
-            raise IqTarParseError(f"iq.tar entry {filename!r} is not a regular file")
-        return handle
+        return cls._open_checked(tar, member)
 
     # -- sample decoding ---------------------------------------------------------
 
