@@ -255,11 +255,12 @@ class Iqw(RsWaveform, object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = 1.0,
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iqw file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale, **options)
+        """Save an iqw file with a set saver class; ``scale`` defaults to 1.0."""
+        full_scale = 1.0 if scale is None else scale
+        self.saver.save(file, self._parent_storage, full_scale, **options)
 
 
 class IqTar(RsWaveform, object):
@@ -289,11 +290,12 @@ class IqTar(RsWaveform, object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = 1.0,
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iq.tar file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale, **options)
+        """Save an iq.tar file with a set saver class; ``scale`` defaults to 1.0."""
+        full_scale = 1.0 if scale is None else scale
+        self.saver.save(file, self._parent_storage, full_scale, **options)
 
 
 __all__ = [
