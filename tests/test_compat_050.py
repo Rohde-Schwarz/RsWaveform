@@ -5,12 +5,15 @@ from __future__ import annotations
 import inspect
 import io
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 import RsWaveform
 from RsWaveform import iqtar, iqw, npz, wv
+
+from ._wvhelp import payload_codes
 
 WV_META_KEYS = {
     "type", "copyright", "comment", "clock", "marker", "control_length",
@@ -19,11 +22,28 @@ WV_META_KEYS = {
 }  # fmt: skip
 
 
-def test_import_surface():
-    for name in ("RsWaveform", "Iqw", "IqTar", "calculate_par", "calculate_peak",
-                 "calculate_rms", "normalize", "convert_to_db", "Meta",
-                 "ParentStorage", "LoadInterface", "SaveInterface"):  # fmt: skip
-        assert hasattr(RsWaveform, name), name
+SURFACE_NAMES = [
+    "RsWaveform",
+    "Iqw",
+    "IqTar",
+    "calculate_par",
+    "calculate_peak",
+    "calculate_rms",
+    "normalize",
+    "convert_to_db",
+    "Meta",
+    "ParentStorage",
+    "LoadInterface",
+    "SaveInterface",
+]
+
+
+@pytest.mark.parametrize("name", SURFACE_NAMES)
+def test_import_surface(name):
+    assert hasattr(RsWaveform, name)
+
+
+def test_format_modules_expose_load_and_save_classes():
     for module in (wv, iqw, iqtar, npz):
         assert inspect.isclass(module.Load) and inspect.isclass(module.Save)
 
@@ -187,3 +207,50 @@ def test_load_in_chunks_without_overrides_is_unchanged():
     parent = wv.Load().load_in_chunks(_chunk_file(), 5, 3)
     expected = np.linspace(-0.5, 0.5, 20).astype(np.complex64)[3:8]
     np.testing.assert_allclose(parent.storages[0].data, expected, atol=1e-4)
+
+
+def test_0_5_save_recipe_reproduces_the_0_5_sample_codes(reference_waveform_file_name):
+    """``save(scale=32768, rounding="half_even")`` writes the 0.5.x codes.
+
+    The input is the float data that 0.5.x wrote, ``codes / 32768``. Re-saving the
+    samples loaded from a 0.5.x file is not the recipe: the 0.6 loader already
+    applies the 32767 full scale, so the codes move by one LSB.
+    """
+    codes = payload_codes(Path(reference_waveform_file_name).read_bytes())
+    wf = RsWaveform.RsWaveform()
+    wf.data[0] = (codes[:, 0] + 1j * codes[:, 1]) / 32768.0
+    wf.meta[0]["clock"] = 1e6
+    with io.BytesIO() as file:
+        wf.save(file, scale=32768, rounding="half_even")
+        written = payload_codes(file.getvalue())
+    np.testing.assert_array_equal(written, codes)
+
+
+_DEPRECATED_HELPER_CALLS = {
+    "_extract_pairs": (b"\x01\x00\x02\x00", 0),
+    "_fix_to_double": (np.array([32767], dtype=np.int16), np.dtype("float32")),
+    "_extract_iq_chunks": ({"waveform": b"\x01\x00\x02\x00\x03\x00\x04\x00"}, 1, 0),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_DEPRECATED_HELPER_CALLS))
+def test_deprecated_050_sample_helpers_warn(name):
+    args = _DEPRECATED_HELPER_CALLS[name]
+    with pytest.warns(DeprecationWarning, match=name):
+        result = getattr(wv.Load, name)(*args)
+    assert result is not None
+
+
+def test_legacy_block_layout_reads_multichannel_without_spec_warning(
+    reference_iqtar_file_name_multi_channel,
+):
+    path = reference_iqtar_file_name_multi_channel
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        legacy = iqtar.Load().load(path, legacy_block_layout=True)
+    assert not [w for w in caught if "legacy_block_layout" in str(w.message)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        default = iqtar.Load().load(path)
+    assert len(legacy.storages) == len(default.storages) == 2
+    assert not np.array_equal(legacy.storages[0].data, default.storages[0].data)
