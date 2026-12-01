@@ -45,7 +45,7 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
 
 #### Performance
 
-Median of 7 runs, 1M complex samples, 0.5.0 compared with this release (#5):
+Best of 7 runs (`benchmarks/run.py --repeat 7`), 1M complex samples, 0.5.0 compared with this release (#5):
 
 | Operation | 0.5.0 | 0.6.0 |
 |---|---|---|

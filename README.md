@@ -124,7 +124,7 @@ Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` 
 
 ### Performance
 
-1M samples, best of 3 (`python benchmarks/run.py --label <name>`):
+1M samples, best of 7 (`python benchmarks/run.py --label <name> --repeat 7`):
 
 | Operation | 0.5.0 | 0.6.0 |
 |-----------|------:|------:|
