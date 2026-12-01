@@ -26,6 +26,21 @@ _LEGACY_WRITER_NAME = "Python iq.tar Writer"
 _FLOAT_TYPES = {"float32": "<f4", "float64": "<f8"}
 
 
+_XML_ILLEGAL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(value: typing.Any) -> str:
+    """Escape a value as XML 1.0 text; None becomes empty text.
+
+    Raises:
+        ValueError: If the text holds a character that XML 1.0 cannot store.
+    """
+    text = "" if value is None else str(value)
+    if _XML_ILLEGAL.search(text):
+        raise ValueError("text holds characters that XML 1.0 cannot store")
+    return escape(text)
+
+
 def _writer_name(meta: typing.Any) -> str:
     from .. import __version__
 
@@ -68,7 +83,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
-        comment = escape(str(data.meta.get("comment", META_DEFAULTS["comment"])))
+        comment = _xml_text(data.meta.get("comment", META_DEFAULTS["comment"]))
         file.write(f"<Comment>{comment}</Comment>\n".encode("utf-8"))
 
     @staticmethod
@@ -119,11 +134,11 @@ class Save(SaveInterface):
             'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
             "\n".encode("utf-8")
         )
-        file.write(f"<Name>{escape(name)}</Name>\n".encode("utf-8"))
+        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode("utf-8"))
 
     @staticmethod
     def _write_datafilename(file: typing.IO, filenameiqw):
-        line = "<DataFilename>" + escape(filenameiqw) + "</DataFilename>\n"
+        line = "<DataFilename>" + _xml_text(filenameiqw) + "</DataFilename>\n"
         file.write(line.encode("utf-8"))
 
     @staticmethod

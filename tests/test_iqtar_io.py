@@ -204,6 +204,22 @@ def test_legacy_block_layout_writer_stores_channels_one_after_another():
         np.testing.assert_array_equal(loaded.data, original)
 
 
+def test_comment_with_characters_xml_cannot_hold_is_refused():
+    wf = _iqtar_with_channels([np.ones(4, np.complex64)])
+    wf.parent_storage.storages[0].meta["comment"] = "bad\x0btext"
+    with pytest.raises(ValueError, match="XML"):
+        wf.save(io.BytesIO())
+
+
+def test_none_comment_is_written_as_empty_text():
+    wf = _iqtar_with_channels([np.ones(4, np.complex64)])
+    wf.parent_storage.storages[0].meta["comment"] = None
+    buf = io.BytesIO()
+    wf.save(buf)
+    buf.seek(0)
+    assert RsWaveform.IqTar(file=buf).meta[0]["comment"] == ""
+
+
 def test_writer_leaves_no_temporary_files(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
