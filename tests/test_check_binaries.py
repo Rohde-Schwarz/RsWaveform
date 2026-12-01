@@ -31,7 +31,9 @@ def _tracked_repo(root: Path, files: dict) -> Path:
 
 
 def test_text_files_pass(check_binaries, tmp_path):
-    root = _tracked_repo(tmp_path, {"src/notes.py": b"print('hi')\n", "README.md": b"#\n"})
+    root = _tracked_repo(
+        tmp_path, {"src/notes.py": b"print('hi')\n", "README.md": b"#\n"}
+    )
 
     assert check_binaries.violations(root, MAX_FILE, MAX_TOTAL) == []
 

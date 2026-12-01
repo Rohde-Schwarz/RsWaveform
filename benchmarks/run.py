@@ -1,6 +1,7 @@
 """Run the benchmark scenarios and write a JSON result file.
 
-Usage: python benchmarks/run.py --label before [--samples 1000000] [--repeat 3] [--force]
+Usage: python benchmarks/run.py --label before [--samples 1000000]
+       [--repeat 3] [--force]
 """
 
 from __future__ import annotations

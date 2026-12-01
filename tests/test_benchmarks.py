@@ -45,6 +45,7 @@ def test_workspace_restores_the_working_directory_after_an_error(scenarios):
 
     assert os.getcwd() == before
 
+
 @pytest.fixture
 def run_script(monkeypatch):
     monkeypatch.syspath_prepend(str(BENCHMARKS))
