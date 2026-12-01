@@ -190,3 +190,20 @@ def test_unsupported_meta_is_rejected_not_dropped(tmp_path, meta):
 def test_falsy_encryption_flag_is_accepted(tmp_path):
     with WvWriter(str(tmp_path / "x.wv"), clock=1e6, encryption_flag=False) as w:
         w.write(np.ones(2, dtype=np.complex64))
+
+
+def test_level_offs_entry_counts_as_known_levels(tmp_path):
+    data = np.array([0.5 + 0.25j, -0.5 - 0.25j, 1 + 0j, 0 - 1j], dtype=np.complex64)
+    sink = _Sink()
+    with WvWriter(
+        sink, clock=1e6, samples=4, level_offs=(3.0, 0.0)  # type: ignore[arg-type]
+    ) as writer:
+        writer.write(data)
+    assert b"{LEVEL OFFS:3.000000,0.000000}" in sink.getvalue()
+
+
+def test_level_offs_entry_is_kept_for_seekable_target(tmp_path):
+    path = tmp_path / "x.wv"
+    with WvWriter(str(path), clock=1e6, level_offs=(3.0, 0.0)) as writer:
+        writer.write(np.ones(4, dtype=np.complex64))
+    assert b"{LEVEL OFFS:3.000000,0.000000}" in path.read_bytes()

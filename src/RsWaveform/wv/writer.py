@@ -112,8 +112,8 @@ class WvWriter:
             return False
 
     def _level_known(self) -> bool:
-        meta = self._storage.meta
-        return meta.get("rms") is not None and meta.get("peak") is not None
+        rms, peak = Save._level_offs_from_meta(self._storage.meta)
+        return rms is not None and peak is not None
 
     def _header(self, samples: int, payload_bytes: int) -> bytes:
         storage = self._storage
