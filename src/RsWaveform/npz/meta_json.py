@@ -13,13 +13,20 @@ _DATETIME = "__datetime__"
 _BYTES = "__bytes__"
 _TUPLE = "__tuple__"
 _NDARRAY = "__ndarray__"
+_DICT = "__dict__"
+_MARKERS = frozenset({_DATETIME, _BYTES, _TUPLE, _NDARRAY, _DICT})
 _NUMERIC_KINDS = "biuf"  # bool, signed and unsigned integer, float
 _MAX_ITEMSIZE = 16
 
 
 def _encode(value: typing.Any) -> typing.Any:
     if isinstance(value, dict):
-        return {str(key): _encode(item) for key, item in value.items()}
+        if not all(isinstance(key, str) for key in value):
+            raise TypeError("meta dictionary keys must be strings")
+        encoded = {key: _encode(item) for key, item in value.items()}
+        if _MARKERS.intersection(encoded):
+            return {_DICT: encoded}
+        return encoded
     if isinstance(value, tuple):
         return {_TUPLE: [_encode(item) for item in value]}
     if isinstance(value, list):
@@ -29,7 +36,9 @@ def _encode(value: typing.Any) -> typing.Any:
     if isinstance(value, datetime):
         return {_DATETIME: value.isoformat()}
     if isinstance(value, np.ndarray):
-        return {_NDARRAY: value.tolist(), "dtype": value.dtype.str}
+        if value.dtype.kind not in _NUMERIC_KINDS:
+            raise TypeError(f"meta arrays of dtype {value.dtype} are not storable")
+        return {_NDARRAY: _encode(value.tolist()), "dtype": value.dtype.str}
     if isinstance(value, np.generic):
         return _encode(value.item())
     if value is None or isinstance(value, (bool, int, float, str)):
@@ -41,6 +50,8 @@ def _decode(value: typing.Any) -> typing.Any:
     if isinstance(value, list):
         return [_decode(item) for item in value]
     if isinstance(value, dict):
+        if _DICT in value:
+            return {key: _decode(item) for key, item in value[_DICT].items()}
         if _TUPLE in value:
             return tuple(_decode(item) for item in value[_TUPLE])
         if _BYTES in value:
@@ -88,7 +99,7 @@ def loads(text: str) -> dict:
     """
     try:
         decoded = _decode(json.loads(text))
-    except (TypeError, RecursionError) as exc:
+    except (AttributeError, TypeError, RecursionError) as exc:
         raise ValueError(f"malformed npz meta data: {exc}") from exc
     if not isinstance(decoded, dict):
         raise ValueError("npz meta data must be a JSON object")
