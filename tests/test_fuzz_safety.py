@@ -25,6 +25,24 @@ def _wv_seed() -> bytes:
     )
 
 
+def _mwv_seed() -> bytes:
+    """Two-segment wv file: reaches the MWV_SEGMENT_* branches of the loader."""
+    header = (
+        b"{TYPE: SMU-MWV}{DATE: 2020-01-01;00:00:00}{CLOCK: 1e6}{SAMPLES: 4}"
+        b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 2,2}"
+        b"{MWV_SEGMENT_CLOCK: 1e6,2e6}{MWV_SEGMENT_LEVEL_OFFS: 0,0,0,0}"
+        b"{MWV_SEGMENT0_COMMENT: a}{MWV_SEGMENT1_COMMENT: b}"
+    )
+    body = np.arange(8, dtype="<i2").tobytes()
+    return header + f"{{WAVEFORM-{len(body) + 1}:#".encode() + body + b"}"
+
+
+def test_multi_segment_seed_loads_unmutated():
+    wf = RsWaveform.RsWaveform()
+    wf.frombytes(_mwv_seed())
+    assert [len(s.data) for s in wf.parent_storage.storages] == [2, 2]
+
+
 def _mutate(data: bytes, rng: random.Random) -> bytes:
     buf = bytearray(data)
     for _ in range(rng.randint(1, 4)):
@@ -42,8 +60,9 @@ def _mutate(data: bytes, rng: random.Random) -> bytes:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_mutated_wv_never_crashes_unexpectedly(seed):
-    data = _mutate(_wv_seed(), random.Random(seed))
+@pytest.mark.parametrize("make_seed", [_wv_seed, _mwv_seed], ids=["single", "multi"])
+def test_mutated_wv_never_crashes_unexpectedly(seed, make_seed):
+    data = _mutate(make_seed(), random.Random(seed))
     started = time.perf_counter()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -52,6 +71,13 @@ def test_mutated_wv_never_crashes_unexpectedly(seed):
         except ValueError:
             pass
     assert time.perf_counter() - started < 2.0
+
+
+@pytest.mark.parametrize("count", ["99999999999", "30000"])
+def test_huge_segment_count_never_exhausts_memory(count):
+    data = _mwv_seed().replace(b"MWV_SEGMENT_COUNT: 2", f"MWV_SEGMENT_COUNT: {count}".encode())
+    with pytest.raises(ValueError):
+        RsWaveform.RsWaveform().frombytes(data)
 
 
 def _tar_seed() -> bytes:
