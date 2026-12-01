@@ -32,9 +32,10 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
 - `load_in_chunks` clamps `samples` and `offset` to the file instead of raising; negative
   values raise `ValueError`. It also raises `EncryptionNotSupportedError` (a
   `ValueError`) for encrypted files, where 0.5.x returned undecoded samples.
-- Saving with `encryption` meta needs an installed `WWAVEFORM` codec and raises
-  `CodecNotFoundError` without one. On load, the decoded bytes must hold whole int16 I/Q
-  pairs, a multiple of four bytes.
+- Saving with `encryption_flag` set (or `encryption` meta) writes a `WWAVEFORM` payload and
+  now requires an installed `WWAVEFORM` codec from the `rswaveform.codecs` entry point
+  group. Without one, save raises `CodecNotFoundError` and writes no file. On load, the
+  decoded bytes must hold whole int16 I/Q pairs, a multiple of four bytes.
   No codec is shipped; the `rswaveform.codecs` entry point group provides them.
 - Files with spec deviations now emit `WvSpecWarning` / `IqTarSpecWarning`, where 0.5.x
   was silent. Setups that turn warnings into errors (`-W error`) may fail on such files.

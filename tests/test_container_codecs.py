@@ -126,6 +126,20 @@ def test_encrypted_tag_without_codec_names_the_missing_entry_point(monkeypatch):
     assert codecs.ENTRY_POINT_GROUP in message
 
 
+def test_saving_encryption_flag_without_codec_raises_and_writes_nothing(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(codecs, "_discover", lambda: {})
+    wf = RsWaveform.RsWaveform()
+    wf.data[0] = np.zeros(2, dtype=np.complex64)
+    wf.meta[0]["clock"] = 1e6
+    wf.meta[0]["encryption_flag"] = True
+    path = tmp_path / "encrypted.wv"
+    with pytest.raises(CodecNotFoundError, match="WWAVEFORM"):
+        wf.save(str(path))
+    assert not path.exists()
+
+
 def test_registered_codec_is_used_for_load_and_save(rot_codec):
     wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
     raw = bytes(CODES.astype("<i2").tobytes())[::-1]
