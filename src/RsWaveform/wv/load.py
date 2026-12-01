@@ -11,7 +11,7 @@ from datetime import datetime
 import numpy as np
 
 from ..codecs import get_codec
-from ..errors import WvParseError
+from ..errors import EncryptionNotSupportedError, WvParseError
 from ..formats.int16_iq import decode_int16_iq
 from ..load_interface import LoadInterface
 from ..meta import Meta

@@ -154,3 +154,12 @@ def test_tag_names_may_contain_slashes_and_other_punctuation():
     data = b"{TYPE:SMU-WV,0}{FW/SW VERSION:5.50.072 beta}{WAVEFORM-5:#\x01\x00\x02\x00}"
     names = [tag.name for tag in _container.iter_tags(data)]
     assert "FW/SW VERSION" in names
+
+
+def test_chunked_load_of_encrypted_file_raises_the_shared_encryption_error():
+    from RsWaveform import wv
+    from RsWaveform.errors import EncryptionNotSupportedError
+
+    content = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
+    with pytest.raises(EncryptionNotSupportedError, match="encrypted"):
+        wv.Load().load_in_chunks(io.BytesIO(content), 2, 0)
