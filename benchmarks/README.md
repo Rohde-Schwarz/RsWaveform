@@ -15,4 +15,5 @@ Run `uv run python benchmarks/run.py --label <name> --repeat 7` to time the scen
 ## Comparability
 
 - 0.6.0 changes the work that some scenarios do: the default `save()` scale is 32767 instead of 32768, and iq.tar files are written with the interleaved multichannel layout and `ScalingFactor` 1. Timings measure the default API of each release, not identical work.
-- The result files record the Python and NumPy versions only. Compare runs made on the same machine.
+- Each result file records the RsWaveform, Python and NumPy versions, the platform, the processor and the repeat count. Compare runs made on the same machine.
+- `run.py` refuses to overwrite an existing `results/<label>.json`; pass `--force` to replace it.

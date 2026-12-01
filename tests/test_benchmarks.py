@@ -44,3 +44,35 @@ def test_workspace_restores_the_working_directory_after_an_error(scenarios):
             raise RuntimeError("benchmark failed")
 
     assert os.getcwd() == before
+
+@pytest.fixture
+def run_script(monkeypatch):
+    monkeypatch.syspath_prepend(str(BENCHMARKS))
+    import run
+
+    return run
+
+
+def test_check_overwrite_refuses_existing_result_without_force(run_script, tmp_path):
+    target = tmp_path / "before.json"
+    target.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(FileExistsError, match="--force"):
+        run_script.check_overwrite(target, force=False)
+
+
+def test_check_overwrite_allows_existing_result_with_force(run_script, tmp_path):
+    target = tmp_path / "before.json"
+    target.write_text("{}", encoding="utf-8")
+
+    run_script.check_overwrite(target, force=True)
+
+
+def test_check_overwrite_allows_a_new_result_file(run_script, tmp_path):
+    run_script.check_overwrite(tmp_path / "after.json", force=False)
+
+
+def test_environment_records_the_version_and_machine(run_script):
+    env = run_script.environment()
+
+    assert {"rswaveform", "python", "numpy", "platform", "processor"} <= set(env)
