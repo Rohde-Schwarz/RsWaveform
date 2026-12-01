@@ -11,6 +11,16 @@ import numpy as np
 
 from . import iqtar, iqw, wv
 from .conversion import convert
+from .errors import (
+    CodecError,
+    CodecNotFoundError,
+    EncryptionNotSupportedError,
+    IqTarParseError,
+    IqTarSpecWarning,
+    RsWaveformError,
+    WvParseError,
+    WvSpecWarning,
+)
 from .formats.int16_iq import FULL_SCALE
 from .load_interface import LoadInterface
 from .meta import Meta
@@ -298,4 +308,12 @@ __all__ = [
     "convert",
     "write_many",
     "WvWriter",
+    "RsWaveformError",
+    "WvParseError",
+    "IqTarParseError",
+    "CodecError",
+    "EncryptionNotSupportedError",
+    "CodecNotFoundError",
+    "WvSpecWarning",
+    "IqTarSpecWarning",
 ]
