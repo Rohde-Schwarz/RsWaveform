@@ -121,22 +121,37 @@ def test_polar_scaling_factor_scales_only_the_magnitude():
     np.testing.assert_allclose(wf.data[0], [5j], atol=1e-6)
 
 
-def test_multichannel_is_interleaved_by_time_by_default():
-    raw = np.array([1, 0, 10, 0, 2, 0, 20, 0], dtype="<f4").tobytes()
+_LAYOUT_TYPES = [("float32", "<f4"), ("int16", "<i2")]
+# Channel 0 holds 0.5 and 0.25, channel 1 holds 0.125 and 0.0625 (exact in int16).
+_CHANNEL_0 = [0.5, 0.25]
+_CHANNEL_1 = [0.125, 0.0625]
+
+
+def _wire_payload(values, wire: str, dtype: str) -> bytes:
+    scale = 32768 if dtype == "int16" else 1
+    return (np.array(values, dtype=float) * scale).astype(wire).tobytes()
+
+
+@pytest.mark.parametrize(("dtype", "wire"), _LAYOUT_TYPES)
+def test_multichannel_is_interleaved_by_time_by_default(dtype, wire):
+    # time-major: (c0 t0, c1 t0), (c0 t1, c1 t1), each as (I, Q)
+    raw = _wire_payload([0.5, 0, 0.125, 0, 0.25, 0, 0.0625, 0], wire, dtype)
     wf = RsWaveform.IqTar(
-        file=make_tar(raw, 2, dtype="float32", channels=2, binary="d.f")
+        file=make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f")
     )
-    np.testing.assert_array_equal(wf.data[0].real, [1, 2])
-    np.testing.assert_array_equal(wf.data[1].real, [10, 20])
+    np.testing.assert_array_equal(wf.data[0].real, _CHANNEL_0)
+    np.testing.assert_array_equal(wf.data[1].real, _CHANNEL_1)
 
 
-def test_legacy_block_layout_option():
-    raw = np.array([1, 0, 2, 0, 10, 0, 20, 0], dtype="<f4").tobytes()
-    tar = make_tar(raw, 2, dtype="float32", channels=2, binary="d.f")
+@pytest.mark.parametrize(("dtype", "wire"), _LAYOUT_TYPES)
+def test_legacy_block_layout_option(dtype, wire):
+    # channel after channel: all of channel 0, then all of channel 1
+    raw = _wire_payload([0.5, 0, 0.25, 0, 0.125, 0, 0.0625, 0], wire, dtype)
+    tar = make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f")
     wf = RsWaveform.IqTar()
     wf.load(tar, legacy_block_layout=True)
-    np.testing.assert_array_equal(wf.data[0].real, [1, 2])
-    np.testing.assert_array_equal(wf.data[1].real, [10, 20])
+    np.testing.assert_array_equal(wf.data[0].real, _CHANNEL_0)
+    np.testing.assert_array_equal(wf.data[1].real, _CHANNEL_1)
 
 
 def test_legacy_writer_multichannel_file_warns(reference_iqtar_file_name_multi_channel):
@@ -168,6 +183,9 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
             "data.complex.3ch.float32",
             "data.xml",
         ]
+        payload = tar.extractfile("data.complex.3ch.float32").read()
+    time_interleaved = np.stack(chans, axis=1).reshape(-1)
+    assert payload == time_interleaved.astype("<c8").view("<f4").tobytes()
 
 
 def _iqtar_with_channels(chans) -> RsWaveform.IqTar:
