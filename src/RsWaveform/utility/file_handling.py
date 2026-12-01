@@ -50,8 +50,8 @@ def open_buffer(
     with open(typing.cast(str, file), "rb") as handle:
         try:
             mapped = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
-        except ValueError:  # empty file cannot be mapped
-            yield b""
+        except (ValueError, OSError):  # empty file, pipe, device or network mount
+            yield handle.read()
             return
         try:
             yield mapped

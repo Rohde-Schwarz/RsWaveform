@@ -141,3 +141,31 @@ def test_write_file_handle_tar():
             assert "file1.txt" in tar.getnames()
             member = tar.getmember("file1.txt")
             assert member.size == len(data)  # length of "Hello, World!"
+
+
+def test_open_buffer_falls_back_to_read_when_mmap_is_refused(file, content, monkeypatch):
+    """Pipes and device files cannot be mapped; their bytes are read instead."""
+    import mmap
+
+    from RsWaveform.utility.file_handling import open_buffer
+
+    def refuse(*args, **kwargs):
+        raise OSError(19, "No such device")
+
+    monkeypatch.setattr(mmap, "mmap", refuse)
+    with open_buffer(file) as buffer:
+        assert bytes(buffer) == content
+
+
+def test_open_buffer_empty_file_without_mmap_yields_empty_bytes(empty_file, monkeypatch):
+    import mmap
+
+    from RsWaveform.utility.file_handling import open_buffer
+
+    def refuse(*args, **kwargs):
+        raise OSError(19, "No such device")
+
+    Path(empty_file).write_bytes(b"")
+    monkeypatch.setattr(mmap, "mmap", refuse)
+    with open_buffer(empty_file) as buffer:
+        assert bytes(buffer) == b""
