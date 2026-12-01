@@ -56,12 +56,16 @@ def test_computed_level_offs_is_finite_for_all_zero_data():
     assert b"inf" not in out and b"{LEVEL OFFS:0.000000,0.000000}" in out
 
 
-def test_metadata_only_file_has_no_invented_level():
+def test_empty_data_writes_zero_level_offs_and_loads_back():
     wf = RsWaveform.RsWaveform()
     wf.data[0] = np.array([], dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     out = _save(wf)
-    assert b"LEVEL OFFS" not in out and b"inf" not in out
+    assert b"{LEVEL OFFS:0.000000,0.000000}" in out and b"inf" not in out
+    back = RsWaveform.RsWaveform()
+    back.frombytes(out)
+    assert len(back.data[0]) == 0
+    assert back.meta[0]["clock"] == 1e6
 
 
 def test_output_is_deterministic():

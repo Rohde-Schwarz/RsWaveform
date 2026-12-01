@@ -38,6 +38,15 @@ def test_streamed_file_equals_one_shot_save(tmp_path):
     assert back.meta[0]["samples"] == 3000
 
 
+def test_empty_stream_writes_zero_level_offs_and_loads_back(tmp_path):
+    path = tmp_path / "empty.wv"
+    with WvWriter(str(path), clock=1e6):
+        pass
+    assert b"{LEVEL OFFS:0.000000,0.000000}" in path.read_bytes()
+    back = RsWaveform.RsWaveform(file=str(path))
+    assert len(back.data[0]) == 0
+
+
 def test_level_offs_matches_one_shot_computation(tmp_path):
     data, parts = _chunks()
     path = tmp_path / "s.wv"

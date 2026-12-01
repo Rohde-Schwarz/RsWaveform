@@ -312,9 +312,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray:
-        iq_bytes = tags.pop("waveform")
-        if not iq_bytes:
-            raise ValueError("No waveform data availabe.")
+        iq_bytes = tags.pop("waveform")  # empty for a waveform without samples
         return decode_int16_iq(iq_bytes, dtype)
 
     @staticmethod
@@ -323,8 +321,6 @@ class Load(LoadInterface):
     ) -> np.ndarray:
         _deprecated("_extract_iq_chunks")
         iq_bytes = tags.pop("waveform")
-        if not iq_bytes:
-            raise ValueError("No waveform data availabe.")
         total = len(iq_bytes) // 4
         count = min(nr_samples, total)
         start = max(0, min(samples_offset, total - count))

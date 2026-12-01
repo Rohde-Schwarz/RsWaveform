@@ -137,6 +137,9 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - A subclass of `Iqw` that overrides `_prepare_data`, as in 0.5.x, controls the written
   samples again.
 - Saving encrypted payloads accepts codec output of any byte count.
+- Empty waveforms (no samples) save with `LEVEL OFFS: 0.000000,0.000000` unless levels are
+  given, and load back with no samples. Before, the file could not be loaded, because
+  the loader refused the empty payload and the header lacked `LEVEL OFFS`.
 - `convert` to npz keeps the requested file name.
 
 #### Added

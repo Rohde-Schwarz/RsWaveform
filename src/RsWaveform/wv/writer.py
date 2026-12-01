@@ -174,8 +174,8 @@ class WvWriter:
             self._fp.write(b"}")
             if self._seekable:
                 meta = self._storage.meta
-                if not self._level_known() and self._count:
-                    rms = math.sqrt(self._power / self._count)
+                if not self._level_known():
+                    rms = math.sqrt(self._power / self._count) if self._count else 0.0
                     meta["peak"] = -20 * math.log10(self._peak) if self._peak else 0.0
                     meta["rms"] = -20 * math.log10(rms) if rms else 0.0
                 end = self._fp.tell()

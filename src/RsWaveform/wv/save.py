@@ -278,8 +278,9 @@ class Save(SaveInterface):
             return value
 
         rms, peak = Save._level_offs_from_meta(data.meta)
-        if len(data.data) == 0 and (rms is None or peak is None):
-            return  # metadata-only file: do not invent a level
+        if len(data.data) == 0:  # nothing to measure; zero keeps the file loadable
+            rms = 0.0 if rms is None else rms
+            peak = 0.0 if peak is None else peak
         if peak is None:
             peak = invert_values(calculate_peak(data.data))
         if rms is None:
