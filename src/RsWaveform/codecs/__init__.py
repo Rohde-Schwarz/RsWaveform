@@ -59,6 +59,7 @@ class IdentityCodec:
 _LOCK = threading.RLock()
 _REGISTERED: typing.Dict[str, PayloadCodec] = {}
 _DISCOVERED: typing.Optional[typing.Dict[str, PayloadCodec]] = None
+_LOAD_FAILURES: typing.Tuple[str, ...] = ()  # from the last discovery
 _BUILTIN: typing.Dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
 
 
@@ -94,10 +95,11 @@ def _validate(codec: typing.Any) -> PayloadCodec:
 
 
 def _discover() -> typing.Dict[str, PayloadCodec]:
-    global _DISCOVERED
+    global _DISCOVERED, _LOAD_FAILURES
     if _DISCOVERED is not None:
         return _DISCOVERED
     found: typing.Dict[str, PayloadCodec] = {}
+    failures: typing.List[str] = []
     for entry in _entry_points():
         try:
             codec = _validate(entry.load())
@@ -107,10 +109,12 @@ def _discover() -> typing.Dict[str, PayloadCodec]:
             warnings.warn(
                 f"ignoring codec entry point {entry.name!r}: {exc}", RuntimeWarning
             )
+            failures.append(f"{entry.name!r} ({exc})")
             continue
         for tag in codec.tags:
             found.setdefault(tag.upper(), codec)
     _DISCOVERED = found
+    _LOAD_FAILURES = tuple(failures)
     return found
 
 
@@ -150,10 +154,14 @@ def get_codec(tag: str) -> PayloadCodec:
             return _BUILTIN[key]
         found = _discover().get(key)
     if found is None:
-        raise CodecNotFoundError(
+        message = (
             f"no payload codec is installed for tag {key!r}; install a package "
             f"that provides the {ENTRY_POINT_GROUP!r} entry point for it"
         )
+        if _LOAD_FAILURES:
+            failed = ", ".join(_LOAD_FAILURES)
+            message += f"; these entry points failed to load: {failed}"
+        raise CodecNotFoundError(message)
     return found
 
 
