@@ -14,7 +14,7 @@ from RsWaveform.errors import WriteManyError
 
 from ._wvhelp import payload_codes
 
-LOADERS = {
+LOADERS: dict = {
     ".wv": wv.Load,
     ".iqw": iqw.Load,
     ".iq.tar": iqtar.Load,
@@ -109,7 +109,7 @@ def test_duplicate_targets_are_rejected_for_every_format(tmp_path, name):
 
 def test_failed_iqtar_item_is_collected_and_the_others_are_written(tmp_path):
     ok, bad = tmp_path / "ok.iqw", tmp_path / "bad.iq.tar"
-    items = [(ok, _iq()), (bad, _iq(), {"clock": 0.0})]
+    items: list = [(ok, _iq()), (bad, _iq(), {"clock": 0.0})]
     with pytest.raises(WriteManyError) as info:
         RsWaveform.write_many(items, clock=1e6)
     [(index, target, _)] = info.value.errors

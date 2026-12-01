@@ -10,6 +10,7 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 
 from . import iqtar, iqw, wv
+from .bulk import read_many, write_many
 from .conversion import convert
 from .errors import (
     BulkError,
@@ -37,7 +38,6 @@ from .utility.dsp import (
     normalize,
 )
 from .utility.integer_indexedproperty import IntegerIndexedProperty
-from .bulk import read_many, write_many
 from .wv.writer import WvWriter
 
 if typing.TYPE_CHECKING:
