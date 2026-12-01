@@ -136,9 +136,7 @@ def _wire_payload(values, wire: str, dtype: str) -> bytes:
 def test_multichannel_is_interleaved_by_time_by_default(dtype, wire):
     # time-major: (c0 t0, c1 t0), (c0 t1, c1 t1), each as (I, Q)
     raw = _wire_payload([0.5, 0, 0.125, 0, 0.25, 0, 0.0625, 0], wire, dtype)
-    wf = RsWaveform.IqTar(
-        file=make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f")
-    )
+    wf = RsWaveform.IqTar(file=make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f"))
     np.testing.assert_array_equal(wf.data[0].real, _CHANNEL_0)
     np.testing.assert_array_equal(wf.data[1].real, _CHANNEL_1)
 
@@ -183,9 +181,15 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
             "data.complex.3ch.float32",
             "data.xml",
         ]
-        payload = tar.extractfile("data.complex.3ch.float32").read()
+        payload = _member_bytes(tar, "data.complex.3ch.float32")
     time_interleaved = np.stack(chans, axis=1).reshape(-1)
     assert payload == time_interleaved.astype("<c8").view("<f4").tobytes()
+
+
+def _member_bytes(tar: tarfile.TarFile, name: str) -> bytes:
+    handle = tar.extractfile(name)
+    assert handle is not None, f"{name} is not a regular file"
+    return handle.read()
 
 
 def _iqtar_with_channels(chans) -> RsWaveform.IqTar:
@@ -212,7 +216,7 @@ def test_legacy_block_layout_writer_stores_channels_one_after_another():
     buf = io.BytesIO()
     _iqtar_with_channels(chans).save(buf, legacy_block_layout=True)
     with tarfile.open(fileobj=io.BytesIO(buf.getvalue())) as tar:
-        payload = tar.extractfile("data.complex.3ch.float32").read()
+        payload = _member_bytes(tar, "data.complex.3ch.float32")
     assert payload == np.concatenate(chans).astype("<c8").view("<f4").tobytes()
     buf.seek(0)
     back = RsWaveform.IqTar(
