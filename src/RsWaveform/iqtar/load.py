@@ -402,6 +402,13 @@ class Load(LoadInterface):
                 stacklevel=3,
             )
         channel_data = self._decode(content, meta, channels, dtype, legacy_block_layout)
+        announced = meta.get("samples")
+        if announced is not None and any(len(c) != announced for c in channel_data):
+            _report(
+                f"iq.tar XML Samples is {announced} but the binary holds "
+                f"{len(channel_data[0])} samples per channel",
+                strict,
+            )
         parent_storage = ParentStorage()
         parent_storage.storages = []
         for samples in channel_data:

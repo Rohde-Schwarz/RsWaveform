@@ -366,6 +366,14 @@ def test_missing_mandatory_element_warns_and_strict_raises():
         RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
 
 
+def test_samples_element_must_match_the_binary_size():
+    xml = _xml(samples=3)
+    with pytest.warns(IqTarSpecWarning, match="Samples"):
+        RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+    with pytest.raises(IqTarParseError, match="Samples"):
+        RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
+
+
 def test_unparsable_datetime_warns_and_is_dropped():
     xml = _xml().replace("<Name>", "<DateTime>not a date</DateTime>\n<Name>")
     with pytest.warns(IqTarSpecWarning, match="DateTime"):
