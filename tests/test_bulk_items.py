@@ -262,6 +262,16 @@ def test_mapping_of_invalid_item_is_rejected(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_multi_segment_iqw_instance_is_rejected_before_any_write(tmp_path):
+    items: list = [
+        (tmp_path / "ok.npz", _item()),
+        (tmp_path / "multi.iqw", _parent(_segment(_iq(1)), _segment(_iq(2)))),
+    ]
+    with pytest.raises(ValueError, match="one segment"):
+        RsWaveform.write_many(items)
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_wv_alias_accepts_waveform_items(tmp_path):
     from RsWaveform.wv import write_many as wv_write_many
 

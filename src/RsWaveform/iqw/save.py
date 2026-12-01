@@ -18,6 +18,23 @@ if typing.TYPE_CHECKING:
 _WRITE_BLOCK = 1 << 26
 
 
+def check_single_segment(datas: ParentStorage) -> None:
+    """Raise ValueError unless the waveform has at most one segment.
+
+    iqw stores neither meta data nor segments, so a second segment would be
+    appended to the samples and could not be told apart when loading.
+
+    Raises:
+        ValueError: The waveform has more than one segment.
+    """
+    count = datas.number_of_storages()
+    if count > 1:
+        raise ValueError(
+            f"iqw holds one segment, but the waveform has {count}; "
+            "save each segment to its own iqw file"
+        )
+
+
 class Save(SaveInterface):
     """Save class for iqw."""
 
@@ -33,11 +50,15 @@ class Save(SaveInterface):
 
         Args:
             file: Path or binary stream.
-            datas: Storages to write.
+            datas: Storage to write. It must hold exactly one segment.
             scale: Ignored. A value other than 1.0 emits a ``UserWarning``.
             gain: Ignored, because iqw stores no gain. A value other than 1.0
                 emits a ``UserWarning``.
+
+        Raises:
+            ValueError: ``datas`` has more than one segment. Nothing is written.
         """
+        check_single_segment(datas)
         warn_gain_and_scale_ignored("iqw", scale, gain)
         self._write(file, datas)
 

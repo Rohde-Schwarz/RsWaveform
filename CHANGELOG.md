@@ -57,6 +57,11 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   by the wv full scale of 32767. iqw stores neither `gain` nor `scale`, so values other
   than 1 are ignored with a `UserWarning`. iq.tar ignores `gain` the same way and writes
   `scale` as its full-scale voltage.
+- iqw holds one segment. Saving a waveform with more than one segment to `.iqw` (`Iqw.save`,
+  `save()` of the iqw saver, or `write_many` with an `.iqw` target) raises `ValueError` and
+  writes no file. Before, the segments were written one after another and loaded back as
+  one longer segment. `write_many` checks this before it writes any file. Save each
+  segment to its own `.iqw` file.
 - Saving refuses text that would corrupt the file: `}` or control characters in wv text
   tags raise `ValueError`, and iq.tar text with characters that XML 1.0 cannot store does
   too. Before, such values were written into the file.

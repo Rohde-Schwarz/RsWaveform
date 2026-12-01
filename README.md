@@ -126,7 +126,7 @@ write_many(items, workers=4)                       # many files, shared header w
 
 Every item is checked before the first write. A malformed item, a duplicate path or an unknown keyword argument (`TypeError`) raises without writing anything. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
 
-The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so its segments are written one after another. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
+The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so an iqw file holds one segment: saving a waveform with more than one segment raises `ValueError` and writes nothing, also in `write_many`. Save each segment to its own file. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
 
 ```py
 from RsWaveform import WaveformItem, read_many, write_many

@@ -21,6 +21,7 @@ import numpy as np
 
 from .errors import ReadManyError, WriteManyError
 from .formats.int16_iq import resolve_wv_scale
+from .iqw.save import check_single_segment
 from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
 from .storage import Storage
@@ -101,8 +102,9 @@ def write_many(
         ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
             a pair is not ``(path, item)``, an item is neither a ``WaveformItem``
             nor a waveform instance (or has unknown or missing keys), two items name
-            the same path, or ``gain`` (wv) is outside (0, 1] or given with
-            ``scale``. Nothing is written in these cases.
+            the same path, ``gain`` (wv) is outside (0, 1] or given with ``scale``,
+            or an iqw target gets a waveform with more than one segment. Nothing is
+            written in these cases.
         WriteManyError: One or more items could not be written. Every item is still
             processed and the successful files stay written. A failed target gets no
             partial file and keeps the content it had before, if any. ``errors``
@@ -116,6 +118,7 @@ def write_many(
     options = _write_options(names, scale, gain, rounding)
     batch_date = datetime.now()
     parents = [_parent_of(item, batch_date) for _, item in pairs]
+    _check_iqw_segments(targets, names, parents)
 
     def one(index: int) -> Path:
         _save_target(names[index], targets[index], parents[index], options)
@@ -272,6 +275,21 @@ def _check_duplicates(targets: typing.List[Path]) -> None:
         if key in seen:
             raise ValueError(f"duplicate target path {target}")
         seen.add(key)
+
+
+def _check_iqw_segments(
+    targets: typing.List[Path],
+    names: typing.List[str],
+    parents: typing.List[ParentStorage],
+) -> None:
+    """Reject a multi-segment waveform for an iqw target before any file is written."""
+    for target, name, parent in zip(targets, names, parents):
+        if name != "iqw":
+            continue
+        try:
+            check_single_segment(parent)
+        except ValueError as error:
+            raise ValueError(f"{target}: {error}") from error
 
 
 def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
