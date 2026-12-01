@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import typing
 import warnings
@@ -32,6 +33,7 @@ _WAVEFORM_TAGS = ("WAVEFORM", "WWAVEFORM")
 _BINARY_NAMES = {"CONTROL LIST WIDTH4", "EMPTYTAG", *_WAVEFORM_TAGS}
 _MANDATORY = ("TYPE", "CLOCK", "LEVEL OFFS", "SAMPLES")
 _HEADER_CHUNK = 65536
+_MAX_SEGMENTS = 1 << 20  # sane upper bound for MWV_SEGMENT_COUNT
 
 
 def _key(name: str) -> str:
@@ -45,12 +47,19 @@ def _decode_text(value: bytes) -> str:
         return value.decode("latin-1")
 
 
-def _to_int(value: typing.Union[str, bytes]) -> int:
-    text = value.decode() if isinstance(value, bytes) else value
+def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
+    text = value.decode(errors="replace") if isinstance(value, bytes) else value
     try:
         return int(text)
     except ValueError:
-        return int(float(text))
+        pass
+    try:
+        number = float(text)
+        if not math.isfinite(number):
+            raise OverflowError(text)
+        return int(number)
+    except (ValueError, OverflowError) as exc:
+        raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
 
 
 class Load(LoadInterface):
@@ -71,11 +80,14 @@ class Load(LoadInterface):
             dtype: ``complex64`` (default) or ``complex128``.
         """
         with open_buffer(file) as content:
+            size = len(content)
             tag_list = self._parse(content, strict)
             tags = self._split_data_via_tags_meta(content)
             samples_tag = tags.get("samples")
             tags.update(self._split_data_via_tags_waveform(content))
-            samples = _to_int(samples_tag) if samples_tag is not None else None
+            samples = (
+                _to_int(samples_tag, "SAMPLES") if samples_tag is not None else None
+            )
             tags.update(
                 self._split_data_via_tags_control_list_width4(content, samples or 0)
             )
@@ -84,12 +96,21 @@ class Load(LoadInterface):
         parent_storage = ParentStorage()
         if isinstance(file, str):
             parent_storage.filename = file
-        mwv_segment_count = _to_int(tags.pop("mwv_segment_count", b"1"))
+        mwv_segment_count = _to_int(
+            tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
+        )
         if mwv_segment_count > 1:  # multi segment waveform
+            if mwv_segment_count > min(size, _MAX_SEGMENTS):
+                raise WvParseError(
+                    f"MWV_SEGMENT_COUNT {mwv_segment_count} exceeds what the file "
+                    "can hold"
+                )
             if "mwv_segment_length" not in tags:
                 raise WvParseError("multi segment waveform without MWV_SEGMENT_LENGTH")
             value = tags.pop("mwv_segment_length").decode()
-            segment_lengths = [_to_int(length) for length in value.split(",")]
+            segment_lengths = [
+                _to_int(length, "MWV_SEGMENT_LENGTH") for length in value.split(",")
+            ]
             if len(segment_lengths) != mwv_segment_count:
                 report(
                     f"MWV_SEGMENT_LENGTH lists {len(segment_lengths)} segments, "
@@ -231,7 +252,9 @@ class Load(LoadInterface):
                 if len(raw) < samples * 4:
                     raw += fp.read(samples * 4 - len(raw))
         tags = self._tags_from(tag_list, header)
-        mwv_segment_count = _to_int(tags.pop("mwv_segment_count", b"1"))
+        mwv_segment_count = _to_int(
+            tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
+        )
         if mwv_segment_count > 1:  # multi segment waveform
             raise ValueError("feature only supported for non multi segment wv")
         parent_storage = ParentStorage()

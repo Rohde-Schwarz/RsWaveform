@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import typing
 
 import numpy as np
@@ -93,8 +94,18 @@ class Load(LoadInterface, NpzInterface):
         """Read the pickle-free layout (``i_<n>``, ``q_<n>``, ``meta_<n>``)."""
         if str(content["format"]) != FORMAT_ID:
             raise ValueError(f"File {file} has an unknown npz format.")
+        count = int(content["count"])
+        present = {
+            match.group(1)
+            for name in content.files
+            if (match := re.fullmatch(r"(?:i|q|meta)_(\d+)", name))
+        }
+        if not 0 <= count <= len(present):
+            raise ValueError(
+                f"File {file} announces {count} entries but holds {len(present)}."
+            )
         entries = []
-        for index in range(int(content["count"])):
+        for index in range(count):
             entry: typing.Dict[str, typing.Any] = {}
             if f"i_{index}" in content:
                 entry["i"] = content[f"i_{index}"]
