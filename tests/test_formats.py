@@ -78,6 +78,15 @@ def test_float_iq_roundtrip_multichannel():
         decode_float_iq(raw, channels=3)
 
 
+def test_float_iq_encode_widens_wider_complex_types():
+    # np.clongdouble is 32 bytes per sample on Linux and macOS x86; viewing it as
+    # float64 would emit four doubles per sample.
+    data = np.array([1 + 2j, -3 + 0.5j], dtype=np.clongdouble)
+    expected = encode_float_iq(data.astype(np.complex128), "<f8")
+    np.testing.assert_array_equal(encode_float_iq(data, "<f8"), expected)
+    assert encode_float_iq(data, "<f8").size == 4
+
+
 def test_float_iq_decode_rejects_zero_channels_and_real_dtype():
     raw = np.zeros(4, dtype="<f4").tobytes()
     with pytest.raises(ValueError, match="channels"):

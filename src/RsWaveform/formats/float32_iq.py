@@ -44,8 +44,8 @@ def encode_float_iq(
 ) -> np.ndarray:
     """Encode complex samples to interleaved little-endian floats."""
     samples = np.ascontiguousarray(data)
-    if not np.iscomplexobj(samples):
-        samples = samples + 0j
-    real_type = np.float32 if samples.dtype == np.complex64 else np.float64
-    flat = samples.astype(samples.dtype, copy=False).view(real_type)
+    if samples.dtype != np.complex64:
+        samples = samples.astype(np.complex128)
+    real_type = _REAL_FOR[samples.dtype]
+    flat = samples.view(real_type)
     return flat.astype(wire_dtype)
