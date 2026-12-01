@@ -381,6 +381,12 @@ def test_unparsable_datetime_warns_and_is_dropped():
     assert len(wf.data[0]) == 2
 
 
+def test_unparsable_datetime_is_refused_in_strict_mode():
+    xml = _xml().replace("<Samples>", "<DateTime>not a date</DateTime>\n<Samples>")
+    with pytest.raises(IqTarParseError, match="DateTime"):
+        RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
+
+
 @pytest.mark.parametrize("data_type", ["Int16", " int16 "])
 def test_chunked_and_full_load_agree_on_datatype_spelling(data_type):
     raw = np.arange(8, dtype="<i2").tobytes()

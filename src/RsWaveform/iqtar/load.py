@@ -186,7 +186,6 @@ class Load(LoadInterface):
         try:
             return datetime.fromisoformat(text)
         except ValueError:
-            warnings.warn(f"unparseable DateTime {value!r}", IqTarSpecWarning)
             return None
 
     @staticmethod
@@ -210,7 +209,7 @@ class Load(LoadInterface):
         return number
 
     @staticmethod
-    def _extract_meta(tags: dict) -> dict:
+    def _extract_meta(tags: dict, strict: bool = False) -> dict:
         meta: typing.Dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
             if isinstance(value, bytes):
@@ -228,9 +227,11 @@ class Load(LoadInterface):
             elif key == "datafilename":
                 value = str(value)
             elif key == "date":
-                value = Load._parse_datetime(value)
-                if value is None:
+                parsed = Load._parse_datetime(value)
+                if parsed is None:
+                    _report(f"unparseable DateTime {value!r}", strict)
                     continue
+                value = parsed
             meta.update({key: value})
         return meta
 
@@ -380,7 +381,7 @@ class Load(LoadInterface):
         with read_file_handle_tar(file) as tar:
             xml_content = self._read_xml(tar)
             tags = self._split_data_via_tags(xml_content, strict)
-            meta = self._extract_meta(tags)
+            meta = self._extract_meta(tags, strict)
             if meta.get("scalingfactor") == 0:
                 _report("iq.tar ScalingFactor must not be zero", strict)
             binary_file_name = meta.pop("datafilename", None)
