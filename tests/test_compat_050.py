@@ -187,3 +187,19 @@ def test_load_in_chunks_without_overrides_is_unchanged():
     parent = wv.Load().load_in_chunks(_chunk_file(), 5, 3)
     expected = np.linspace(-0.5, 0.5, 20).astype(np.complex64)[3:8]
     np.testing.assert_allclose(parent.storages[0].data, expected, atol=1e-4)
+
+
+def test_legacy_prepare_data_override_rejects_non_default_rounding():
+    from RsWaveform.wv.save import Save as WvSave
+
+    class LegacySave(WvSave):
+        @staticmethod
+        def _prepare_data(data, scale=32768):  # type: ignore[override]
+            return WvSave._prepare_data(data, scale)
+
+    parent = RsWaveform.ParentStorage()
+    parent.storages[0].data = np.ones(4, dtype=np.complex64)
+    parent.storages[0].meta["clock"] = 1e6
+    with pytest.raises(TypeError, match="without a 'rounding' parameter"):
+        LegacySave().save(io.BytesIO(), parent, rounding="half_even")
+    LegacySave().save(io.BytesIO(), parent)

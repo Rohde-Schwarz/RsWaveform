@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import re
 import typing
@@ -24,6 +25,17 @@ if typing.TYPE_CHECKING:
 
 _WRITE_BLOCK = 1 << 26  # 64 MiB per write call keeps single writes below 2 GiB
 _UNSAFE_TEXT = re.compile(r"[\x00-\x1f}]")
+
+
+def _accepts_keyword(func: typing.Callable, name: str) -> bool:
+    """Return True if ``func`` takes keyword ``name`` (or any keyword)."""
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):  # signature unknown: assume it accepts
+        return True
+    return name in parameters or any(
+        param.kind is inspect.Parameter.VAR_KEYWORD for param in parameters.values()
+    )
 
 
 def _finite_level(value: typing.Any) -> float:
@@ -80,6 +92,11 @@ class Save(SaveInterface):
         if rounding == "half_away":
             prepared = self._prepare_data(storage, scale)
         else:
+            if not _accepts_keyword(type(self)._prepare_data, "rounding"):
+                raise TypeError(
+                    f"{type(self).__name__} overrides _prepare_data without a "
+                    f"'rounding' parameter; rounding={rounding!r} is not supported"
+                )
             prepared = self._prepare_data(storage, scale, rounding=rounding)
         meta = storage.meta
         encrypted = bool(meta.get("encryption_flag", False) or meta.get("encryption"))
