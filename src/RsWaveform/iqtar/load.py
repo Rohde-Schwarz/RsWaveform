@@ -306,6 +306,18 @@ class Load(LoadInterface):
     # -- sample decoding ---------------------------------------------------------
 
     @staticmethod
+    def _sample_layout(meta: dict) -> typing.Tuple[str, int, str]:
+        """Return the wire dtype, the bit depth and the format of the samples."""
+        data_type = str(meta.get("datatype", "float32")).strip().lower()
+        fmt = str(meta.get("format", "complex")).strip().lower()
+        if data_type not in _WIRE_TYPES:
+            raise IqTarParseError(f"unsupported DataType {data_type!r}")
+        if fmt not in ("complex", "real", "polar"):
+            raise IqTarParseError(f"unsupported Format {fmt!r}")
+        wire, bits = _WIRE_TYPES[data_type]
+        return wire, bits, fmt
+
+    @staticmethod
     def _decode(
         content: bytes,
         meta: dict,
@@ -313,13 +325,7 @@ class Load(LoadInterface):
         dtype: typing.Any = np.complex64,
         legacy_block_layout: bool = False,
     ) -> typing.List[np.ndarray]:
-        data_type = str(meta.get("datatype", "float32")).lower()
-        fmt = str(meta.get("format", "complex")).lower()
-        if data_type not in _WIRE_TYPES:
-            raise IqTarParseError(f"unsupported DataType {data_type!r}")
-        if fmt not in ("complex", "real", "polar"):
-            raise IqTarParseError(f"unsupported Format {fmt!r}")
-        wire, bits = _WIRE_TYPES[data_type]
+        wire, bits, fmt = Load._sample_layout(meta)
         raw = np.frombuffer(content, dtype=wire)
         per_sample = 1 if fmt == "real" else 2
         if raw.size % (per_sample * channels):
@@ -408,10 +414,7 @@ class Load(LoadInterface):
             binary_file_name = meta.pop("datafilename", None)
             if binary_file_name is None:
                 raise IqTarParseError("the iq.tar XML has no DataFilename")
-            wire, bits = _WIRE_TYPES.get(
-                str(meta.get("datatype", "float32")), ("<f4", 0)
-            )
-            fmt = str(meta.get("format", "complex")).lower()
+            wire, _bits, fmt = self._sample_layout(meta)
             sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
             with self._open_member(tar, binary_file_name) as handle:
                 handle.seek(samples_offset * sample_bytes)

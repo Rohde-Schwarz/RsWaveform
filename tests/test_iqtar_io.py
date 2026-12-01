@@ -327,6 +327,22 @@ def test_unparsable_datetime_warns_and_is_dropped():
     assert len(wf.data[0]) == 2
 
 
+@pytest.mark.parametrize("data_type", ["Int16", " int16 "])
+def test_chunked_and_full_load_agree_on_datatype_spelling(data_type):
+    raw = np.arange(8, dtype="<i2").tobytes()
+    full = RsWaveform.IqTar(file=make_tar(raw, 4, dtype=data_type))
+    chunk = RsWaveform.IqTar(
+        file=make_tar(raw, 4, dtype=data_type), nr_samples=2, samples_offset=1
+    )
+    np.testing.assert_array_equal(chunk.data[0], full.data[0][1:3])
+
+
+def test_chunked_read_rejects_unknown_datatype():
+    tar = make_tar(bytes(16), 4, dtype="int24")
+    with pytest.raises(IqTarParseError, match="int24"):
+        RsWaveform.IqTar(file=tar, nr_samples=2, samples_offset=0)
+
+
 def test_chunked_read_of_multichannel_file_is_refused():
     xml = _xml(channels=2, binary="d.f", dtype="float32")
     tar = make_tar(bytes(16), 2, xml=xml, binary="d.f")
