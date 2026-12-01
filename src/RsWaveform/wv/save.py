@@ -38,6 +38,14 @@ def _accepts_keyword(func: typing.Callable, name: str) -> bool:
     )
 
 
+def _payload_view(payload: typing.Any) -> memoryview:
+    """Return the payload bytes: codec output as is, samples as little-endian int16."""
+    if isinstance(payload, bytes):
+        return memoryview(payload)
+    packed = np.ascontiguousarray(payload, dtype="<i2")
+    return memoryview(typing.cast(typing.Any, packed)).cast("B")
+
+
 def _finite_level(value: typing.Any) -> float:
     """Return a level as a finite float; missing or non-finite values become 0.0."""
     if value is None:
@@ -102,9 +110,8 @@ class Save(SaveInterface):
         encrypted = bool(meta.get("encryption_flag", False) or meta.get("encryption"))
         if encrypted and type(self)._prepare_data is Save._prepare_data:
             codec = get_codec("WWAVEFORM")
-            prepared = np.frombuffer(
-                codec.encode(prepared.tobytes(), typing.cast(typing.Any, meta)),
-                dtype="<i2",
+            prepared = bytes(
+                codec.encode(prepared.tobytes(), typing.cast(typing.Any, meta))
             )
         return prepared, encrypted
 
@@ -116,7 +123,8 @@ class Save(SaveInterface):
         rounding: str = "half_away",
     ):
         storage = data.storages[0]
-        int16_data, encrypted = self._prepare(storage, scale, rounding)
+        payload, encrypted = self._prepare(storage, scale, rounding)
+        view = _payload_view(payload)
         with io.BytesIO() as header:
             self._write_type(header, storage)
             self._write_copyright(header, storage)
@@ -132,8 +140,8 @@ class Save(SaveInterface):
             head = header.getvalue()
         with write_file_handle(file) as fp:
             fp.write(head)
-            self._write_empty_tag(fp, len(head), int16_data.size * 2, encrypted)
-            self._write_waveform(fp, int16_data, encrypted)
+            self._write_empty_tag(fp, len(head), len(view), encrypted)
+            self._write_waveform(fp, view, encrypted)
 
     def _write_mwv(
         self,
@@ -147,7 +155,8 @@ class Save(SaveInterface):
         # first storage used as reference
         tmp_storage.meta.update(datas.storages[0].meta)
         tmp_storage.meta["type"] = "SMU-MWV"
-        int16_data, encrypted = self._prepare(tmp_storage, scale, rounding)
+        payload, encrypted = self._prepare(tmp_storage, scale, rounding)
+        view = _payload_view(payload)
         with io.BytesIO() as header:
             self._write_type(header, tmp_storage)
             self._write_copyright(header, tmp_storage)
@@ -173,8 +182,8 @@ class Save(SaveInterface):
             head = header.getvalue()
         with write_file_handle(file) as fp:
             fp.write(head)
-            self._write_empty_tag(fp, len(head), int16_data.size * 2, encrypted)
-            self._write_waveform(fp, int16_data, encrypted)
+            self._write_empty_tag(fp, len(head), len(view), encrypted)
+            self._write_waveform(fp, view, encrypted)
 
     @staticmethod
     def _prepare_data(
@@ -329,11 +338,9 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_waveform(
-        file: typing.IO, int16_data: np.ndarray, encryption_flag: bool = False
+        file: typing.IO, view: memoryview, encryption_flag: bool = False
     ):
         prefix = "W" if encryption_flag else ""
-        packed = np.ascontiguousarray(int16_data, dtype="<i2")
-        view = memoryview(typing.cast(typing.Any, packed)).cast("B")
         line = f"{{{prefix}WAVEFORM-{len(view) + 1}:#"
         file.write(line.encode())
         for start in range(0, len(view), _WRITE_BLOCK):

@@ -240,3 +240,29 @@ def test_unsupported_load_dtype_is_rejected():
     wv = make_wv_from_codes(CODES)
     with pytest.raises(ValueError, match="complex64"):
         RsWaveform.wv.Load().load(io.BytesIO(wv), dtype=np.float32)
+
+
+def test_encrypted_payload_may_have_odd_length():
+    class _Pad:
+        tags = ("WWAVEFORM",)
+        api_version = 1
+
+        def decode(self, payload, tags):
+            return bytes(payload)[:-1]
+
+        def encode(self, payload, meta):
+            return bytes(payload) + b"\x00"
+
+    codecs.register_codec(_Pad())
+    try:
+        wf = RsWaveform.RsWaveform()
+        wf.frombytes(make_wv_from_codes(CODES))
+        wf.meta[0]["encryption_flag"] = True
+        saved = wf.tobytes()
+        match = re.search(rb"\{WWAVEFORM-(\d+):#", saved)
+        assert match and int(match.group(1)) - 1 == 17
+        again = RsWaveform.RsWaveform()
+        again.frombytes(saved)
+        np.testing.assert_array_equal(again.data[0], wf.data[0])
+    finally:
+        codecs.unregister_codec("WWAVEFORM")
