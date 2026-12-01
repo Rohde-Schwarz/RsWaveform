@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..errors import EncryptionNotSupportedError
 from ..formats.int16_iq import FULL_SCALE, encode_int16_iq
 from ..parent_storage import ParentStorage
 from ..storage import Storage
@@ -61,6 +62,16 @@ class WvWriter:
         """Open `file` and prepare the header; `clock` is mandatory."""
         if not meta.get("clock"):
             raise ValueError("Clock is a mandatory parameter!")
+        unsupported = [
+            key
+            for key in ("encryption", "encryption_flag", "control_list")
+            if meta.get(key) is not None and meta.get(key) is not False
+        ]
+        if unsupported:
+            raise EncryptionNotSupportedError(
+                f"WvWriter does not support {', '.join(unsupported)}; "
+                "use RsWaveform.save() for encrypted payloads or control lists"
+            )
         self._storage = Storage(no_defaults=False)
         self._storage.meta.update(meta)
         self._parent = ParentStorage()

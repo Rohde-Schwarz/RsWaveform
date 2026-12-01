@@ -19,6 +19,10 @@ class CodecError(RsWaveformError):
     """A payload codec failed or violates the codec protocol."""
 
 
+class EncryptionNotSupportedError(CodecError, NotImplementedError, ValueError):
+    """An operation does not support encrypted (``WWAVEFORM``) payloads."""
+
+
 class CodecNotFoundError(CodecError, ValueError):
     """No payload codec is registered for a payload tag."""
 

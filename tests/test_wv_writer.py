@@ -170,3 +170,23 @@ def test_rejected_arguments_do_not_touch_the_target(tmp_path):
         WvWriter(str(path))  # no clock
     assert path.read_bytes() == b"previous"
     assert [p.name for p in tmp_path.iterdir()] == ["x.wv"]
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        {"encryption": "key"},
+        {"encryption_flag": True},
+        {"control_list": np.array([True, False])},
+    ],
+)
+def test_unsupported_meta_is_rejected_not_dropped(tmp_path, meta):
+    path = tmp_path / "x.wv"
+    with pytest.raises(NotImplementedError, match="WvWriter"):
+        WvWriter(str(path), clock=1e6, **meta)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_falsy_encryption_flag_is_accepted(tmp_path):
+    with WvWriter(str(tmp_path / "x.wv"), clock=1e6, encryption_flag=False) as w:
+        w.write(np.ones(2, dtype=np.complex64))
