@@ -16,7 +16,27 @@ _NDARRAY = "__ndarray__"
 _DICT = "__dict__"
 _MARKERS = frozenset({_DATETIME, _BYTES, _TUPLE, _NDARRAY, _DICT})
 _NUMERIC_KINDS = "biuf"  # bool, signed and unsigned integer, float
+_COMPLEX_KIND = "c"
+_TEXT_KINDS = "US"  # unicode and bytes strings
+_TIME_KINDS = "Mm"  # datetime64 and timedelta64, stored as int64 ticks
 _MAX_ITEMSIZE = 16
+_MAX_STRING_ITEMSIZE = 4096  # 1024 unicode characters or 4096 bytes per element
+_MAX_ARRAY_BYTES = 1 << 24  # decoded size of one text array, 16 MiB
+
+
+def _storable(dtype: np.dtype) -> bool:
+    """Return True for the dtypes that meta arrays may hold.
+
+    Object and void dtypes need pickle or hold no data, so they are refused.
+    Text dtypes may be wider than numeric ones, but a short JSON text must not
+    allocate a huge array, so their element size is capped.
+    """
+    kind = dtype.kind
+    if kind in _TEXT_KINDS:
+        return dtype.itemsize <= _MAX_STRING_ITEMSIZE
+    if kind in _NUMERIC_KINDS or kind in _TIME_KINDS or kind == _COMPLEX_KIND:
+        return dtype.itemsize <= _MAX_ITEMSIZE
+    return False
 
 
 def _encode(value: typing.Any) -> typing.Any:
@@ -36,14 +56,32 @@ def _encode(value: typing.Any) -> typing.Any:
     if isinstance(value, datetime):
         return {_DATETIME: value.isoformat()}
     if isinstance(value, np.ndarray):
-        if value.dtype.kind not in _NUMERIC_KINDS:
-            raise TypeError(f"meta arrays of dtype {value.dtype} are not storable")
-        return {_NDARRAY: _encode(value.tolist()), "dtype": value.dtype.str}
+        return _encode_array(value)
     if isinstance(value, np.generic):
         return _encode(value.item())
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     raise TypeError(f"meta value of type {type(value).__name__} is not storable")
+
+
+def _encode_array(value: np.ndarray) -> typing.Dict[str, typing.Any]:
+    """Encode an array as its nested values plus the dtype string.
+
+    Text stores the strings, datetime64 and timedelta64 store their int64 ticks
+    (NaT is kept), and complex stores the real and imaginary parts separately.
+    """
+    dtype = value.dtype
+    if not _storable(dtype):
+        raise TypeError(f"meta arrays of dtype {dtype} are not storable")
+    if dtype.kind in _TEXT_KINDS and value.size * dtype.itemsize > _MAX_ARRAY_BYTES:
+        raise ValueError("meta text array is too large to store")
+    if dtype.kind in _TIME_KINDS:
+        payload: typing.Any = value.astype(np.int64).tolist()
+    elif dtype.kind == _COMPLEX_KIND:
+        payload = {"real": value.real.tolist(), "imag": value.imag.tolist()}
+    else:
+        payload = _encode(value.tolist())
+    return {_NDARRAY: payload, "dtype": dtype.str}
 
 
 def _decode(value: typing.Any) -> typing.Any:
@@ -59,15 +97,67 @@ def _decode(value: typing.Any) -> typing.Any:
         if _DATETIME in value:
             return datetime.fromisoformat(value[_DATETIME])
         if _NDARRAY in value:
-            return np.array(value[_NDARRAY], dtype=_ndarray_dtype(value))
+            return _decode_array(value)
         return {key: _decode(item) for key, item in value.items()}
     return value
 
 
-def _ndarray_dtype(value: dict) -> np.dtype:
-    """Return the dtype of an encoded array, allowing only small numeric types.
+def _decode_array(value: dict) -> np.ndarray:
+    """Rebuild an array from its encoded payload and dtype text."""
+    dtype = _ndarray_dtype(value)
+    payload = value[_NDARRAY]
+    if dtype.kind == _COMPLEX_KIND:
+        return _complex_array(payload, dtype)
+    items = _decode(payload)
+    if dtype.kind in _TEXT_KINDS:
+        _check_text_items(items, dtype)
+        return np.array(items, dtype=dtype)
+    if dtype.kind in _TIME_KINDS:
+        return np.array(items, dtype=np.int64).astype(dtype)
+    return np.array(items, dtype=dtype)
 
-    String and void dtypes would let a short JSON text allocate a huge array.
+
+def _complex_array(payload: typing.Any, dtype: np.dtype) -> np.ndarray:
+    if not isinstance(payload, dict) or set(payload) != {"real", "imag"}:
+        raise ValueError("npz meta complex array needs 'real' and 'imag' lists")
+    real = np.array(payload["real"], dtype=np.float64)
+    imag = np.array(payload["imag"], dtype=np.float64)
+    if real.shape != imag.shape:
+        raise ValueError("npz meta complex array has real and imag of other shapes")
+    out = np.empty(real.shape, dtype=np.complex128)
+    out.real = real
+    out.imag = imag  # assigned, not multiplied, so NaN parts stay in place
+    return out.astype(dtype)
+
+
+def _check_text_items(items: typing.Any, dtype: np.dtype) -> None:
+    """Refuse text arrays that are too large or hold values of another type."""
+    leaves = _leaves(items)
+    if len(leaves) * dtype.itemsize > _MAX_ARRAY_BYTES:
+        raise ValueError("npz meta text array is too large")
+    expected = str if dtype.kind == "U" else bytes
+    if not all(isinstance(leaf, expected) for leaf in leaves):
+        raise ValueError(f"npz meta array of dtype {dtype.str} holds other values")
+
+
+def _leaves(items: typing.Any) -> list:
+    """Return the non-list values of a nested list, without recursion."""
+    leaves: list = []
+    pending = [items]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, list):
+            pending.extend(item)
+        else:
+            leaves.append(item)
+    return leaves
+
+
+def _ndarray_dtype(value: dict) -> np.dtype:
+    """Return the dtype of an encoded array, allowing only the storable kinds.
+
+    String and void dtypes would let a short JSON text allocate a huge array, so
+    their size is capped; object dtypes are never accepted.
     """
     text = value.get("dtype")
     if not isinstance(text, str):
@@ -76,7 +166,7 @@ def _ndarray_dtype(value: dict) -> np.dtype:
         dtype = np.dtype(text)
     except TypeError as exc:
         raise ValueError(f"npz meta array has an unknown dtype {text!r}") from exc
-    if dtype.kind not in _NUMERIC_KINDS or dtype.itemsize > _MAX_ITEMSIZE:
+    if not _storable(dtype):
         raise ValueError(f"npz meta arrays of dtype {text!r} are not allowed")
     return dtype
 
@@ -85,7 +175,9 @@ def dumps(meta: dict) -> str:
     """Encode a meta dictionary as JSON text.
 
     Raises:
-        TypeError: If a value has a type that cannot be stored without pickle.
+        TypeError: If a value has a type that cannot be stored without pickle, such
+            as an object array or a non-string dictionary key.
+        ValueError: If a text array is too large to store.
     """
     return json.dumps(_encode(meta), allow_nan=True)
 

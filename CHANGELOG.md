@@ -179,8 +179,10 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - `register_codec` needs `replace=True` to override a built-in or plugin codec, and two
   plugins that claim the same tag warn. A codec that fails while decoding raises
   `WvParseError` that names the cause.
-- npz: meta dictionaries need string keys and meta arrays need a numeric dtype; saving
-  other values raises `TypeError`. Malformed meta on load raises `ValueError`.
+- npz: meta dictionaries need string keys. Meta arrays of numeric, bool, string
+  (`U`, `S`), datetime64 and timedelta64 and complex dtypes round-trip without pickle;
+  object and void arrays raise `TypeError` when saving. Malformed meta on load, including
+  a text array that would be too large, raises `ValueError`.
 
 ### 0.5.0 (2025-10-13)
 

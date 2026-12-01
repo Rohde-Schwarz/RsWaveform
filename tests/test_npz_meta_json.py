@@ -11,7 +11,7 @@ from RsWaveform.npz import meta_json
 @pytest.mark.parametrize(
     "text",
     [
-        '{"__ndarray__": ["a"], "dtype": "U1000"}',
+        '{"__ndarray__": ["a"], "dtype": "U1000000"}',
         '{"__ndarray__": [1], "dtype": "V16"}',
         '{"__ndarray__": [1], "dtype": "c16"}',
         '{"__ndarray__": [1], "dtype": "not a dtype"}',
@@ -26,6 +26,13 @@ from RsWaveform.npz import meta_json
 )
 def test_malformed_meta_raises_value_error(text):
     with pytest.raises(ValueError):
+        meta_json.loads('{"a": ' + text + "}")
+
+
+def test_string_array_allocation_is_capped():
+    # 20000 leaves of U1024 would allocate about 80 MB from an 80 kB text
+    text = '{"__ndarray__": [' + ",".join(['""'] * 20000) + '], "dtype": "U1024"}'
+    with pytest.raises(ValueError, match="too large"):
         meta_json.loads('{"a": ' + text + "}")
 
 
@@ -52,13 +59,11 @@ def test_non_string_dict_keys_are_refused():
 @pytest.mark.parametrize(
     "array",
     [
-        np.array([1 + 2j]),
-        np.array([b"ab"]),
-        np.array(["ab"]),
-        np.array(["2024-01-01"], dtype="M8[D]"),
+        np.array([{"x": 1}], dtype=object),
+        np.zeros(2, dtype="V4"),
     ],
 )
-def test_unsupported_array_dtype_is_refused_when_saving(array):
+def test_object_and_void_arrays_are_refused_when_saving(array):
     with pytest.raises(TypeError):
         meta_json.dumps({"a": array})
 
@@ -75,3 +80,35 @@ def test_numeric_arrays_round_trip_with_their_dtype(array):
     decoded = meta_json.loads(meta_json.dumps({"a": array}))["a"]
     assert decoded.dtype == array.dtype
     np.testing.assert_array_equal(decoded, array)
+
+
+@pytest.mark.parametrize(
+    "array",
+    [
+        np.array(["ab", "", "ünïcode"]),
+        np.array([["a", "bc"], ["def", "g"]]),
+        np.array([b"ab", b"\x00\xff"]),
+        np.array(["2024-01-02T03:04:05"], dtype="M8[s]"),
+        np.array(["2024-01-02", "NaT"], dtype="M8[ns]"),
+        np.array([1, -5], dtype="m8[ms]"),
+        np.array([1 + 2j, -0.5j], dtype=np.complex64),
+        np.array([[1 + 2j], [np.nan - 1j]], dtype=np.complex128),
+    ],
+)
+def test_text_time_and_complex_arrays_round_trip(array):
+    decoded = meta_json.loads(meta_json.dumps({"a": array}))["a"]
+    assert decoded.dtype == array.dtype
+    assert decoded.shape == array.shape
+    np.testing.assert_array_equal(decoded, array)
+
+
+def test_nested_lists_of_special_arrays_round_trip():
+    meta = {
+        "a": [np.array(["x"]), (np.array([1 + 1j]), b"raw")],
+        "b": {"inner": np.array(["2024-01-01"], dtype="M8[D]")},
+    }
+    decoded = meta_json.loads(meta_json.dumps(meta))
+    assert decoded["a"][0].tolist() == ["x"]
+    assert decoded["a"][1][0].tolist() == [1 + 1j]
+    assert decoded["a"][1][1] == b"raw"
+    assert decoded["b"]["inner"].dtype == np.dtype("M8[D]")
