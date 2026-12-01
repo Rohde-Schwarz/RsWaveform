@@ -36,7 +36,10 @@ def test_tokenizer_yields_tags_in_order_and_skips_payload():
 def test_payload_may_contain_braces_and_tag_lookalikes():
     codes = np.frombuffer(b"{WAVEFORM-9:#}{TYPE:x}" + b"\0\0", dtype="<i2")
     wv = make_wv_from_codes(codes.reshape(-1, 2))
-    assert parse(wv)[-1].name == "WAVEFORM"
+    tags = parse(wv)
+    assert [t.name for t in tags] == [
+        "TYPE", "COPYRIGHT", "LEVEL OFFS", "CLOCK", "SAMPLES", "WAVEFORM"]  # fmt: skip
+    assert tags[-1].end - tags[-1].start == codes.nbytes
 
 
 def test_comment_with_punctuation_is_not_truncated():
@@ -62,8 +65,9 @@ def test_damaged_files_raise_parse_error(mutate):
 
 
 def test_missing_waveform_tag_is_a_parse_error_and_value_error():
-    with pytest.raises(ValueError):
+    with pytest.raises(WvParseError, match="waveform tag") as info:
         RsWaveform.RsWaveform().frombytes(b"{TYPE: SMU-WV,0}")
+    assert isinstance(info.value, ValueError)
 
 
 def test_unknown_tags_are_preserved_raw():
@@ -112,11 +116,14 @@ def rot_codec():
     codecs.unregister_codec("WWAVEFORM")
 
 
-def test_encrypted_tag_without_codec_names_no_package():
+def test_encrypted_tag_without_codec_names_the_missing_entry_point(monkeypatch):
+    monkeypatch.setattr(codecs, "_discover", lambda: {})
     wv = make_wv_from_codes(CODES).replace(b"WAVEFORM", b"WWAVEFORM")
     with pytest.raises(CodecNotFoundError) as info:
         RsWaveform.RsWaveform().frombytes(wv)
-    assert "rsg" not in str(info.value).lower()
+    message = str(info.value)
+    assert "no payload codec is installed for tag 'WWAVEFORM'" in message
+    assert codecs.ENTRY_POINT_GROUP in message
 
 
 def test_registered_codec_is_used_for_load_and_save(rot_codec):
