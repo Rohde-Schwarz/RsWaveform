@@ -120,6 +120,18 @@ write_many(items, workers=4)                       # many files, shared header w
 
 `RsWaveform.load_in_chunks` reads a window of a wv file without reading the whole file.
 
+### Bulk reading and writing
+
+`write_many` and `read_many` handle many files in one call, in any format. Each file's format comes from its suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`) or from `format=`. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
+
+```py
+from RsWaveform import read_many, write_many
+
+paths = write_many([("a.wv", samples_a), ("b.iqw", samples_b)], workers=4, clock=1e6)
+[a, b] = read_many(paths, workers=4)   # ParentStorage objects, input order
+a.storages[0].data                     # complex samples of a.wv
+```
+
 ### Payload codecs
 
 Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` entry-point group (or with `RsWaveform.codecs.register_codec`). A codec provides `tags`, `api_version = 1`, `decode(payload, tags)` and `encode(payload, meta)`. If no codec is installed for a tag, loading raises `CodecNotFoundError`.

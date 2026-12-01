@@ -128,9 +128,9 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   the new behavior (#12).
 - `write_many` validates `workers` and the items, and raises `ValueError` before any file
   is written. Write errors do not stop the batch: every item is processed, the successful
-  files stay written, and one `WriteManyError` (a `ValueError`, with `.errors` as
-  `(index, target, exception)` tuples) reports the failed items. A failed target gets no
-  partial file. The files of one call share one `DATE` tag.
+  files stay written, and one `WriteManyError` (a `BulkError`, so a `ValueError`, with
+  `.errors` as `(index, target, exception)` tuples) reports the failed items. A failed
+  target gets no partial file. The files of one call share one `DATE` tag.
 - iq.tar: `Samples` is checked against the binary size; duplicate member names and several
   XML members raise `IqTarParseError`; a `ScalingFactor` of 0 is kept and reported instead
   of being replaced by 1; polar samples take the factor in the magnitude only; chunked
@@ -152,6 +152,16 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   registry, entry-point group `rswaveform.codecs`).
 - `WvWriter` for streaming writes (#35), `write_many` (#37) and `convert` plus
   `iqw2iqtar`, `iqtar2wv`, ... (#16).
+- `write_many` is a global function: it writes wv, iqw, iq.tar and npz files, mixed in
+  one call. The saver of each file comes from the `convert` registry, by suffix or by
+  `format=`. `gain` and `rounding` apply to wv; iqw, iq.tar and npz ignore `gain`, and
+  iqw and npz ignore `scale`, each with a warning. `RsWaveform.wv.write_many` still
+  writes wv only, whatever the suffix.
+- `read_many(paths, *, workers=1, format=None, **load_options)` loads files of any
+  format and returns one `ParentStorage` per file in input order. Failed files are
+  collected into `ReadManyError`, whose `.results` holds the other loaded files.
+- `BulkError`, the base of `WriteManyError` and `ReadManyError`. All three are exported
+  from the package root.
 - `RsWaveform(clock=1e9)` keyword arguments populate the metadata (#7).
 - `gain` for wv `save()`, `WvWriter`, `write_many` and as a `convert` save option. It must
   be in (0, 1]; samples in [-1, 1] are multiplied by it before they map to codes at the
