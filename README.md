@@ -97,7 +97,9 @@ wv.save(r"someFileName.wv")
 ```
 
 Marker dictionary keys use underscores, such as `marker_list_1`. The writer
-X### Scaling, errors and validation
+converts these keys to the waveform file's `MARKER LIST 1` tags.
+
+### Scaling, errors and validation
 
 Full scale is +-1.0 = +-32767 (the wv specification). Use `save(..., scale=32768, rounding="half_even")` to reproduce 0.5.x bytes. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
 
