@@ -2,6 +2,47 @@
 
 ### 0.6.0 (unreleased)
 
+#### Breaking changes and behavior changes
+
+Read this list before upgrading from 0.5.x. Each item names the workaround.
+
+- Python 3.9 is no longer supported.
+- The default `scale` of `save()` is 32767 instead of 32768, so every default wv save
+  writes different sample codes. Use `save(..., scale=32768, rounding="half_even")` for
+  the 0.5.x bytes. `Iqw` and `IqTar` keep their own default `scale=1.0`.
+- npz files are written as plain arrays and JSON meta data. 0.5.x and older versions
+  cannot read them, and 0.6.0 refuses old pickled npz files unless you pass
+  `allow_pickle=True` (also through `RsWaveform(..., load_options={"allow_pickle":
+  True})`, `load_in_chunks(..., allow_pickle=True)`, `load_meta` and `frombytes`).
+- `Storage(serialized)` and `Storage.deserialize` need `msgpack` or `allow_pickle=True`.
+- iq.tar: multichannel data are read and written interleaved by time, as specified.
+  0.5.x files with channels stored one after another need `legacy_block_layout=True`
+  when loading. The writer has no legacy layout, so 0.5.x readers see scrambled
+  channels in files written by 0.6.0.
+- iq.tar: the loader applies `ScalingFactor` to the samples, and the saver now writes
+  `ScalingFactor` 1 (the samples already contain it). Before, a load and save round
+  trip applied the factor again.
+- Multi-segment wv payloads are written in the order of `MWV_SEGMENT_START`; 0.5.x
+  wrote them reversed. Files differ byte for byte.
+- `load_in_chunks` clamps `samples` and `offset` to the file instead of raising, and
+  raises `EncryptionNotSupportedError` (a `ValueError`) for encrypted files, where
+  0.5.x returned undecoded samples.
+- Saving with `encryption` meta needs an installed `WWAVEFORM` codec and raises
+  `CodecNotFoundError` without one. The codec must return an even number of bytes.
+  No codec is shipped; the `rswaveform.codecs` entry point group provides them.
+- Files with spec deviations now emit `WvSpecWarning` / `IqTarSpecWarning`. Setups that
+  turn warnings into errors (`-W error`) fail on such files; filter them with
+  `warnings.filterwarnings("ignore", category=WvSpecWarning)`.
+- Header-announced counts are validated: a `MWV_SEGMENT_COUNT` larger than the file can
+  hold, a numeric wv tag that does not parse, and an npz entry count that does not
+  match the arrays raise `WvParseError` or `ValueError`.
+- iq.tar archives are limited to 4096 members and 1 MiB of XML. Sparse and non-regular
+  members, members that extend beyond the archive and XML with a `DOCTYPE` or `ENTITY`
+  (in any encoding) raise `IqTarParseError`.
+- `WvWriter` raises `EncryptionNotSupportedError` (a `NotImplementedError`) for
+  `encryption`, `encryption_flag` and `control_list` meta; use `RsWaveform.save` for
+  those. A path target is written to `<path>.part` and moved into place on success.
+
 #### Performance
 
 Median of 7 runs, 1M complex samples, 0.5.0 compared with this release (#5):
@@ -87,7 +128,11 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 #### Deprecated
 
 - `RsWaveform.utility.fake_jit` (numba is no longer used) and the private
-  `wv.Load._extract_pairs`, `_fix_to_double`, `_extract_iq_chunks`.
+  `wv.Load._extract_pairs`, `_fix_to_double`, `_extract_iq_chunks`, `_read_chunks`,
+  `_create_regex_pattern`, `_get_regex_mwv_comment_tokens`,
+  `_create_regex_mwv_comment_pattern` and `_extract_mwv_comments`. They emit a
+  `DeprecationWarning` and are removed in 1.0. `load_in_chunks` calls an overridden
+  `_extract_iq_chunks` or `_extract_iq` again.
 
 #### Changed
 
