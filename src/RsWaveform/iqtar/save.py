@@ -117,11 +117,10 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_scaling_factor(file: typing.IO, data: Storage):
-        line = (
-            f'<ScalingFactor unit="V">'
-            f"{data.meta.get('scalingfactor', 1)}</ScalingFactor>\n"
-        )
-        file.write(line.encode("utf-8"))
+        # The loader applies the ScalingFactor of a file to its samples, so the
+        # samples written here already contain it. Writing it again would scale
+        # them a second time on the next load.
+        file.write(b'<ScalingFactor unit="V">1</ScalingFactor>\n')
 
     def _build_xml(self, data: ParentStorage, data_type: str, filename: str) -> bytes:
         first = data.storages[0]

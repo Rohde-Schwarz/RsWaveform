@@ -224,3 +224,19 @@ def test_utf16_document_without_doctype_still_loads():
     ).replace("UTF-8", "UTF-16").encode("utf-16")  # fmt: skip
     wf = RsWaveform.IqTar(file=make_tar(bytes(4), 1, xml=xml))
     assert len(wf.data[0]) == 1
+
+
+def test_scaling_factor_round_trip_is_idempotent():
+    raw = np.array([1.0, 2.0, -3.0, 0.5], dtype="<f4").tobytes()
+    first = RsWaveform.IqTar(file=make_tar(raw, 2, dtype="float32", scaling=2.5))
+    saved = io.BytesIO()
+    first.save(saved)
+    saved.seek(0)
+    second = RsWaveform.IqTar(file=saved)
+    np.testing.assert_array_equal(second.data[0], first.data[0])
+    again = io.BytesIO()
+    second.save(again)
+    again.seek(0)
+    third = RsWaveform.IqTar(file=again)
+    np.testing.assert_array_equal(third.data[0], first.data[0])
+    assert third.meta[0]["scalingfactor"] == 1.0
