@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
+
+from ._wvhelp import make_wv_from_codes
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
@@ -30,3 +33,26 @@ def test_check_version_refuses_other_builds(make_goldens, version):
 
 def test_check_version_allows_other_builds_with_the_flag(make_goldens):
     make_goldens.check_version("0.6.0", allow_other=True)
+
+
+def test_payload_codes_reads_back_the_written_samples(make_goldens):
+    codes = np.array([[1, -2], [32767, -32767], [0, 5]], dtype=np.int16)
+
+    read_back = make_goldens.payload_codes(make_wv_from_codes(codes))
+
+    np.testing.assert_array_equal(read_back, codes)
+
+
+def test_check_payload_accepts_matching_codes(make_goldens):
+    codes = np.array([[1, -2], [3, 4]], dtype=np.int16)
+
+    make_goldens.check_payload("single", codes, make_wv_from_codes(codes))
+
+
+def test_check_payload_rejects_a_one_lsb_difference(make_goldens):
+    codes = np.array([[1, -2], [3, 4]], dtype=np.int16)
+    off_by_one = codes.copy()
+    off_by_one[1, 0] += 1
+
+    with pytest.raises(RuntimeError, match="single"):
+        make_goldens.check_payload("single", codes, make_wv_from_codes(off_by_one))
