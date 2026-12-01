@@ -208,7 +208,7 @@ class Load(LoadInterface):
         buffer = b""
         chunk = _HEADER_CHUNK
         while True:
-            more = fp.read(chunk)
+            more = _read_exact(fp, chunk)
             buffer += more
             try:
                 tag_list = list(iter_tags(buffer, stop_at_waveform=True))
@@ -251,12 +251,15 @@ class Load(LoadInterface):
             if wanted >= consumed:
                 skip = wanted - consumed
                 if skip:
-                    fp.seek(skip, 1) if _seekable(fp) else fp.read(skip)
-                raw = fp.read(samples * 4)
+                    if _seekable(fp):
+                        fp.seek(skip, 1)
+                    else:
+                        _discard(fp, skip)
+                raw = _read_exact(fp, samples * 4)
             else:  # requested window starts inside the already read header block
                 raw = header[wanted : wanted + samples * 4]
                 if len(raw) < samples * 4:
-                    raw += fp.read(samples * 4 - len(raw))
+                    raw += _read_exact(fp, samples * 4 - len(raw))
         tags = self._tags_from(tag_list, header)
         mwv_segment_count = _to_count(
             tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
@@ -636,6 +639,29 @@ def _decode_encrypted(tags: dict) -> bytes:
         return codec.decode(tags["waveform"], tags)
     except Exception as exc:  # noqa: BLE001 - codecs may raise any exception
         raise WvParseError(f"WWAVEFORM payload could not be decoded: {exc}") from exc
+
+
+def _read_exact(fp: typing.IO, size: int) -> bytes:
+    """Read ``size`` bytes, retrying short reads; stop early only at end of file."""
+    parts: typing.List[bytes] = []
+    remaining = size
+    while remaining > 0:
+        chunk = fp.read(remaining)
+        if not chunk:
+            break
+        parts.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(parts)
+
+
+def _discard(fp: typing.IO, size: int) -> None:
+    """Skip ``size`` bytes of a non-seekable stream in bounded chunks."""
+    remaining = size
+    while remaining > 0:
+        chunk = fp.read(min(remaining, _HEADER_CHUNK))
+        if not chunk:
+            break
+        remaining -= len(chunk)
 
 
 def _seekable(fp: typing.IO) -> bool:

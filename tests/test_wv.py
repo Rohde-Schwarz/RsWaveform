@@ -376,3 +376,34 @@ def test_load_scans_the_tag_stream_once(monkeypatch):
     wv = make_wv_from_codes(np.arange(8, dtype="<i2").reshape(-1, 2))
     Load().load(io.BytesIO(wv))
     assert len(scans) == 1
+
+
+class _Trickle(io.RawIOBase):
+    """Non-seekable raw stream that returns at most ``step`` bytes per read."""
+
+    def __init__(self, data, step=3):
+        super().__init__()
+        self._source = io.BytesIO(data)
+        self._step = step
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+    def readinto(self, buffer):
+        chunk = self._source.read(min(len(buffer), self._step))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+
+@pytest.mark.parametrize("offset", [0, 3, 17])
+def test_chunks_from_stream_with_short_reads(offset):
+    codes = np.arange(80, dtype="<i2").reshape(-1, 2)
+    expected = (codes[:, 0] + 1j * codes[:, 1]).astype(np.complex64) / 32767
+    from ._wvhelp import make_wv_from_codes
+
+    stream = _Trickle(make_wv_from_codes(codes))
+    loaded = Load().load_in_chunks(stream, 5, offset)
+    np.testing.assert_allclose(loaded.storages[0].data, expected[offset : offset + 5])
