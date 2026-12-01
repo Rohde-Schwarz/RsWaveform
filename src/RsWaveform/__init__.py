@@ -21,7 +21,6 @@ from .errors import (
     WvParseError,
     WvSpecWarning,
 )
-from .formats.int16_iq import FULL_SCALE
 from .load_interface import LoadInterface
 from .meta import Meta
 from .meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
@@ -161,18 +160,21 @@ class RsWaveform(object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = FULL_SCALE,
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
         """Save a waveform file with a set saver class.
 
         Args:
             file: Path or binary stream.
-            scale: Code that represents full scale. Default 32767 (wv convention);
-                0.5.x used 32768.
+            scale: Code that represents full scale. If omitted, the default of the
+                saver applies (32767 for wv; 0.5.x used 32768).
             **options: Forwarded to the saver, for example ``rounding="half_even"``.
         """
-        self.saver.save(file, self._parent_storage, scale, **options)
+        if scale is None:
+            self.saver.save(file, self._parent_storage, **options)
+        else:
+            self.saver.save(file, self._parent_storage, scale, **options)
 
     def tobytes(self) -> bytes:
         """Get waveform file content as bytes."""
