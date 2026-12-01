@@ -192,6 +192,40 @@ def test_load_meta(meta, reference_npz_file_name):
     assert storage.meta == meta
 
 
+@pytest.fixture
+def opened_archives(monkeypatch):
+    archives = []
+    real_load = np.load
+
+    def spy(*args, **kwargs):
+        content = real_load(*args, **kwargs)
+        archives.append(content)
+        return content
+
+    monkeypatch.setattr(np, "load", spy)
+    return archives
+
+
+def test_load_closes_the_archive(reference, meta, tmp_path, opened_archives):
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(reference, meta))
+    Load().load(path)
+    assert opened_archives[0].fid is None
+
+
+def test_load_closes_the_archive_when_refusing_the_file(tmp_path, opened_archives):
+    path = str(tmp_path / "evil.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([{"x": 1}], dtype=object),
+    )
+    with pytest.raises(ValueError):
+        Load().load(path)
+    assert opened_archives[0].fid is None
+
+
 def test_load_refuses_pickled_file_by_default(reference_npz_file_name):
     with pytest.raises(ValueError, match="allow_pickle=True"):
         Load().load(reference_npz_file_name)

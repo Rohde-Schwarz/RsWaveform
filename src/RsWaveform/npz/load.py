@@ -47,11 +47,7 @@ class Load(LoadInterface, NpzInterface):
             ValueError: If the file is an old file that needs pickle and
                 ``allow_pickle`` is False, or if it does not match the schema.
         """
-        content = np.load(file=file, allow_pickle=allow_pickle)
-        if "format" in content:
-            data_objs = self._read_entries(content, file)
-        else:
-            data_objs = self._read_legacy_entries(content, file, allow_pickle)
+        data_objs = self._read_objects(file, allow_pickle)
         if not data_objs:
             raise ValueError(f"File {file} is not compliant to data schema.")
         parent = ParentStorage(number_of_storages=len(data_objs))
@@ -88,6 +84,18 @@ class Load(LoadInterface, NpzInterface):
             storage.meta = Meta(no_defaults=True, **meta)
             parent.storages[idx] = storage
         return parent
+
+    def _read_objects(self, file: typing.Any, allow_pickle: bool) -> typing.Any:
+        """Read all entries and close the archive, also when a check fails."""
+        content = np.load(file=file, allow_pickle=allow_pickle)
+        try:
+            if "format" in content:
+                return self._read_entries(content, file)
+            return self._read_legacy_entries(content, file, allow_pickle)
+        finally:
+            close = getattr(content, "close", None)
+            if close is not None:
+                close()
 
     @staticmethod
     def _read_entries(content: typing.Any, file: typing.Any) -> list:
