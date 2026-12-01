@@ -37,7 +37,7 @@ from .utility.dsp import (
     normalize,
 )
 from .utility.integer_indexedproperty import IntegerIndexedProperty
-from .wv.bulk import write_many
+from .bulk import write_many
 from .wv.writer import WvWriter
 
 if typing.TYPE_CHECKING:
