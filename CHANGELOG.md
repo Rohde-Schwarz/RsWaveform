@@ -7,9 +7,12 @@
 Read this list before upgrading from 0.5.x. Each item names the workaround.
 
 - Python 3.9 is no longer supported.
-- The default `scale` of `save()` is 32767 instead of 32768, so every default wv save
-  writes different sample codes. Use `save(..., scale=32768, rounding="half_even")` for
-  the 0.5.x bytes. `Iqw` and `IqTar` keep their own default `scale=1.0`.
+- The default full scale of `save()` is 32767 instead of 32768, so every default wv save
+  writes different sample codes. For the 0.5.x bytes, use `save(..., scale=32768,
+  rounding="half_even")`; `scale` is deprecated (see Deprecated). This recipe reproduces
+  the 0.5.x bytes from the original float input (`codes / 32768`). Re-saving data loaded
+  from a 0.5.x file shifts the codes by 1 LSB, because the loader already applies the
+  32767 full scale. `Iqw` and `IqTar` write the samples unchanged.
 - npz files are written as plain arrays and JSON meta data. 0.5.x and older versions
   cannot read them, and 0.6.0 refuses old pickled npz files unless you pass
   `allow_pickle=True` (also through `RsWaveform(..., load_options={"allow_pickle":
@@ -17,22 +20,32 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
 - `Storage(serialized)` and `Storage.deserialize` need `msgpack` or `allow_pickle=True`.
 - iq.tar: multichannel data are read and written interleaved by time, as specified.
   0.5.x files with channels stored one after another need `legacy_block_layout=True`
-  when loading. The writer has no legacy layout, so 0.5.x readers see scrambled
-  channels in files written by 0.6.0.
-- iq.tar: the loader applies `ScalingFactor` to the samples, and the saver now writes
-  `ScalingFactor` 1 (the samples already contain it). Before, a load and save round
-  trip applied the factor again.
+  when loading. The writer interleaves by default, so 0.5.x readers see scrambled
+  channels in files written by 0.6.0 unless you pass `legacy_block_layout=True` to
+  `save()`.
+- iq.tar: the loader applies `ScalingFactor` to the samples. The saver writes
+  `ScalingFactor` 1 by default, because the samples already contain the factor. Before,
+  a load and save round trip applied the factor again. Pass `scaling_factor_volts` to
+  write a factor without changing the samples.
 - Multi-segment wv payloads are written in the order of `MWV_SEGMENT_START`; 0.5.x
   wrote them reversed. Files differ byte for byte.
-- `load_in_chunks` clamps `samples` and `offset` to the file instead of raising, and
-  raises `EncryptionNotSupportedError` (a `ValueError`) for encrypted files, where
-  0.5.x returned undecoded samples.
+- `load_in_chunks` clamps `samples` and `offset` to the file instead of raising; negative
+  values raise `ValueError`. It also raises `EncryptionNotSupportedError` (a
+  `ValueError`) for encrypted files, where 0.5.x returned undecoded samples.
 - Saving with `encryption` meta needs an installed `WWAVEFORM` codec and raises
-  `CodecNotFoundError` without one. The codec must return an even number of bytes.
+  `CodecNotFoundError` without one. On load, the decoded bytes must hold whole int16 I/Q
+  pairs, a multiple of four bytes.
   No codec is shipped; the `rswaveform.codecs` entry point group provides them.
-- Files with spec deviations now emit `WvSpecWarning` / `IqTarSpecWarning`. Setups that
-  turn warnings into errors (`-W error`) fail on such files; filter them with
-  `warnings.filterwarnings("ignore", category=WvSpecWarning)`.
+- Files with spec deviations now emit `WvSpecWarning` / `IqTarSpecWarning`, where 0.5.x
+  was silent. Setups that turn warnings into errors (`-W error`) may fail on such files.
+  Filter them with `warnings.filterwarnings("ignore", category=RsWaveform.WvSpecWarning)`,
+  or pass `strict=True` to raise instead.
+- `save()` of the base class with an `Iqw` or `IqTar` saver no longer divides the samples
+  by the wv full scale of 32767. iqw and iq.tar store no gain, so `gain` and `scale` other
+  than 1 are ignored with a `UserWarning`.
+- Saving refuses text that would corrupt the file: `}` or control characters in wv text
+  tags raise `ValueError`, and iq.tar text with characters that XML 1.0 cannot store does
+  too. Before, such values were written into the file.
 - Header-announced counts are validated: a `MWV_SEGMENT_COUNT` larger than the file can
   hold, a numeric wv tag that does not parse, and an npz entry count that does not
   match the arrays raise `WvParseError` or `ValueError`.
@@ -82,7 +95,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - wv samples use the specified full scale: +-1.0 maps to +-32767. 0.5.x loaded with
   32767 but saved with 32768, so loading and saving a file changed up to 53,247 of
   the 65,536 sample codes by up to 8 LSB. `save(..., scale=32768)` together with
-  `rounding="half_even"` reproduces the 0.5.x bytes.
+  `rounding="half_even"` reproduces the 0.5.x bytes; `scale` is deprecated, see
+  Deprecated.
 - Level calculations (`calculate_peak`, `calculate_rms`, `LEVEL OFFS`) no longer round
   through float16.
 - Multi-segment waveforms keep their segment order on save (0.5.x reversed the data).
@@ -110,6 +124,16 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   versions only (#28).
 - Wv and iq.tar meta data follow the manual more closely (#6); the README describes
   the new behavior (#12).
+- `write_many` validates `workers` and the items, and raises `ValueError` before any file
+  is written. The files of one call share one `DATE` tag.
+- iq.tar: `Samples` is checked against the binary size; duplicate member names and several
+  XML members raise `IqTarParseError`; a `ScalingFactor` of 0 is kept and reported instead
+  of being replaced by 1; polar samples take the factor in the magnitude only; chunked
+  reads normalize `DataType` and `Format`.
+- A subclass of `Iqw` that overrides `_prepare_data`, as in 0.5.x, controls the written
+  samples again.
+- Saving encrypted payloads accepts codec output of any byte count.
+- `convert` to npz keeps the requested file name.
 
 #### Added
 
@@ -121,12 +145,20 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - `WvWriter` for streaming writes (#35), `write_many` (#37) and `convert` plus
   `iqw2iqtar`, `iqtar2wv`, ... (#16).
 - `RsWaveform(clock=1e9)` keyword arguments populate the metadata (#7).
+- `gain` for wv `save()`, `WvWriter`, `write_many` and as a `convert` save option. It must
+  be in (0, 1]; samples in [-1, 1] are multiplied by it before they map to codes at the
+  fixed full scale of 32767. Combining it with `scale` raises `ValueError`.
+- iq.tar `scaling_factor_volts` (positive and finite) writes the `ScalingFactor` in volts.
+  The samples stay unchanged, and loading multiplies them by the factor.
 - `dtype=np.complex128` read option; `complex64` stays the default.
 - Benchmarks (`benchmarks/`), golden files, fuzz tests and an optional corpus test
   (`RSWAVEFORM_TESTDATA`).
 
 #### Deprecated
 
+- The `scale` argument of wv `save()`, `WvWriter`, `write_many` and `convert` emits a
+  `DeprecationWarning`. Use `gain`, or omit both for full scale. `scale=32768` with
+  `rounding="half_even"` still reproduces the 0.5.x bytes. It will be removed in 1.0.
 - `RsWaveform.utility.fake_jit` (numba is no longer used) and the private
   `wv.Load._extract_pairs`, `_fix_to_double`, `_extract_iq_chunks`, `_read_chunks`,
   `_create_regex_pattern`, `_get_regex_mwv_comment_tokens`,
@@ -140,6 +172,13 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   point group; without one, loading raises `CodecNotFoundError`.
 - Unknown or deviating tags warn instead of being silently dropped or truncated;
   comments are no longer cut at punctuation.
+- `RsWaveform(...)` warns with a `UserWarning` for unknown metadata keywords. They are
+  still stored as given, so check the spelling.
+- `register_codec` needs `replace=True` to override a built-in or plugin codec, and two
+  plugins that claim the same tag warn. A codec that fails while decoding raises
+  `WvParseError` that names the cause.
+- npz: meta dictionaries need string keys and meta arrays need a numeric dtype; saving
+  other values raises `TypeError`. Malformed meta on load raises `ValueError`.
 
 ### 0.5.0 (2025-10-13)
 
