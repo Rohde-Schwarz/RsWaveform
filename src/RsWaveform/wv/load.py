@@ -90,15 +90,13 @@ class Load(LoadInterface):
         with open_buffer(file) as content:
             size = len(content)
             tag_list = self._parse(content, strict)
-            tags = self._split_data_via_tags_meta(content)
+            tags = self._tags_from(tag_list, content)
             samples_tag = tags.get("samples")
-            tags.update(self._split_data_via_tags_waveform(content))
+            tags.update(self._waveform_from(tag_list, content))
             samples = (
                 _to_count(samples_tag, "SAMPLES") if samples_tag is not None else None
             )
-            tags.update(
-                self._split_data_via_tags_control_list_width4(content, samples or 0)
-            )
+            tags.update(self._control_list_from(tag_list, content, samples or 0))
         self._validate_header(tag_list, tags, strict)
 
         parent_storage = ParentStorage()
@@ -190,8 +188,6 @@ class Load(LoadInterface):
     @staticmethod
     def _validate_header(tag_list: typing.List[Tag], tags: dict, strict: bool) -> None:
         names = [tag.name for tag in tag_list]
-        if not any(name in _WAVEFORM_TAGS for name in names):
-            raise WvParseError("Waveform does not contain waveform tag.")
         if names and names[0] != "TYPE":
             report("the TYPE tag must be the first tag of a wv file", strict, 4)
         for mandatory in _MANDATORY:
@@ -199,15 +195,6 @@ class Load(LoadInterface):
                 continue  # multi segment files carry one pair per segment
             if mandatory not in names:
                 report(f"mandatory tag {mandatory} is missing", strict, 4)
-
-    @staticmethod
-    def _header_tags(buffer: typing.Any, stop_at_waveform: bool = False) -> typing.List:
-        try:
-            return list(iter_tags(buffer, stop_at_waveform=stop_at_waveform))
-        except Truncated:
-            raise
-        except WvParseError:
-            raise
 
     @classmethod
     def _read_header(
@@ -465,10 +452,23 @@ class Load(LoadInterface):
         for tag in tag_list:
             if tag.binary and tag.name == "CONTROL LIST WIDTH4" and samples is not None:
                 raw = bytes(content[tag.start : tag.end])
+                if not raw:
+                    return {}
                 return {
                     "control_list": unpack_bytes_to_bool_array(raw, _to_int(samples))
                 }
         return {}
+
+    @staticmethod
+    def _waveform_from(tag_list: typing.List[Tag], content: typing.Any) -> dict:
+        """Return the payload bytes and encryption flag of the waveform tag."""
+        for tag in tag_list:
+            if tag.name in _WAVEFORM_TAGS:
+                return {
+                    "waveform": bytes(content[tag.start : tag.end]),
+                    "encryption_flag": Load._is_waveform_encrypted(tag.name.encode()),
+                }
+        raise WvParseError("Waveform does not contain waveform tag.")
 
     @staticmethod
     def _split_data_via_tags_meta(content: bytes) -> dict:

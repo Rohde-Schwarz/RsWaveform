@@ -358,3 +358,21 @@ def test_mismatched_segment_length_is_reported():
     raw = header + bytes(4) + b"}"
     with pytest.raises(Exception):
         Load().load(io.BytesIO(raw), strict=True)
+
+
+def test_load_scans_the_tag_stream_once(monkeypatch):
+    from RsWaveform.wv import load as load_module
+    from RsWaveform.wv._container import iter_tags
+
+    from ._wvhelp import make_wv_from_codes
+
+    scans = []
+
+    def counting(*args, **kwargs):
+        scans.append(1)
+        return iter_tags(*args, **kwargs)
+
+    monkeypatch.setattr(load_module, "iter_tags", counting)
+    wv = make_wv_from_codes(np.arange(8, dtype="<i2").reshape(-1, 2))
+    Load().load(io.BytesIO(wv))
+    assert len(scans) == 1
