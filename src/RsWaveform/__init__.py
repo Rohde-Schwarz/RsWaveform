@@ -48,13 +48,17 @@ class RsWaveform(object):
         nr_samples: typing.Union[None, int] = None,
         samples_offset: typing.Union[None, int] = None,
         only_meta_data: bool = False,
+        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
         **meta: typing.Any,
     ) -> None:
         """Initialize an R&S Waveform class.
 
-        Additional keyword arguments populate the metadata of the first storage,
-        for example ``RsWaveform(clock=1e9)``.
+        ``load_options`` (for example ``{"allow_pickle": True}`` for a 0.5.x npz
+        file) are forwarded to the loader when ``file`` is given. Additional
+        keyword arguments populate the metadata of the first storage, for example
+        ``RsWaveform(clock=1e9)``.
         """
+        options = dict(load_options or {})
         if not issubclass(load, LoadInterface):
             raise ValueError(f"Loader is not of type {type(LoadInterface)}")
         if not issubclass(save, SaveInterface):
@@ -65,16 +69,16 @@ class RsWaveform(object):
         if file:
             if not only_meta_data:
                 if nr_samples is None and samples_offset is None:
-                    self.load(file)
+                    self.load(file, **options)
                 elif nr_samples is not None and samples_offset is not None:
-                    self.load_in_chunks(file, nr_samples, samples_offset)
+                    self.load_in_chunks(file, nr_samples, samples_offset, **options)
                 else:
                     raise ValueError(
                         "You need to define both nr_samples and "
                         "samples_offset to load chunks!"
                     )
             else:
-                self.load_meta(file)
+                self.load_meta(file, **options)
         if meta:
             self._parent_storage.storages[0].meta.update(meta)
 
@@ -93,15 +97,24 @@ class RsWaveform(object):
         file: typing.Union[str, typing.IO, Path],
         nr_samples: int,
         samples_offset: int,
+        **options: typing.Any,
     ) -> None:
-        """Load a chunk of a waveform file with a set loader class."""
+        """Load a chunk of a waveform file with a set loader class.
+
+        ``options`` are forwarded to the loader.
+        """
         self._parent_storage = self.loader.load_in_chunks(
-            file, nr_samples, samples_offset
+            file, nr_samples, samples_offset, **options
         )
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> None:
-        """Load meta of a waveform file with a set loader class."""
-        self._parent_storage = self.loader.load_meta(file)
+    def load_meta(
+        self, file: typing.Union[str, typing.IO, Path], **options: typing.Any
+    ) -> None:
+        """Load meta of a waveform file with a set loader class.
+
+        ``options`` are forwarded to the loader.
+        """
+        self._parent_storage = self.loader.load_meta(file, **options)
 
     def save(
         self,
@@ -126,13 +139,15 @@ class RsWaveform(object):
             data = bio.getvalue()
         return data
 
-    def frombytes(self, binary_data: typing.Union[bytes, io.BytesIO]) -> None:
-        """Load waveform from bytes file content."""
+    def frombytes(
+        self, binary_data: typing.Union[bytes, io.BytesIO], **options: typing.Any
+    ) -> None:
+        """Load waveform from bytes file content; ``options`` go to the loader."""
         if isinstance(binary_data, bytes):
             with io.BytesIO(binary_data) as bio:
-                self.load(bio)
+                self.load(bio, **options)
         else:
-            self.load(binary_data)
+            self.load(binary_data, **options)
 
     @property
     def filename(self) -> str:
@@ -180,9 +195,18 @@ class Iqw(RsWaveform, object):
         file: typing.Union[None, str, typing.IO, Path] = None,
         nr_samples: typing.Union[None, int] = None,
         samples_offset: typing.Union[None, int] = None,
+        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
     ) -> None:
         """Initialize a Iqw class."""
-        super().__init__(load, save, file, nr_samples, samples_offset, False)
+        super().__init__(
+            load,
+            save,
+            file,
+            nr_samples,
+            samples_offset,
+            False,
+            load_options=load_options,
+        )
 
     def save(
         self,
@@ -205,9 +229,18 @@ class IqTar(RsWaveform, object):
         nr_samples: typing.Union[None, int] = None,
         samples_offset: typing.Union[None, int] = None,
         only_meta_data: bool = False,
+        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
     ) -> None:
         """Initialize a IQtar class."""
-        super().__init__(load, save, file, nr_samples, samples_offset, only_meta_data)
+        super().__init__(
+            load,
+            save,
+            file,
+            nr_samples,
+            samples_offset,
+            only_meta_data,
+            load_options=load_options,
+        )
 
     def save(
         self,
