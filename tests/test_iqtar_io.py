@@ -41,7 +41,7 @@ def make_tar(
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for name, payload in (
             (binary, raw),
-            ("d.xml", xml.encode()),
+            ("d.xml", xml if isinstance(xml, bytes) else xml.encode()),
         ):
             info = tarfile.TarInfo(name)
             info.size = len(payload)
@@ -183,3 +183,44 @@ def test_chunks_read_only_the_requested_window(reference_iqtar_file_name_huge):
         file=reference_iqtar_file_name_huge, nr_samples=3, samples_offset=2
     )
     assert len(wf.data[0]) == 3
+
+
+_ENTITY_DOC = '<x xmlns:q="u">&a;</x>'
+
+
+def _doctype_variants():
+    bomb = '<!DOCTYPE x [<!ENTITY a "aaaa">]>' + _ENTITY_DOC
+    doctype_only = "<!DOCTYPE x>" + _ENTITY_DOC.replace("&a;", "")
+    late = "<!--" + "a" * 5000 + "-->" + doctype_only
+    prolog = '<?xml version="1.0" encoding="{enc}"?>'
+    return {
+        "utf8": (prolog.format(enc="UTF-8") + bomb).encode("utf-8"),
+        "utf16-bom": (prolog.format(enc="UTF-16") + bomb).encode("utf-16"),
+        "utf16le-nobom": (prolog.format(enc="UTF-16LE") + bomb).encode("utf-16-le"),
+        "utf16be-nobom": (prolog.format(enc="UTF-16BE") + bomb).encode("utf-16-be"),
+        "utf16-doctype-only": (prolog.format(enc="UTF-16") + doctype_only).encode(
+            "utf-16"
+        ),
+        "doctype-only": doctype_only.encode(),
+        "doctype-after-4096-bytes": late.encode(),
+        "lowercase": bomb.replace("DOCTYPE", "doctype").encode(),
+        "utf16-late-doctype": (
+            prolog.format(enc="UTF-16") + late
+        ).encode("utf-16"),
+    }
+
+
+@pytest.mark.parametrize("variant", sorted(_doctype_variants()))
+def test_doctype_and_entity_are_rejected_in_any_encoding(variant):
+    xml = _doctype_variants()[variant]
+    with pytest.raises(IqTarParseError, match="DOCTYPE|well-formed"):
+        RsWaveform.IqTar(file=make_tar(b"\0\0\0\0", 1, xml=xml))
+
+
+def test_utf16_document_without_doctype_still_loads():
+    xml = XML.format(
+        samples=1, fmt="complex", dtype="int16", scaling=1, channels=1,
+        binary="d.complex.1ch.int16",
+    ).replace("UTF-8", "UTF-16").encode("utf-16")  # fmt: skip
+    wf = RsWaveform.IqTar(file=make_tar(bytes(4), 1, xml=xml))
+    assert len(wf.data[0]) == 1

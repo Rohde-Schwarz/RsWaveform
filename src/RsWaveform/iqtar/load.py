@@ -10,6 +10,7 @@ import typing
 import warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime
+from xml.parsers import expat
 
 import numpy as np
 
@@ -53,6 +54,26 @@ def _report(message: str, strict: bool) -> None:
     if strict:
         raise IqTarParseError(message)
     warnings.warn(message, IqTarSpecWarning, stacklevel=4)
+
+
+def _reject_declarations(content: bytes) -> None:
+    """Raise if the XML declares a DOCTYPE or an entity, in any encoding.
+
+    expat decodes the document (UTF-8, UTF-16 with or without BOM, declared
+    encodings) before it reports declarations, so a byte search is not needed.
+    The check stops at the first declaration, before any entity is expanded.
+    """
+
+    def forbidden(*_args: typing.Any) -> None:
+        raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = forbidden
+    parser.EntityDeclHandler = forbidden
+    try:
+        parser.Parse(content, True)
+    except expat.ExpatError as exc:
+        raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
 
 
 class Load(LoadInterface):
@@ -121,9 +142,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _parse_xml(content: bytes) -> ET.Element:
-        head = content[:4096].upper()
-        if b"<!DOCTYPE" in head or b"<!ENTITY" in content.upper():
-            raise IqTarParseError("DOCTYPE and ENTITY declarations are not allowed")
+        _reject_declarations(content)
         try:
             return ET.fromstring(content)
         except ET.ParseError as exc:
