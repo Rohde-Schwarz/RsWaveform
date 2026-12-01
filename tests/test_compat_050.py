@@ -220,7 +220,7 @@ def test_0_5_save_recipe_reproduces_the_0_5_sample_codes(reference_waveform_file
     wf = RsWaveform.RsWaveform()
     wf.data[0] = (codes[:, 0] + 1j * codes[:, 1]) / 32768.0
     wf.meta[0]["clock"] = 1e6
-    with io.BytesIO() as file:
+    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
         wf.save(file, scale=32768, rounding="half_even")
         written = payload_codes(file.getvalue())
     np.testing.assert_array_equal(written, codes)

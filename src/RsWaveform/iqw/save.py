@@ -8,7 +8,7 @@ import numpy as np
 
 from ..formats.float32_iq import encode_float_iq
 from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface
+from ..save_interface import SaveInterface, warn_gain_and_scale_ignored
 from ..storage import Storage
 from ..utility.file_handling import write_file_handle
 
@@ -26,15 +26,20 @@ class Save(SaveInterface):
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
         scale: float = 1.0,
+        *,
+        gain: float = 1.0,
     ) -> None:
-        """Save iq samples to iqw file."""
-        self._write(file, datas, scale)
+        """Save iq samples to iqw file; the samples are written unchanged.
 
-    @staticmethod
-    def _scale_data(iq_samples: np.ndarray, scale: float = 1.0) -> np.ndarray:
-        if scale == 1.0:
-            return iq_samples
-        return (1 / scale) * iq_samples
+        Args:
+            file: Path or binary stream.
+            datas: Storages to write.
+            scale: Ignored. A value other than 1.0 emits a ``UserWarning``.
+            gain: Ignored, because iqw stores no gain. A value other than 1.0
+                emits a ``UserWarning``.
+        """
+        warn_gain_and_scale_ignored("iqw", scale, gain)
+        self._write(file, datas)
 
     @staticmethod
     def _prepare_data(iq_samples: np.ndarray) -> np.ndarray:
@@ -45,18 +50,17 @@ class Save(SaveInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         data: ParentStorage,
-        scale: float = 1.0,
     ):
         with write_file_handle(file) as fp:
             for storage in data.storages:
-                self._write_data(fp, storage, scale)
+                self._write_data(fp, storage)
 
-    def _write_data(self, file: typing.IO, data: Storage, scale: float = 1.0):
-        scaled = self._scale_data(np.asarray(data.data), scale)
+    def _write_data(self, file: typing.IO, data: Storage):
+        samples = np.asarray(data.data)
         if type(self)._prepare_data is Save._prepare_data:
-            encoded = encode_float_iq(scaled, "<f4")  # fast path, no float64 copy
+            encoded = encode_float_iq(samples, "<f4")  # fast path, no float64 copy
         else:  # 0.5.x subclasses override _prepare_data; honor their output
-            encoded = np.ascontiguousarray(self._prepare_data(scaled), dtype="<f4")
+            encoded = np.ascontiguousarray(self._prepare_data(samples), dtype="<f4")
         view = memoryview(typing.cast(typing.Any, encoded)).cast("B")
         for start in range(0, len(view), _WRITE_BLOCK):
             file.write(view[start : start + _WRITE_BLOCK])

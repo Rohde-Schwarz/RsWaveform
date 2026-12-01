@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ..errors import EncryptionNotSupportedError
-from ..formats.int16_iq import FULL_SCALE, encode_int16_iq
+from ..formats.int16_iq import encode_int16_iq, resolve_wv_scale
 from ..parent_storage import ParentStorage
 from ..storage import Storage
 from .save import Save
@@ -55,13 +55,18 @@ class WvWriter:
         file: typing.Union[str, Path, typing.IO],
         *,
         samples: typing.Optional[int] = None,
-        scale: float = FULL_SCALE,
+        scale: typing.Optional[float] = None,
+        gain: float = 1.0,
         rounding: str = "half_away",
         **meta: typing.Any,
     ) -> None:
-        """Open `file` and prepare the header; `clock` is mandatory."""
+        """Open `file` and prepare the header; `clock` is mandatory.
+
+        `gain` and the deprecated `scale` follow :meth:`Save.save`.
+        """
         if not meta.get("clock"):
             raise ValueError("Clock is a mandatory parameter!")
+        code = resolve_wv_scale(scale, gain)
         unsupported = [
             key
             for key in ("encryption", "encryption_flag", "control_list")
@@ -76,7 +81,7 @@ class WvWriter:
         self._storage.meta.update(meta)
         self._parent = ParentStorage()
         self._declared = samples
-        self._scale = scale
+        self._scale = code
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
         self._target: typing.Optional[Path] = None

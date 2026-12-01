@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+import warnings
 
 import numpy as np
 
@@ -14,6 +15,39 @@ _INT16_MAX = np.iinfo(np.int16).max
 _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64}
 
 Rounding = typing.Literal["half_away", "half_up", "half_even"]
+
+
+def resolve_wv_scale(scale: typing.Optional[float], gain: float) -> float:
+    """Return the factor that maps a sample of 1.0 to a wv code.
+
+    Samples are multiplied by ``gain`` and mapped with :data:`FULL_SCALE`, so
+    the factor is ``FULL_SCALE * gain``. The explicit ``scale`` argument is
+    deprecated and still works as before.
+
+    Args:
+        scale: Deprecated code of full scale, or None to derive it from ``gain``.
+        gain: Factor in (0, 1] that the samples are multiplied by.
+
+    Returns:
+        The factor for :func:`encode_int16_iq`.
+
+    Raises:
+        ValueError: If ``gain`` is not in (0, 1], or if ``scale`` is given together
+            with a gain other than 1.
+    """
+    if not 0 < gain <= 1:  # also rejects NaN
+        raise ValueError(f"gain must satisfy 0 < gain <= 1, got {gain!r}")
+    if scale is None:
+        return FULL_SCALE * gain
+    if gain != 1:
+        raise ValueError("pass either scale or gain, not both")
+    warnings.warn(
+        "the scale argument is deprecated and will be removed in 1.0; "
+        "use gain instead, or omit both for full scale",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return float(scale)
 
 
 def decode_int16_iq(

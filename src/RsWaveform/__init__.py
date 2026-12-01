@@ -167,9 +167,11 @@ class RsWaveform(object):
 
         Args:
             file: Path or binary stream.
-            scale: Code that represents full scale. If omitted, the default of the
-                saver applies (32767 for wv; 0.5.x used 32768).
-            **options: Forwarded to the saver, for example ``rounding="half_even"``.
+            scale: Deprecated code of full scale for wv; passing it emits a
+                ``DeprecationWarning``. If omitted, the saver applies its default
+                (full scale 32767 for wv).
+            **options: Forwarded to the saver, for example ``gain=0.5`` for wv or
+                ``scaling_factor_volts=2.0`` for iq.tar.
         """
         if scale is None:
             self.saver.save(file, self._parent_storage, **options)
@@ -258,7 +260,11 @@ class Iqw(RsWaveform, object):
         scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iqw file with a set saver class; ``scale`` defaults to 1.0."""
+        """Save an iqw file with a set saver class; samples are written unchanged.
+
+        ``scale`` defaults to 1.0. iqw stores no gain, so ``scale`` and ``gain``
+        other than 1 emit a ``UserWarning`` and are ignored.
+        """
         full_scale = 1.0 if scale is None else scale
         self.saver.save(file, self._parent_storage, full_scale, **options)
 
@@ -293,7 +299,11 @@ class IqTar(RsWaveform, object):
         scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iq.tar file with a set saver class; ``scale`` defaults to 1.0."""
+        """Save an iq.tar file with a set saver class; samples are written unchanged.
+
+        ``scale`` defaults to 1.0 and ``gain`` is ignored like in :class:`Iqw`.
+        ``scaling_factor_volts`` sets the ``ScalingFactor`` written to the file.
+        """
         full_scale = 1.0 if scale is None else scale
         self.saver.save(file, self._parent_storage, full_scale, **options)
 

@@ -101,7 +101,7 @@ converts these keys to the waveform file's `MARKER LIST 1` tags.
 
 ### Scaling, errors and validation
 
-Full scale is +-1.0 = +-32767 (the wv specification). Use `save(..., scale=32768, rounding="half_even")` to reproduce 0.5.x bytes. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
+Full scale is +-1.0 = +-32767 (the wv specification). To write smaller codes, pass `gain` in (0, 1], for example `save(..., gain=0.5)`. The `scale` argument is deprecated and emits a `DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces 0.5.x bytes. Passing both `scale` and `gain` raises `ValueError`. iqw and iq.tar files store the samples unchanged, so `gain` and `scale` are ignored there with a `UserWarning`. Use `save(..., scaling_factor_volts=2.0)` to write the iq.tar `ScalingFactor`; loading multiplies the samples by it. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
 
 ### Streaming, bulk writing and conversion
 

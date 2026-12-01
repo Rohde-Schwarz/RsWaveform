@@ -48,7 +48,8 @@ def convert(
             suffix if omitted.
         target_format: Like ``source_format`` for the output.
         load_options: Keyword options for the loader (for example ``strict``).
-        save_options: Keyword options for the saver (for example ``scale``).
+        save_options: Keyword options for the saver (for example ``gain`` for wv;
+            the deprecated ``scale`` is still accepted).
         **meta: Metadata to set on all channels, overriding file contents.
     """
     src_name = source_format or detect_format(source)

@@ -11,7 +11,7 @@ from datetime import datetime
 import numpy as np
 
 from ..codecs import get_codec
-from ..formats.int16_iq import FULL_SCALE, encode_int16_iq
+from ..formats.int16_iq import FULL_SCALE, encode_int16_iq, resolve_wv_scale
 from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
@@ -69,24 +69,33 @@ class Save(SaveInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: float = FULL_SCALE,
+        scale: typing.Optional[float] = None,
         *,
         rounding: str = "half_away",
+        gain: float = 1.0,
     ) -> None:
         """Save waveform data to file.
 
         Args:
             file: Path or binary stream.
             datas: Storages to write.
-            scale: Code that represents full scale (1.0). The wv convention is
-                32767; ``32768`` with ``rounding="half_even"`` reproduces the
-                0.5.x bytes.
+            scale: Deprecated code that represents full scale (1.0). Passing it
+                emits a ``DeprecationWarning``; ``32768`` with
+                ``rounding="half_even"`` still reproduces the 0.5.x bytes.
+                Cannot be combined with ``gain``.
             rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
+            gain: Factor in (0, 1] that samples in [-1, 1] are multiplied by
+                before they map to codes at the fixed full scale of 32767.
+
+        Raises:
+            ValueError: If ``gain`` is outside (0, 1], or ``scale`` and ``gain``
+                are both given.
         """
+        code = resolve_wv_scale(scale, gain)
         if datas.number_of_storages() == 1:
-            self._write(file, datas, scale, rounding)
+            self._write(file, datas, code, rounding)
         else:
-            self._write_mwv(file, datas, scale, rounding)
+            self._write_mwv(file, datas, code, rounding)
 
     def _prepare(
         self, storage: Storage, scale: float, rounding: str

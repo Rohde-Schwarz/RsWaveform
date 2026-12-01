@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..formats.int16_iq import FULL_SCALE
+from ..formats.int16_iq import resolve_wv_scale
 from ..parent_storage import ParentStorage
 from ..storage import Storage
 from .save import Save
@@ -25,8 +25,9 @@ def write_many(
     items: typing.Iterable[Item],
     *,
     workers: int = 1,
-    scale: float = FULL_SCALE,
+    scale: typing.Optional[float] = None,
     rounding: str = "half_away",
+    gain: float = 1.0,
     **common_meta: typing.Any,
 ) -> typing.List[Path]:
     """Write ``(path, samples[, meta])`` items as single-segment wv files.
@@ -36,8 +37,9 @@ def write_many(
             that overrides ``common_meta`` for that file.
         workers: Number of threads, at least 1. Threads can overlap the writes;
             measure before relying on a speed-up.
-        scale: Code of full scale, see :meth:`Save.save`.
+        scale: Deprecated code of full scale, see :meth:`Save.save`.
         rounding: Tie handling, see :meth:`Save.save`.
+        gain: Factor in (0, 1] applied to the samples, see :meth:`Save.save`.
         **common_meta: Metadata applied to every file, for example ``clock=1e6``.
             All files of one call share the DATE tag taken at the start of the
             call; pass ``date=`` to fix it for reproducible output.
@@ -47,11 +49,13 @@ def write_many(
         submitted files are processed.
 
     Raises:
-        ValueError: ``workers`` is below 1, an item is not a 2- or 3-tuple, or two
+        ValueError: ``workers`` is below 1, ``gain`` is outside (0, 1], ``scale`` and
+            ``gain`` are both given, an item is not a 2- or 3-tuple, or two
             items name the same path. Nothing is written in these cases.
     """
     if workers < 1:
         raise ValueError(f"workers must be at least 1, got {workers}")
+    code = resolve_wv_scale(scale, gain)
     listed = list(items)
     _check_items(listed)
     saver = Save()
@@ -68,7 +72,7 @@ def write_many(
         storage.data = np.asarray(data)
         storage.meta.update(meta)
         parent.storages = [storage]
-        saver.save(str(path), parent, scale, rounding=rounding)
+        saver._write(str(path), parent, code, rounding)
         return Path(path)
 
     if workers == 1:
