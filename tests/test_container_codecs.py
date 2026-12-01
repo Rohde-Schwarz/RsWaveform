@@ -17,6 +17,7 @@ from RsWaveform.errors import (
     WvParseError,
     WvSpecWarning,
 )
+from RsWaveform.wv import _container
 from RsWaveform.wv._container import parse
 
 from ._wvhelp import make_wv_from_codes
@@ -158,8 +159,6 @@ def test_builtin_plain_codec_and_tag_listing():
 
 def test_tag_names_may_contain_slashes_and_other_punctuation():
     """Real instrument files write tags such as FW/SW VERSION."""
-    from RsWaveform.wv import _container
-
     data = b"{TYPE:SMU-WV,0}{FW/SW VERSION:5.50.072 beta}{WAVEFORM-5:#\x01\x00\x02\x00}"
     names = [tag.name for tag in _container.iter_tags(data)]
     assert "FW/SW VERSION" in names
@@ -172,3 +171,36 @@ def test_chunked_load_of_encrypted_file_raises_the_shared_encryption_error():
     content = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
     with pytest.raises(EncryptionNotSupportedError, match="encrypted"):
         wv.Load().load_in_chunks(io.BytesIO(content), 2, 0)
+
+
+def test_byte_count_with_thousands_of_digits_is_a_parse_error():
+    wv = b"{TYPE: SMU-WV,0}{WAVEFORM-" + b"9" * 5000 + b":#\x00\x00}"
+    with pytest.raises(WvParseError):
+        parse(wv)
+
+
+def test_long_blank_run_before_hash_is_skipped():
+    wv = b"{WAVEFORM-3:" + b" " * 100_000 + b"#ab}"
+    tags = parse(wv)
+    assert tags[-1].name == "WAVEFORM"
+    assert tags[-1].end - tags[-1].start == 2
+
+
+def test_blank_gaps_between_tags_are_not_stray_bytes():
+    unparsed: list = []
+    list(
+        _container.iter_tags(
+            b" \t{TYPE:x}\r\n\x00 {WAVEFORM-1:#}  \n", unparsed=unparsed
+        )
+    )
+    assert unparsed == []
+
+
+def test_stray_bytes_are_reported_at_their_offset():
+    unparsed: list = []
+    list(_container.iter_tags(b"{TYPE:x}junk{WAVEFORM-1:#}", unparsed=unparsed))
+    assert unparsed == [8]
+    unparsed = []
+    list(_container.iter_tags(b"{TYPE:x}{WAVEFORM-1:#}tail", unparsed=unparsed))
+    assert unparsed == [len(b"{TYPE:x}{WAVEFORM-1:#}")]
+

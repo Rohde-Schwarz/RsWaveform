@@ -12,9 +12,10 @@ import typing
 
 from ..errors import WvParseError
 
-_OPEN = re.compile(rb"\{([^{}:\x00-\x1f\x80-\xff]{1,64}?)(?:-(\d+))?:")
+_OPEN = re.compile(rb"\{([^{}:\x00-\x1f\x80-\xff]{1,64}?)(?:-(\d{1,18}))?:")
+_BLANKS = re.compile(rb" *")
+_NON_SKIP = re.compile(rb"[^ \t\r\n\x00]")
 _WAVEFORM_NAMES = ("WAVEFORM", "WWAVEFORM")
-_SKIP = b" \t\r\n\x00"
 
 
 class Truncated(WvParseError):
@@ -39,6 +40,12 @@ def _decode_name(raw: bytes) -> str:
     return raw.decode("ascii").strip().upper()
 
 
+def _skip_blanks(buf: typing.Any, pos: int) -> int:
+    """Return the offset of the first byte after the blanks starting at ``pos``."""
+    match = _BLANKS.match(buf, pos)
+    return match.end() if match else pos
+
+
 def iter_tags(
     buf: typing.Any,
     stop_at_waveform: bool = False,
@@ -61,10 +68,10 @@ def iter_tags(
     while pos < size:
         brace = buf.find(b"{", pos)
         if brace < 0:
-            if unparsed is not None and size > pos and buf[pos:].strip(_SKIP):
+            if unparsed is not None and _NON_SKIP.search(buf, pos):
                 unparsed.append(pos)
             return
-        if unparsed is not None and buf[pos:brace].strip(_SKIP):
+        if unparsed is not None and _NON_SKIP.search(buf, pos, brace):
             unparsed.append(pos)
         match = _OPEN.match(buf, brace)
         if match is None:
@@ -81,9 +88,7 @@ def iter_tags(
             yield Tag(name, bytes(buf[after:close]).lstrip(b" "), after, close, False)
             pos = close + 1
             continue
-        hash_pos = after
-        while hash_pos < size and buf[hash_pos : hash_pos + 1] == b" ":
-            hash_pos += 1
+        hash_pos = _skip_blanks(buf, after)
         if hash_pos >= size:
             raise Truncated(f"tag {name} ends before its payload")
         if buf[hash_pos : hash_pos + 1] != b"#":
