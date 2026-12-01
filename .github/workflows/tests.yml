@@ -26,7 +26,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install tox
       - name: Run pytest with coverage
-        continue-on-error: true
         run: |
           tox -e test -- --junitxml=results.xml tests/
       - name: Test report
@@ -57,7 +56,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install tox
       - name: Run pytest with coverage
-        continue-on-error: true
         run: |
           cd ${{ github.workspace }}
           tox -e test${{ matrix.tests }} -- --junitxml=results.xml tests/

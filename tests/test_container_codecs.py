@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import warnings
 
 import numpy as np
@@ -126,7 +127,15 @@ def test_registered_codec_is_used_for_load_and_save(rot_codec):
     expected = (CODES[:, 0] + 1j * CODES[:, 1]) / 32767
     np.testing.assert_allclose(wf.data[0], expected, atol=1e-6)
     wf.meta[0]["encryption_flag"] = True
-    assert b"WWAVEFORM-17:#" + raw in wf.tobytes() or b"WWAVEFORM" in wf.tobytes()
+    saved = wf.tobytes()
+    match = re.search(rb"\{WWAVEFORM-(\d+):#", saved)
+    assert match, "no WWAVEFORM tag written"
+    payload = saved[match.end() : match.end() + int(match.group(1)) - 1]
+    assert payload == raw  # the codec reversed the plain int16 codes
+    assert payload != CODES.tobytes()
+    again = RsWaveform.RsWaveform()
+    again.frombytes(saved)
+    np.testing.assert_allclose(again.data[0], expected, atol=1e-6)
 
 
 def test_register_validates_and_rejects_duplicates(rot_codec):
