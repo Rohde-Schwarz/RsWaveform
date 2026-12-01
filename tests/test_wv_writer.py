@@ -247,3 +247,11 @@ def test_writer_and_save_write_the_same_text_tags():
         return [(t.name, t.value) for t in parse(raw) if not t.binary]
 
     assert text_tags(streamed.getvalue()) == text_tags(one_shot.getvalue())
+
+
+def test_writing_more_than_declared_samples_raises(tmp_path):
+    with pytest.raises(ValueError, match="more samples"):
+        with WvWriter(str(tmp_path / "x.wv"), clock=1e6, samples=10) as writer:
+            writer.write(np.zeros(8, dtype=np.complex64))
+            writer.write(np.zeros(4, dtype=np.complex64))
+    assert list(tmp_path.iterdir()) == []
