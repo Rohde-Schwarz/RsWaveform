@@ -97,6 +97,7 @@ class Save(SaveInterface):
         read after quantizing because legacy subclasses set it inside
         ``_prepare_data``.
         """
+        prepared: typing.Any
         if rounding == "half_away":
             prepared = self._prepare_data(storage, scale)
         else:
@@ -220,7 +221,9 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_copyright(file: typing.IO, data: Storage):
-        copyright_text = _text("copyright", data.meta.get("copyright", META_DEFAULTS["copyright"]))
+        copyright_text = _text(
+            "copyright", data.meta.get("copyright", META_DEFAULTS["copyright"])
+        )
         line = f"{{COPYRIGHT:{copyright_text}}}"
         file.write(line.encode("utf-8"))
 

@@ -143,7 +143,9 @@ def test_write_file_handle_tar():
             assert member.size == len(data)  # length of "Hello, World!"
 
 
-def test_open_buffer_falls_back_to_read_when_mmap_is_refused(file, content, monkeypatch):
+def test_open_buffer_falls_back_to_read_when_mmap_is_refused(
+    file, content, monkeypatch
+):
     """Pipes and device files cannot be mapped; their bytes are read instead."""
     import mmap
 
@@ -157,7 +159,9 @@ def test_open_buffer_falls_back_to_read_when_mmap_is_refused(file, content, monk
         assert bytes(buffer) == content
 
 
-def test_open_buffer_empty_file_without_mmap_yields_empty_bytes(empty_file, monkeypatch):
+def test_open_buffer_empty_file_without_mmap_yields_empty_bytes(
+    empty_file, monkeypatch
+):
     import mmap
 
     from RsWaveform.utility.file_handling import open_buffer

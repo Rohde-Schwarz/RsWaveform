@@ -84,7 +84,12 @@ FIXED_DATE = datetime(2020, 1, 2, 3, 4, 5)
 
 
 def _date_tags(paths) -> set:
-    return {re.search(rb"\{DATE:([^}]*)\}", p.read_bytes()).group(1) for p in paths}
+    tags = set()
+    for path in paths:
+        match = re.search(rb"\{DATE:([^}]*)\}", path.read_bytes())
+        assert match, "no DATE tag"
+        tags.add(match.group(1))
+    return tags
 
 
 def test_payload_codes_match_independent_quantization(tmp_path):
