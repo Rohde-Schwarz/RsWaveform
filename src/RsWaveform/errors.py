@@ -24,6 +24,7 @@ class WriteManyError(RsWaveformError, ValueError):
     """
 
     def __init__(self, errors: list, total: int) -> None:
+        """Summarize the failed items; ``total`` is the number of items written."""
         self.errors = errors
         index, target, error = errors[0]
         super().__init__(
