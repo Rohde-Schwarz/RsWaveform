@@ -75,6 +75,12 @@ def test_real_and_polar_formats():
     np.testing.assert_allclose(polar.data[0], [2j], atol=1e-6)
 
 
+def test_polar_scaling_factor_scales_only_the_magnitude():
+    raw = np.array([2, np.pi / 2], "<f4").tobytes()
+    wf = RsWaveform.IqTar(file=make_tar(raw, 1, "polar", "float32", scaling=2.5))
+    np.testing.assert_allclose(wf.data[0], [5j], atol=1e-6)
+
+
 def test_multichannel_is_interleaved_by_time_by_default():
     raw = np.array([1, 0, 10, 0, 2, 0, 20, 0], dtype="<f4").tobytes()
     wf = RsWaveform.IqTar(

@@ -335,7 +335,8 @@ class Load(LoadInterface):
         if bits:
             values /= real_type(2 ** (bits - 1))
         scaling = float(meta.get("scalingfactor", 1) or 1)
-        if scaling != 1:
+        # Polar samples carry the ScalingFactor in the magnitude column only.
+        if fmt != "polar" and scaling != 1:
             values *= real_type(scaling)
         if legacy_block_layout:
             blocks = values.reshape(channels, -1, per_sample)
@@ -347,7 +348,7 @@ class Load(LoadInterface):
             if fmt == "real":
                 out.real, out.imag = block[:, 0], 0
             elif fmt == "polar":
-                out[:] = block[:, 0] * np.exp(1j * block[:, 1])
+                out[:] = block[:, 0] * real_type(scaling) * np.exp(1j * block[:, 1])
             else:
                 view = out.view(real_type).reshape(-1, 2)
                 view[...] = block
