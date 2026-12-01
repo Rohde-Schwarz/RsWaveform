@@ -1,5 +1,4 @@
 from datetime import datetime
-from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -109,58 +108,45 @@ def test_load(reference, meta, reference_npz_file_name):
     assert storage.meta == meta
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_not_schema(mock_np, reference_npz_file_name):
-    mock_np.load.return_value.get.return_value = None
-    loader = Load()
-    loader.dtype = np.float16
-    with pytest.raises(ValueError):
-        loader.load(reference_npz_file_name)
+def test_load_not_schema(tmp_path):
+    path = str(tmp_path / "unrelated.npz")
+    np.savez(path, unrelated=np.array(1))
+    with pytest.raises(ValueError, match="not compliant"):
+        Load().load(path)
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_skip_i_is_none(mock_np, reference_npz_file_name, caplog):
-    mock_np.zeros = np.zeros
-    mock_np.load.return_value.get.return_value = [{"i": None}]
-    loader = Load()
-    loader.dtype = np.float16
-    loader.load(reference_npz_file_name, allow_pickle=True)
+def test_load_skip_i_is_none(tmp_path, caplog):
+    path = str(tmp_path / "legacy.npz")
+    np.savez(path, storages=np.array([{"i": None}], dtype=object))
+    Load().load(path, allow_pickle=True)
     assert caplog.record_tuples[0] == (
         "RsWaveform.npz.load",
         30,
-        (
-            f"Skipping index 0 of file {reference_npz_file_name}"
-            " content because no i values are in it."
-        ),
+        f"Skipping index 0 of file {path} content because no i values are in it.",
     )
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_q_is_none(mock_np, reference_npz_file_name):
-    mock_np.zeros = np.zeros
+def test_load_q_is_none(tmp_path):
+    path = str(tmp_path / "legacy.npz")
     real_values = np.array([1, 2])
-    mock_np.load.return_value.get.return_value = [{"i": real_values, "q": None}]
+    np.savez(path, storages=np.array([{"i": real_values, "q": None}], dtype=object))
     loader = Load()
     loader.dtype = np.float16
-    parent_storage = loader.load(reference_npz_file_name, allow_pickle=True)
+    parent_storage = loader.load(path, allow_pickle=True)
     storage = parent_storage.storages[0]
     assert np.array_equal(real_values, storage.data)
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_skip_i_and_q_not_equal(mock_np, reference_npz_file_name, caplog):
-    mock_np.zeros = np.zeros
-    mock_np.load.return_value.get.return_value = [
-        {"i": np.array([1, 2]), "q": np.array([3, 4, 5])}
-    ]
-    loader = Load()
-    loader.dtype = np.float16
-    loader.load(reference_npz_file_name, allow_pickle=True)
+def test_load_skip_i_and_q_not_equal(tmp_path, caplog):
+    path = str(tmp_path / "legacy.npz")
+    entry = {"i": np.array([1, 2]), "q": np.array([3, 4, 5])}
+    np.savez(path, storages=np.array([entry], dtype=object))
+    Load().load(path, allow_pickle=True)
     assert caplog.record_tuples[0] == (
         "RsWaveform.npz.load",
         30,
         (
-            f"Skipping index 0 of file {reference_npz_file_name}"
+            f"Skipping index 0 of file {path}"
             " content because i value and q value lengths are not identical."
         ),
     )
