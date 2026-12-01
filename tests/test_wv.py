@@ -13,6 +13,16 @@ from RsWaveform.storage import Storage
 from RsWaveform.wv.load import Load
 from RsWaveform.wv.save import Save
 
+# Complex samples are compared against the reference values with this relative
+# tolerance (pytest.approx uses the magnitude of the error). The codes of
+# tests/data/dummy.wv were written at the 0.5.x scale 32768 and load with the
+# 32767 full scale, so the largest magnitude error in these files is 4.8e-5.
+# 5e-5 is the smallest one-digit bound that passes; 3e-5 does not.
+SAMPLE_RTOL = 5e-5
+# int16 codes stored in tests/data/dummy.wv (scale 32768), in the same order as
+# the reference fixture.
+DUMMY_CODES = np.array([6554 + 13107j, 19661 + 26214j])
+
 
 @pytest.fixture
 def reference() -> np.ndarray:
@@ -97,11 +107,8 @@ def test_loader(reference_waveform_file_name, meta, reference):
     parent_storage = loader.load(reference_waveform_file_name)
     assert len(parent_storage.storages) == 1
     data = parent_storage.storages[0].data
-    assert data == pytest.approx(reference, rel=0.001)
-    real_valued = np.real(data).astype(np.float16)
-    assert real_valued == pytest.approx(np.real(reference).astype(np.float16), rel=2e-3)
-    imag_valued = np.imag(data).astype(np.float16)
-    assert imag_valued == pytest.approx(np.imag(reference).astype(np.float16), rel=2e-3)
+    assert data == pytest.approx(reference, rel=SAMPLE_RTOL)
+    np.testing.assert_allclose(data, DUMMY_CODES / 32767, rtol=1e-6)
     obtained_meta = parent_storage.storages[0].meta.copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
     ref_meta = meta.copy()
@@ -116,11 +123,8 @@ def test_loader_chunks(
     loader = Load()
     parent_storage = loader.load_in_chunks(reference_waveform_file_name_huge, 10, 5)
     assert len(parent_storage.storages) == 1
-    assert np.real(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.real(reference_huge).astype(np.float16), rel=2e-3
-    )
-    assert np.imag(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.imag(reference_huge).astype(np.float16), rel=2e-3
+    assert parent_storage.storages[0].data == pytest.approx(
+        reference_huge, rel=SAMPLE_RTOL
     )
 
 
@@ -149,12 +153,8 @@ def test_loader_mwv(
     loader = Load()
     parent_storage = loader.load(reference_waveform_mwv_file_name)
     assert len(parent_storage.storages) == 2
-    assert parent_storage.storages[0].data == pytest.approx(reference_mwv, rel=0.001)
-    assert np.real(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.real(reference_mwv).astype(np.float16), rel=2e-3
-    )
-    assert np.imag(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.imag(reference_mwv).astype(np.float16), rel=2e-3
+    assert parent_storage.storages[0].data == pytest.approx(
+        reference_mwv, rel=SAMPLE_RTOL
     )
     assert parent_storage.storages[0].meta == meta_mwv
     assert parent_storage.storages[1].meta == meta_mwv
@@ -224,13 +224,7 @@ def test_load(reference_waveform_file_name, meta, reference):
     wv = RsWaveform(file=reference_waveform_file_name)
     assert wv.parent_storage.number_of_storages() == 1
     assert wv.filename == reference_waveform_file_name
-    assert wv.data[0] == pytest.approx(reference, rel=0.001)
-    assert np.real(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.real(reference).astype(np.float16), rel=2e-3
-    )
-    assert np.imag(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.imag(reference).astype(np.float16), rel=2e-3
-    )
+    assert wv.data[0] == pytest.approx(reference, rel=SAMPLE_RTOL)
     obtained_meta = wv.meta[0].copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
     ref_meta = meta.copy()
@@ -266,12 +260,7 @@ def test_load_chunks(
     )
     assert wv.parent_storage.number_of_storages() == 1
     assert wv.filename == reference_waveform_file_name_huge
-    assert np.real(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.real(reference_huge).astype(np.float16), rel=2e-3
-    )
-    assert np.imag(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.imag(reference_huge).astype(np.float16), rel=2e-3
-    )
+    assert wv.data[0] == pytest.approx(reference_huge, rel=SAMPLE_RTOL)
 
 
 def test_load_meta_only(reference_waveform_file_name: str, meta: dict):
