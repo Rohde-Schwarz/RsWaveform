@@ -122,14 +122,21 @@ write_many(items, workers=4)                       # many files, shared header w
 
 ### Bulk reading and writing
 
-`write_many` and `read_many` handle many files in one call, in any format. Each file's format comes from its suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`) or from `target_format=`. Any other keyword argument of `write_many` is metadata for every file, so `format=` can carry a `format` metadata value. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
+`write_many` and `read_many` handle many files in one call, in any format. Each file's format comes from its suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`) or from `target_format=`. `write_many` takes `(path, item)` pairs or a mapping from path to item. An item is either a `WaveformItem`, a dict with the samples under `data` and the meta data of one segment under `meta`, or a waveform instance: an `RsWaveform` (also `Iqw` and `IqTar`) or a `ParentStorage`. An instance is saved as it is, with all of its segments, channels and meta data, including a `date` it holds, so the results of `read_many` can be written back directly. A `WaveformItem` without a `date` gets the start time of the call, so the files of one call share one `DATE` tag. Put meta data that all files share into each item.
+
+Every item is checked before the first write. A malformed item, a duplicate path or an unknown keyword argument (`TypeError`) raises without writing anything. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
+
+The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so its segments are written one after another. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
 
 ```py
-from RsWaveform import read_many, write_many
+from RsWaveform import WaveformItem, read_many, write_many
 
-paths = write_many([("a.wv", samples_a), ("b.iqw", samples_b)], workers=4, clock=1e6)
+wv_item: WaveformItem = {"data": samples_a, "meta": {"clock": 1e6}}
+paths = write_many([("a.wv", wv_item), ("b.iqw", {"data": samples_b})], workers=4)
 [a, b] = read_many(paths, workers=4)   # ParentStorage objects, input order
 a.storages[0].data                     # complex samples of a.wv
+
+write_many(zip(["a.npz", "b.npz"], [a, b]))   # keeps segments and meta data
 ```
 
 ### Payload codecs

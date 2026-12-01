@@ -23,9 +23,12 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   `rswaveform-npz-2`) and 0.5.x files still load, with their stored precision. To write the
   float16 layout again, set `dtype=np.float16` on the saver; it writes `rswaveform-npz-2`.
 - Bulk: `write_many` and `read_many` select the format with `target_format=`, as
-  `convert` does. `format=` is now metadata for `write_many`, so a call that still passes
-  `format=` writes the format of the suffix and stores the value in the meta data. The wv
-  `write_many` alias raises `TypeError` for `target_format`.
+  `convert` does. `write_many` takes `(path, item)` pairs or a mapping from path to item,
+  where an item is a `WaveformItem` (`{"data": samples, "meta": {...}}`) or a waveform
+  instance. The tuples `(path, samples[, meta])` and the common meta keywords, such as
+  `clock=`, `date=` and `format=`, are removed: put the meta data in each item. Unknown
+  keywords raise `TypeError`. The wv `write_many` alias raises `TypeError` for
+  `target_format`.
 - `Storage(serialized)` and `Storage.deserialize` need `msgpack` or `allow_pickle=True`.
 - iq.tar: multichannel data are read and written interleaved by time, as specified.
   0.5.x files with channels stored one after another need `legacy_block_layout=True`
@@ -168,6 +171,15 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   `target_format=`. `gain` and `rounding` apply to wv; iqw, iq.tar and npz ignore `gain`, and
   iqw and npz ignore `scale`, each with a warning. `RsWaveform.wv.write_many` still
   writes wv only, whatever the suffix.
+- `WaveformItem` (a `TypedDict` with the samples under `data` and optional `meta`) is
+  exported from the package root. `write_many` items may also be waveform instances
+  (`RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`), mixed with items in one call. An
+  instance is saved with all of its segments, channels and meta data; a multi-segment
+  instance stays multi-segment in wv (MWV), npz and iq.tar. Items are validated before the
+  first write: a malformed item raises `ValueError` and nothing is written.
+- npz meta data keeps the type of Python `complex`, numpy `complex64` and `complex128`,
+  and numpy `datetime64` and `timedelta64` scalars. They round-trip exactly, with their
+  dtype and unit, without pickle.
 - `read_many(paths, *, workers=1, target_format=None, **load_options)` loads files of any
   format and returns one `ParentStorage` per file in input order. Failed files are
   collected into `ReadManyError`, whose `.results` holds the other loaded files.
