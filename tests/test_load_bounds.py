@@ -67,3 +67,15 @@ def test_npz_count_is_checked_against_present_arrays():
 
 def test_npz_with_matching_count_loads():
     assert len(NpzLoad().load(_npz_with_count(1)).storages) == 1
+
+
+@pytest.mark.parametrize("samples", ["-4", "-1"])
+def test_negative_samples_is_a_parse_error(samples):
+    raw = _mwv("1").replace(b"SAMPLES: 4", f"SAMPLES: {samples}".encode())
+    with pytest.raises(WvParseError, match="SAMPLES"):
+        WvLoad().load(io.BytesIO(raw))
+
+
+def test_negative_segment_length_is_a_parse_error():
+    with pytest.raises(WvParseError, match="MWV_SEGMENT_LENGTH"):
+        WvLoad().load(io.BytesIO(_mwv("2", "2,-2")))

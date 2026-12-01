@@ -62,6 +62,14 @@ def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
         raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
 
 
+def _to_count(value: typing.Union[str, bytes], name: str) -> int:
+    """Parse a count or length tag; negative values are a parse error."""
+    number = _to_int(value, name)
+    if number < 0:
+        raise WvParseError(f"{name} must not be negative, got {number}")
+    return number
+
+
 class Load(LoadInterface):
     """Load class for generic waveform."""
 
@@ -86,7 +94,7 @@ class Load(LoadInterface):
             samples_tag = tags.get("samples")
             tags.update(self._split_data_via_tags_waveform(content))
             samples = (
-                _to_int(samples_tag, "SAMPLES") if samples_tag is not None else None
+                _to_count(samples_tag, "SAMPLES") if samples_tag is not None else None
             )
             tags.update(
                 self._split_data_via_tags_control_list_width4(content, samples or 0)
@@ -96,7 +104,7 @@ class Load(LoadInterface):
         parent_storage = ParentStorage()
         if isinstance(file, str):
             parent_storage.filename = file
-        mwv_segment_count = _to_int(
+        mwv_segment_count = _to_count(
             tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
         )
         if mwv_segment_count > 1:  # multi segment waveform
@@ -109,7 +117,7 @@ class Load(LoadInterface):
                 raise WvParseError("multi segment waveform without MWV_SEGMENT_LENGTH")
             value = tags.pop("mwv_segment_length").decode()
             segment_lengths = [
-                _to_int(length, "MWV_SEGMENT_LENGTH") for length in value.split(",")
+                _to_count(length, "MWV_SEGMENT_LENGTH") for length in value.split(",")
             ]
             if len(segment_lengths) != mwv_segment_count:
                 report(
@@ -252,7 +260,7 @@ class Load(LoadInterface):
                 if len(raw) < samples * 4:
                     raw += fp.read(samples * 4 - len(raw))
         tags = self._tags_from(tag_list, header)
-        mwv_segment_count = _to_int(
+        mwv_segment_count = _to_count(
             tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
         )
         if mwv_segment_count > 1:  # multi segment waveform
