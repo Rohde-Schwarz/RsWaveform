@@ -76,7 +76,11 @@ def _validate(codec: typing.Any) -> PayloadCodec:
     if isinstance(codec, type):
         codec = codec()
     tags = getattr(codec, "tags", None)
-    if not tags or not all(isinstance(tag, str) for tag in tags):
+    if (
+        not isinstance(tags, (tuple, list))
+        or not tags
+        or not all(isinstance(tag, str) for tag in tags)
+    ):
         raise CodecError("codec.tags must be a non-empty tuple of strings")
     if getattr(codec, "api_version", None) != API_VERSION:
         raise CodecError(
