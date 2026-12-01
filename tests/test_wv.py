@@ -13,6 +13,8 @@ from RsWaveform.storage import Storage
 from RsWaveform.wv.load import Load
 from RsWaveform.wv.save import Save
 
+from ._wvhelp import payload_codes
+
 # Complex samples are compared against the reference values with this relative
 # tolerance (pytest.approx uses the magnitude of the error). The codes of
 # tests/data/dummy.wv were written at the 0.5.x scale 32768 and load with the
@@ -296,6 +298,17 @@ def _tag_header_size(data: bytes) -> int:
 class _NoSeek(io.BytesIO):
     def seekable(self):
         return False
+
+
+def test_default_save_writes_full_scale_32767_with_half_away_rounding():
+    wv = RsWaveform()
+    wv.data[0] = np.array([1, -1, 0.5 - 0.5j, 0], dtype=np.complex64)
+    wv.meta[0]["clock"] = 1e6
+    expected = np.array(
+        [[32767, 0], [-32767, 0], [16384, -16384], [0, 0]], dtype="<i2"
+    )  # 0.5 * 32767 = 16383.5 rounds away from zero to 16384
+
+    np.testing.assert_array_equal(payload_codes(wv.tobytes()), expected)
 
 
 def test_chunks_from_stream_without_seek_inside_header_block():
