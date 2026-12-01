@@ -23,27 +23,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install tox
-      - uses: psf/black@stable
-        with:
-          options: "--check --verbose --diff --color"
-      - uses: isort/isort-action@master
-        with:
-          configuration: "--check-only --diff"
-      - name: Analysing the code style
+      - name: Checking the code format
         run: |
-          tox -e codestyle
-      - name: Analysing the docstyle
+          tox -e format-check
+      - name: Analysing the code with ruff
         run: |
-          tox -e docstyle
-      - name: Analysing the code with mypy
+          tox -e check
+      - name: Analysing the code with ty
         run: |
           tox -e types
-      - name: Analysing the code with pylint
-        run: |
-          tox -e pylint
-      - name: Analysing the code with flake
-        run: |
-            tox -e flake
       - name: Checking for oversized or stray binary files
         run: |
           python tools/check_binaries.py
