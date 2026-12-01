@@ -15,8 +15,11 @@ _TUPLE = "__tuple__"
 _NDARRAY = "__ndarray__"
 _DICT = "__dict__"
 _COMPLEX = "__complex__"  # Python complex, as [real, imag]
-_SCALAR = "__scalar__"  # numpy scalar, as a one-value array with its dtype
-_MARKERS = frozenset({_DATETIME, _BYTES, _TUPLE, _NDARRAY, _DICT, _COMPLEX, _SCALAR})
+_SCALAR = "__scalar__"  # numpy complex or time scalar, as a one-value array
+_NPSCALAR = "__npscalar__"  # numpy bool, integer or float scalar, as its value
+_MARKERS = frozenset(
+    {_DATETIME, _BYTES, _TUPLE, _NDARRAY, _DICT, _COMPLEX, _SCALAR, _NPSCALAR}
+)
 _NUMERIC_KINDS = "biuf"  # bool, signed and unsigned integer, float
 _COMPLEX_KIND = "c"
 _TEXT_KINDS = "US"  # unicode and bytes strings
@@ -63,12 +66,33 @@ def _encode(value: typing.Any) -> typing.Any:
     if isinstance(value, np.generic):  # before complex: np.complex128 subclasses it
         if value.dtype.kind in _SCALAR_KINDS:
             return {_SCALAR: _encode_array(np.asarray(value))}
+        if value.dtype.kind in _NUMERIC_KINDS:
+            return _encode_numeric_scalar(value)
         return _encode(value.item())
     if isinstance(value, complex):
         return {_COMPLEX: [value.real, value.imag]}
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     raise TypeError(f"meta value of type {type(value).__name__} is not storable")
+
+
+def _encode_numeric_scalar(value: np.generic) -> typing.Dict[str, typing.Any]:
+    """Encode a numpy bool, integer or float scalar as its value and dtype.
+
+    The value is a JSON bool, integer or float. JSON stores integers exactly, and
+    float16 and float32 widen to float64 without loss, so the saved dtype restores
+    the scalar exactly. Wider floats, such as longdouble on Linux, are refused.
+    """
+    dtype = value.dtype
+    if dtype.itemsize > 8:
+        raise TypeError(f"numpy scalars of dtype {dtype} are not storable")
+    if dtype.kind == "b":
+        payload: typing.Any = bool(value)
+    elif dtype.kind in "iu":
+        payload = int(value)
+    else:
+        payload = float(value)
+    return {_NPSCALAR: payload, "dtype": dtype.str}
 
 
 def _encode_array(value: np.ndarray) -> typing.Dict[str, typing.Any]:
@@ -105,6 +129,8 @@ def _decode(value: typing.Any) -> typing.Any:
             return datetime.fromisoformat(value[_DATETIME])
         if _COMPLEX in value:
             return _decode_complex(value[_COMPLEX])
+        if _NPSCALAR in value:
+            return _decode_numeric_scalar(value)
         if _SCALAR in value:
             return _decode_scalar(value[_SCALAR])
         if _NDARRAY in value:
@@ -137,6 +163,32 @@ def _decode_scalar(payload: typing.Any) -> np.generic:
     if array.shape != ():
         raise ValueError("npz meta scalar must hold exactly one value")
     return typing.cast(np.generic, array[()])
+
+
+def _decode_numeric_scalar(value: dict) -> np.generic:
+    """Rebuild a bool, integer or float numpy scalar with its saved dtype."""
+    dtype = _ndarray_dtype(value)
+    if dtype.kind not in _NUMERIC_KINDS:
+        raise ValueError("npz meta numeric scalar must be bool, integer or float")
+    payload = value[_NPSCALAR]
+    if not _fits_numeric_kind(payload, dtype.kind):
+        raise ValueError(
+            f"npz meta scalar of dtype {dtype.str} holds a "
+            f"{type(payload).__name__}, which does not match its dtype"
+        )
+    try:
+        return typing.cast(np.generic, dtype.type(payload))
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"npz meta scalar is out of range for {dtype.str}") from exc
+
+
+def _fits_numeric_kind(payload: typing.Any, kind: str) -> bool:
+    """Return True when a JSON value has the Python type of a dtype kind."""
+    if kind == "b":
+        return isinstance(payload, bool)
+    if kind in "iu":
+        return isinstance(payload, int) and not isinstance(payload, bool)
+    return _is_real_number(payload)
 
 
 def _decode_array(value: dict) -> np.ndarray:

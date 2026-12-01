@@ -22,6 +22,9 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   so npz files are larger than before. Files in the earlier split layout (`i_<n>`/`q_<n>`,
   `rswaveform-npz-2`) and 0.5.x files still load, with their stored precision. To write the
   float16 layout again, set `dtype=np.float16` on the saver; it writes `rswaveform-npz-2`.
+- npz meta data loads numpy bool, integer and float scalars as numpy scalars of their saved
+  dtype, such as `np.float32`, not as Python values. If your code expects Python types,
+  convert them with `float()`, `int()` or `bool()`.
 - Bulk: `write_many` and `read_many` select the format with `target_format=`, as
   `convert` does. `write_many` takes `(path, item)` pairs or a mapping from path to item,
   where an item is a `WaveformItem` (`{"data": samples, "meta": {...}}`) or a waveform
@@ -183,8 +186,10 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   instance stays multi-segment in wv (MWV), npz and iq.tar. Items are validated before the
   first write: a malformed item raises `ValueError` and nothing is written.
 - npz meta data keeps the type of Python `complex`, numpy `complex64` and `complex128`,
-  and numpy `datetime64` and `timedelta64` scalars. They round-trip exactly, with their
-  dtype and unit, without pickle.
+  and numpy `datetime64` and `timedelta64` scalars. Numpy bool, integer and float scalars
+  (`bool_`, `int8` to `int64`, `uint8` to `uint64`, `float16` to `float64`) keep their
+  dtype too. All of them round-trip exactly, with their dtype and value, without pickle.
+  Python `bool`, `int` and `float` stay Python types.
 - `read_many(paths, *, workers=1, target_format=None, **load_options)` loads files of any
   format and returns one `ParentStorage` per file in input order. Failed files are
   collected into `ReadManyError`, whose `.results` holds the other loaded files.

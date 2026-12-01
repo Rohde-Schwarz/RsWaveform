@@ -406,3 +406,38 @@ def test_scalar_meta_round_trips_through_a_file_without_pickle(tmp_path):
     assert loaded["span"].dtype == np.dtype("m8[ms]")
     assert loaded["span"] == meta["span"]
     assert np.isnat(loaded["gap"]) and loaded["gap"].dtype == np.dtype("m8[s]")
+
+
+NUMERIC_META = {
+    "flag": np.bool_(True),
+    "count8": np.int8(-128),
+    "count16": np.int16(32767),
+    "count64": np.int64(-(2**63)),
+    "small_u8": np.uint8(255),
+    "big_u64": np.uint64(2**64 - 1),
+    "half": np.float16(0.1),
+    "single": np.float32(0.1),
+    "double": np.float64(1 / 3),
+    "plain_int": 7,
+    "plain_float": 0.1,
+    "plain_bool": False,
+}
+
+
+def test_numeric_scalar_meta_round_trips_through_a_file_with_its_type(tmp_path):
+    meta = Meta(no_defaults=True)
+    meta.update(NUMERIC_META)
+    storage = Storage()
+    storage.data = np.array([1 + 1j], dtype=np.complex64)
+    storage.meta = meta
+    parent = ParentStorage()
+    parent.storages = [storage]
+    path = str(tmp_path / "numeric.npz")
+    Save().save(path, parent)
+
+    loaded = Load().load(path).storages[0].meta
+    for key, value in NUMERIC_META.items():
+        assert type(loaded[key]) is type(value), key
+        assert loaded[key] == value, key
+        if isinstance(value, np.generic):
+            assert loaded[key].tobytes() == value.tobytes(), key

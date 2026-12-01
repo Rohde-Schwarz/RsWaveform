@@ -205,8 +205,110 @@ def test_malformed_scalar_meta_raises_value_error(text):
     [
         ("__complex__", [1.0, 2.0]),
         ("__scalar__", {"__ndarray__": [1], "dtype": "<c8"}),
+        ("__npscalar__", 1.5),
     ],
 )
 def test_user_dict_with_scalar_marker_key_round_trips(key, value):
     meta = {"outer": {key: value, "other": 1}}
     assert meta_json.loads(meta_json.dumps(meta)) == meta
+
+
+NUMERIC_SCALARS = [
+    np.True_,
+    np.False_,
+    np.int8(-128),
+    np.int16(32767),
+    np.int32(-(2**31)),
+    np.int64(2**63 - 1),
+    np.uint8(255),
+    np.uint16(65535),
+    np.uint32(2**32 - 1),
+    np.uint64(2**64 - 1),
+    np.float16(0.1),
+    np.float32(0.1),
+    np.float32(-0.0),
+    np.float64(1 / 3),
+    np.float64(-1e-300),
+    np.float64("inf"),
+]
+
+
+@pytest.mark.parametrize("value", NUMERIC_SCALARS)
+def test_numpy_numeric_scalars_keep_type_and_value(value):
+    decoded = _round_trip(value)
+    assert type(decoded) is type(value)
+    assert decoded.dtype == value.dtype
+    assert decoded.tobytes() == value.tobytes()
+
+
+def test_numpy_float32_tenth_is_restored_exactly():
+    decoded = _round_trip(np.float32(0.1))
+    assert type(decoded) is np.float32
+    assert decoded == np.float32(0.1)
+
+
+def test_numpy_int16_max_is_restored_exactly():
+    decoded = _round_trip(np.int16(32767))
+    assert type(decoded) is np.int16
+    assert int(decoded) == 32767
+
+
+def test_numpy_bool_is_restored_as_numpy_bool():
+    decoded = _round_trip(np.bool_(True))
+    assert type(decoded) is np.bool_
+    assert bool(decoded) is True
+
+
+def test_numpy_nan_float_stays_nan_with_its_type():
+    decoded = _round_trip(np.float32("nan"))
+    assert type(decoded) is np.float32
+    assert np.isnan(decoded)
+
+
+def test_python_bool_int_float_stay_python_types():
+    meta = {"b": True, "i": 7, "f": 0.1}
+    decoded = meta_json.loads(meta_json.dumps(meta))
+    assert type(decoded["b"]) is bool
+    assert type(decoded["i"]) is int
+    assert type(decoded["f"]) is float
+    assert decoded == meta
+
+
+def test_numeric_scalars_inside_containers_keep_their_types():
+    meta = {"list": [np.int16(-3), np.float32(0.1)], "nested": {"b": np.bool_(False)}}
+    decoded = meta_json.loads(meta_json.dumps(meta))
+    assert type(decoded["list"][0]) is np.int16
+    assert type(decoded["list"][1]) is np.float32
+    assert type(decoded["nested"]["b"]) is np.bool_
+
+
+@pytest.mark.skipif(
+    np.dtype(np.longdouble).itemsize <= 8,
+    reason="longdouble is no wider than float64 on this platform",
+)
+def test_wide_float_scalar_is_refused_when_saving():
+    with pytest.raises(TypeError):
+        meta_json.dumps({"a": np.longdouble(1)})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"__npscalar__": 1.0, "dtype": "<i4"}',
+        '{"__npscalar__": true, "dtype": "<f4"}',
+        '{"__npscalar__": 1, "dtype": "|b1"}',
+        '{"__npscalar__": "1", "dtype": "<f4"}',
+        '{"__npscalar__": [1], "dtype": "<i4"}',
+        '{"__npscalar__": 300, "dtype": "|u1"}',
+        '{"__npscalar__": 1, "dtype": "<c8"}',
+        '{"__npscalar__": 1, "dtype": "<M8[s]"}',
+        '{"__npscalar__": 1, "dtype": "O"}',
+        '{"__npscalar__": 1, "dtype": "U1"}',
+        '{"__npscalar__": 1, "dtype": "V4"}',
+        '{"__npscalar__": 1, "dtype": 7}',
+        '{"__npscalar__": 1}',
+    ],
+)
+def test_malformed_numeric_scalar_meta_raises_value_error(text):
+    with pytest.raises(ValueError):
+        meta_json.loads('{"a": ' + text + "}")
