@@ -33,7 +33,12 @@ class RawPayload:
 
 @typing.runtime_checkable
 class PayloadCodec(typing.Protocol):
-    """Protocol for payload codecs (``api_version`` 1)."""
+    """Protocol for payload codecs (``api_version`` 1).
+
+    One instance serves all threads (for example in ``write_many``), so
+    ``decode`` and ``encode`` must be thread-safe. Entry-point plugins are
+    imported while the registry lock is held, so keep their import light.
+    """
 
     tags: typing.Tuple[str, ...]
     api_version: int
