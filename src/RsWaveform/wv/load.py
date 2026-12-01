@@ -214,7 +214,9 @@ class Load(LoadInterface):
                 fp
             )
             if tag_list[-1].name == "WWAVEFORM":
-                raise ValueError("chunked loading is not supported for encrypted data")
+                raise EncryptionNotSupportedError(
+                    "chunked loading is not supported for encrypted data"
+                )
             total = payload_len // 4
             samples = min(samples, total)
             offset = max(0, min(offset, total - samples))
