@@ -1,5 +1,4 @@
 from datetime import datetime
-from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -89,8 +88,10 @@ def test_file_with_object_array_is_refused_by_default(tmp_path):
         count=np.array(1),
         i_0=np.array([{"x": 1}], dtype=object),
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="allow_pickle"):
         Load().load(path)
+    with pytest.raises(TypeError):  # the flag is the only difference
+        Load().load(path, allow_pickle=True)
 
 
 def test_load(reference, meta, reference_npz_file_name):
@@ -107,58 +108,45 @@ def test_load(reference, meta, reference_npz_file_name):
     assert storage.meta == meta
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_not_schema(mock_np, reference_npz_file_name):
-    mock_np.load.return_value.get.return_value = None
-    loader = Load()
-    loader.dtype = np.float16
-    with pytest.raises(ValueError):
-        loader.load(reference_npz_file_name)
+def test_load_not_schema(tmp_path):
+    path = str(tmp_path / "unrelated.npz")
+    np.savez(path, unrelated=np.array(1))
+    with pytest.raises(ValueError, match="not compliant"):
+        Load().load(path)
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_skip_i_is_none(mock_np, reference_npz_file_name, caplog):
-    mock_np.zeros = np.zeros
-    mock_np.load.return_value.get.return_value = [{"i": None}]
-    loader = Load()
-    loader.dtype = np.float16
-    loader.load(reference_npz_file_name, allow_pickle=True)
+def test_load_skip_i_is_none(tmp_path, caplog):
+    path = str(tmp_path / "legacy.npz")
+    np.savez(path, storages=np.array([{"i": None}], dtype=object))
+    Load().load(path, allow_pickle=True)
     assert caplog.record_tuples[0] == (
         "RsWaveform.npz.load",
         30,
-        (
-            f"Skipping index 0 of file {reference_npz_file_name}"
-            " content because no i values are in it."
-        ),
+        f"Skipping index 0 of file {path} content because no i values are in it.",
     )
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_q_is_none(mock_np, reference_npz_file_name):
-    mock_np.zeros = np.zeros
+def test_load_q_is_none(tmp_path):
+    path = str(tmp_path / "legacy.npz")
     real_values = np.array([1, 2])
-    mock_np.load.return_value.get.return_value = [{"i": real_values, "q": None}]
+    np.savez(path, storages=np.array([{"i": real_values, "q": None}], dtype=object))
     loader = Load()
     loader.dtype = np.float16
-    parent_storage = loader.load(reference_npz_file_name, allow_pickle=True)
+    parent_storage = loader.load(path, allow_pickle=True)
     storage = parent_storage.storages[0]
     assert np.array_equal(real_values, storage.data)
 
 
-@patch("RsWaveform.npz.load.np")
-def test_load_skip_i_and_q_not_equal(mock_np, reference_npz_file_name, caplog):
-    mock_np.zeros = np.zeros
-    mock_np.load.return_value.get.return_value = [
-        {"i": np.array([1, 2]), "q": np.array([3, 4, 5])}
-    ]
-    loader = Load()
-    loader.dtype = np.float16
-    loader.load(reference_npz_file_name, allow_pickle=True)
+def test_load_skip_i_and_q_not_equal(tmp_path, caplog):
+    path = str(tmp_path / "legacy.npz")
+    entry = {"i": np.array([1, 2]), "q": np.array([3, 4, 5])}
+    np.savez(path, storages=np.array([entry], dtype=object))
+    Load().load(path, allow_pickle=True)
     assert caplog.record_tuples[0] == (
         "RsWaveform.npz.load",
         30,
         (
-            f"Skipping index 0 of file {reference_npz_file_name}"
+            f"Skipping index 0 of file {path}"
             " content because i value and q value lengths are not identical."
         ),
     )
@@ -192,6 +180,86 @@ def test_load_meta(meta, reference_npz_file_name):
     assert storage.meta == meta
 
 
+@pytest.fixture
+def opened_archives(monkeypatch):
+    archives = []
+    real_load = np.load
+
+    def spy(*args, **kwargs):
+        content = real_load(*args, **kwargs)
+        archives.append(content)
+        return content
+
+    monkeypatch.setattr(np, "load", spy)
+    return archives
+
+
+def test_load_closes_the_archive(reference, meta, tmp_path, opened_archives):
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(reference, meta))
+    Load().load(path)
+    assert opened_archives[0].fid is None
+
+
+def test_load_closes_the_archive_when_refusing_the_file(tmp_path, opened_archives):
+    path = str(tmp_path / "evil.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([{"x": 1}], dtype=object),
+    )
+    with pytest.raises(ValueError):
+        Load().load(path)
+    assert opened_archives[0].fid is None
+
+
 def test_load_refuses_pickled_file_by_default(reference_npz_file_name):
     with pytest.raises(ValueError, match="allow_pickle=True"):
         Load().load(reference_npz_file_name)
+
+
+def test_unknown_format_id_is_refused(tmp_path):
+    path = str(tmp_path / "x.npz")
+    np.savez(path, format=np.array("rswaveform-npz-9"), count=np.array(0))
+    with pytest.raises(ValueError, match="unknown npz format"):
+        Load().load(path)
+
+
+@pytest.mark.parametrize(
+    "meta_text",
+    ["{not json", "[1, 2]", '{"a": {"__ndarray__": [{"x": 1}], "dtype": "O"}}'],
+)
+def test_malformed_meta_is_refused(tmp_path, meta_text):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([0.0]),
+        meta_0=np.array(meta_text),
+    )
+    with pytest.raises(ValueError):
+        Load().load(path)
+
+
+def test_entry_without_i_values_is_skipped_with_a_warning(tmp_path, caplog):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        meta_0=np.array("{}"),
+    )
+    Load().load(path)
+    assert "no i values" in caplog.text
+
+
+def test_load_meta_refuses_pickled_file_by_default(reference_npz_file_name):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Load().load_meta(reference_npz_file_name)
+
+
+def test_load_in_chunks_refuses_pickled_file_by_default(reference_npz_file_name):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Load().load_in_chunks(reference_npz_file_name, 1, 0)

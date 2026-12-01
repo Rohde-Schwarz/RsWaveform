@@ -26,6 +26,21 @@ _LEGACY_WRITER_NAME = "Python iq.tar Writer"
 _FLOAT_TYPES = {"float32": "<f4", "float64": "<f8"}
 
 
+_XML_ILLEGAL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(value: typing.Any) -> str:
+    """Escape a value as XML 1.0 text; None becomes empty text.
+
+    Raises:
+        ValueError: If the text holds a character that XML 1.0 cannot store.
+    """
+    text = "" if value is None else str(value)
+    if _XML_ILLEGAL.search(text):
+        raise ValueError("text holds characters that XML 1.0 cannot store")
+    return escape(text)
+
+
 def _writer_name(meta: typing.Any) -> str:
     from .. import __version__
 
@@ -43,9 +58,20 @@ class Save(SaveInterface):
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
         scale: float = 1.0,
+        *,
+        legacy_block_layout: bool = False,
     ) -> None:
-        """Save iq samples to iqtar file."""
-        self._write(file, datas, scale)
+        """Save iq samples to iqtar file.
+
+        Args:
+            file: Path or binary stream.
+            datas: Storages to write; multichannel data are time-interleaved.
+            scale: Code that represents full scale.
+            legacy_block_layout: Store multichannel data channel after channel, as
+                RsWaveform <= 0.5 did. Readers of the specification expect the
+                time-interleaved default; use this only for 0.5.x tooling.
+        """
+        self._write(file, datas, scale, legacy_block_layout)
 
     @staticmethod
     def _write_date(file: typing.IO, data: ParentStorage, storage=None):
@@ -57,7 +83,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
-        comment = escape(str(data.meta.get("comment", META_DEFAULTS["comment"])))
+        comment = _xml_text(data.meta.get("comment", META_DEFAULTS["comment"]))
         file.write(f"<Comment>{comment}</Comment>\n".encode("utf-8"))
 
     @staticmethod
@@ -108,11 +134,11 @@ class Save(SaveInterface):
             'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
             "\n".encode("utf-8")
         )
-        file.write(f"<Name>{escape(name)}</Name>\n".encode("utf-8"))
+        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode("utf-8"))
 
     @staticmethod
     def _write_datafilename(file: typing.IO, filenameiqw):
-        line = "<DataFilename>" + escape(filenameiqw) + "</DataFilename>\n"
+        line = "<DataFilename>" + _xml_text(filenameiqw) + "</DataFilename>\n"
         file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -140,22 +166,30 @@ class Save(SaveInterface):
             return xml_file.getvalue()
 
     @staticmethod
-    def _interleave(data: ParentStorage, scale: float, wire: str) -> bytes:
-        """Encode all channels interleaved by time as the specification requires."""
+    def _encode_channels(
+        data: ParentStorage, scale: float, wire: str, legacy_block_layout: bool
+    ) -> bytes:
+        """Encode the channels time-interleaved, or block by block if legacy."""
         channels = [np.asarray(s.data) for s in data.storages]
         length = len(channels[0])
         if any(len(channel) != length for channel in channels):
             raise ValueError("all channels must have the same number of samples")
         if scale != 1.0:
             channels = [(1 / scale) * channel for channel in channels]
-        stacked = np.stack(channels, axis=1) if len(channels) > 1 else channels[0]
-        return encode_float_iq(stacked.reshape(-1), wire).tobytes()
+        if legacy_block_layout:
+            ordered = np.concatenate(channels)
+        elif len(channels) > 1:
+            ordered = np.stack(channels, axis=1)
+        else:
+            ordered = channels[0]
+        return encode_float_iq(ordered.reshape(-1), wire).tobytes()
 
     def _write(
         self,
         file: typing.Union[str, typing.IO, Path],
         data: ParentStorage,
         scale: float = 1.0,
+        legacy_block_layout: bool = False,
     ):
         data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
         if data_type not in _FLOAT_TYPES:
@@ -167,7 +201,9 @@ class Save(SaveInterface):
             stem = "data"
         binary_name = f"{stem}.complex.{channels}ch.{data_type}"
         xml_name = f"{stem}.xml"
-        binary = self._interleave(data, scale, _FLOAT_TYPES[data_type])
+        binary = self._encode_channels(
+            data, scale, _FLOAT_TYPES[data_type], legacy_block_layout
+        )
         xml = self._build_xml(data, data_type, binary_name)
         date = data.storages[0].meta.get("date")
         mtime = (date if isinstance(date, datetime) else data.timestamp).timestamp()

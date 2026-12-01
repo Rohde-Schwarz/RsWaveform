@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import typing
 
 import numpy as np
@@ -15,6 +16,19 @@ if typing.TYPE_CHECKING:
     from pathlib import Path
 
 _BYTES_PER_SAMPLE = 8  # two little-endian float32
+_SKIP_BLOCK = 1 << 20
+
+
+def _skip(fp: typing.IO, count: int) -> None:
+    """Advance a binary stream by count bytes, seeking when the stream allows it."""
+    if fp.seekable():
+        fp.seek(count, os.SEEK_CUR)
+        return
+    while count > 0:
+        block = fp.read(min(count, _SKIP_BLOCK))
+        if not block:
+            return
+        count -= len(block)
 
 
 class Load(LoadInterface):
@@ -41,7 +55,7 @@ class Load(LoadInterface):
         """Load chunk iwq data from file."""
         parent_storage = ParentStorage()
         with read_file_handle(file) as fp:
-            fp.read(offset * _BYTES_PER_SAMPLE)
+            _skip(fp, offset * _BYTES_PER_SAMPLE)
             content = fp.read(samples * _BYTES_PER_SAMPLE)
         iq_data = self._extract_iq(content)
         parent_storage.storages[0].data = iq_data

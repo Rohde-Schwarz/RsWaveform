@@ -70,7 +70,8 @@ def encode_int16_iq(
         samples = samples.astype(np.complex128)
     real_type = _REAL_FOR[samples.dtype]
     flat = np.ascontiguousarray(samples).view(real_type)
-    scaled = flat * real_type(scale)
+    # Scale in float64 so that the rounding ties are decided on the exact product.
+    scaled = flat.astype(np.float64) * float(scale)
     if not np.isfinite(scaled).all():
         raise ValueError("samples must be finite")
     if rounding == "half_even":

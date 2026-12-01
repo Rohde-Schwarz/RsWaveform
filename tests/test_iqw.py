@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import Iqw
+from RsWaveform.formats import encode_float_iq
 from RsWaveform.iqw.load import Load
 from RsWaveform.iqw.save import Save
 from RsWaveform.meta import Meta
@@ -85,3 +86,33 @@ def test_save(reference_iqw_file_name: str, reference: np.ndarray):
     with open(reference_iqw_file_name, "rb") as file:
         ref = file.read()
     assert bins == ref
+
+
+class _RecordingStream(io.BytesIO):
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self.read_sizes: list = []
+
+    def read(self, size=-1):
+        self.read_sizes.append(size)
+        return super().read(size)
+
+
+def test_load_in_chunks_does_not_read_the_skipped_samples():
+    samples = np.arange(10, dtype=np.complex64)
+    stream = _RecordingStream(encode_float_iq(samples).tobytes())
+    chunk = Load().load_in_chunks(stream, 3, 4).storages[0].data
+    np.testing.assert_array_equal(chunk, samples[4:7])
+    assert sum(stream.read_sizes) == 3 * 8
+
+
+def test_load_in_chunks_skips_by_reading_from_a_non_seekable_stream():
+    samples = np.arange(10, dtype=np.complex64)
+
+    class _Pipe(_RecordingStream):
+        def seekable(self):
+            return False
+
+    stream = _Pipe(encode_float_iq(samples).tobytes())
+    chunk = Load().load_in_chunks(stream, 3, 4).storages[0].data
+    np.testing.assert_array_equal(chunk, samples[4:7])
