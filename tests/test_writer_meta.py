@@ -124,3 +124,12 @@ def test_text_meta_cannot_inject_tags(key, value):
     wf.meta[0][key] = value
     with pytest.raises(ValueError, match=key):
         _save(wf)
+
+
+def test_non_finite_levels_are_written_as_zero():
+    wf = _wave()
+    wf.meta[0]["rms"] = float("nan")
+    wf.meta[0]["peak"] = float("inf")
+    out = _save(wf)
+    assert b"{LEVEL OFFS:0.000000,0.000000}" in out
+    assert b"nan" not in out and b"inf" not in out

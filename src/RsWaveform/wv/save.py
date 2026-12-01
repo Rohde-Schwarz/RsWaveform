@@ -26,6 +26,14 @@ _WRITE_BLOCK = 1 << 26  # 64 MiB per write call keeps single writes below 2 GiB
 _UNSAFE_TEXT = re.compile(r"[\x00-\x1f}]")
 
 
+def _finite_level(value: typing.Any) -> float:
+    """Return a level as a finite float; missing or non-finite values become 0.0."""
+    if value is None:
+        return 0.0
+    number = float(value)
+    return number if np.isfinite(number) else 0.0
+
+
 def _text(name: str, value: typing.Any) -> str:
     """Return a text tag value; `}` and control characters would end the tag."""
     text = str(value)
@@ -222,7 +230,7 @@ class Save(SaveInterface):
             peak = invert_values(calculate_peak(data.data))
         if rms is None:
             rms = invert_values(calculate_rms(data.data))
-        line = f"{{LEVEL OFFS:{float(rms):.6f},{float(peak):.6f}}}"
+        line = f"{{LEVEL OFFS:{_finite_level(rms):.6f},{_finite_level(peak):.6f}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -363,8 +371,8 @@ class Save(SaveInterface):
                 if rms is None:
                     rms = calculate_rms(data.data)
                     rms = -rms if np.isfinite(rms) else 0.0
-            level_offs.append(str(float(rms or 0)))
-            level_offs.append(str(float(peak or 0)))
+            level_offs.append(str(_finite_level(rms)))
+            level_offs.append(str(_finite_level(peak)))
         line = f"{{MWV_SEGMENT_LEVEL_OFFS:{','.join(level_offs)}}}"
         file.write(line.encode("utf-8"))
 
