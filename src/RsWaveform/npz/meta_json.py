@@ -13,6 +13,8 @@ _DATETIME = "__datetime__"
 _BYTES = "__bytes__"
 _TUPLE = "__tuple__"
 _NDARRAY = "__ndarray__"
+_NUMERIC_KINDS = "biuf"  # bool, signed and unsigned integer, float
+_MAX_ITEMSIZE = 16
 
 
 def _encode(value: typing.Any) -> typing.Any:
@@ -46,12 +48,26 @@ def _decode(value: typing.Any) -> typing.Any:
         if _DATETIME in value:
             return datetime.fromisoformat(value[_DATETIME])
         if _NDARRAY in value:
-            dtype = np.dtype(value["dtype"])
-            if dtype.hasobject:
-                raise ValueError("object arrays are not allowed in npz meta data")
-            return np.array(value[_NDARRAY], dtype=dtype)
+            return np.array(value[_NDARRAY], dtype=_ndarray_dtype(value))
         return {key: _decode(item) for key, item in value.items()}
     return value
+
+
+def _ndarray_dtype(value: dict) -> np.dtype:
+    """Return the dtype of an encoded array, allowing only small numeric types.
+
+    String and void dtypes would let a short JSON text allocate a huge array.
+    """
+    text = value.get("dtype")
+    if not isinstance(text, str):
+        raise ValueError("npz meta array has no dtype text")
+    try:
+        dtype = np.dtype(text)
+    except TypeError as exc:
+        raise ValueError(f"npz meta array has an unknown dtype {text!r}") from exc
+    if dtype.kind not in _NUMERIC_KINDS or dtype.itemsize > _MAX_ITEMSIZE:
+        raise ValueError(f"npz meta arrays of dtype {text!r} are not allowed")
+    return dtype
 
 
 def dumps(meta: dict) -> str:
@@ -64,8 +80,16 @@ def dumps(meta: dict) -> str:
 
 
 def loads(text: str) -> dict:
-    """Decode JSON text written by :func:`dumps`."""
-    decoded = _decode(json.loads(text))
+    """Decode JSON text written by :func:`dumps`.
+
+    Raises:
+        ValueError: If the text is not valid meta data, including text that is
+            nested too deeply or holds markers with the wrong types.
+    """
+    try:
+        decoded = _decode(json.loads(text))
+    except (TypeError, RecursionError) as exc:
+        raise ValueError(f"malformed npz meta data: {exc}") from exc
     if not isinstance(decoded, dict):
         raise ValueError("npz meta data must be a JSON object")
     return decoded
