@@ -40,12 +40,31 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools_scm]
 fallback_version = "0.0.0"
 
-[tool.black]
+[tool.ruff]
 line-length = 88
+target-version = "py310"
+src = ["src", "tests"]
 
-[tool.isort]
-profile = "black"
-src_paths = ["src", "tests"]
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "C90", "D", "S", "B", "UP"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S311", "D"]
+
+[tool.ty.environment]
+python-version = "3.10"
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["numba"]
 
 [tool.coverage.run]
 source = ["RsWaveform"]
@@ -53,6 +72,3 @@ relative_files = true
 
 [tool.coverage.paths]
 source = ["src", "*/site-packages"]
-
-[tool.mypy]
-ignore_missing_imports = true
