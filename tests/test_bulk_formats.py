@@ -91,9 +91,7 @@ def test_unknown_suffix_is_rejected_before_any_write(tmp_path):
 
 def test_unknown_forced_format_is_rejected_before_any_write(tmp_path):
     with pytest.raises(ValueError, match="nope"):
-        RsWaveform.write_many(
-            [(tmp_path / "a.wv", _item(_iq()))], target_format="nope"
-        )
+        RsWaveform.write_many([(tmp_path / "a.wv", _item(_iq()))], target_format="nope")
     assert list(tmp_path.iterdir()) == []
 
 
