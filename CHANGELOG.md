@@ -154,7 +154,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - `RsWaveform(clock=1e9)` keyword arguments populate the metadata (#7).
 - `gain` for wv `save()`, `WvWriter`, `write_many` and as a `convert` save option. It must
   be in (0, 1]; samples in [-1, 1] are multiplied by it before they map to codes at the
-  fixed full scale of 32767. Combining it with `scale` raises `ValueError`.
+  fixed full scale of 32767. The default is `None`, which means 1.0. Passing `gain` and
+  `scale` together raises `ValueError`, also when `gain=1`.
 - iq.tar `scale` (positive and finite, else `ValueError`) is the full-scale voltage written
   as `ScalingFactor` in volts. The samples stay unchanged, and loading multiplies them by
   the factor. The default writes 1.

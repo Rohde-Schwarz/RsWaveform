@@ -69,10 +69,10 @@ class Save(SaveInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: typing.Optional[float] = None,
+        scale: float | None = None,
         *,
         rounding: str = "half_away",
-        gain: float = 1.0,
+        gain: float | None = None,
     ) -> None:
         """Save waveform data to file.
 
@@ -86,10 +86,11 @@ class Save(SaveInterface):
             rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
             gain: Factor in (0, 1] that samples in [-1, 1] are multiplied by
                 before they map to codes at the fixed full scale of 32767.
+                ``None`` (the default) means 1.0.
 
         Raises:
-            ValueError: If ``gain`` is outside (0, 1], or ``scale`` and ``gain``
-                are both given.
+            ValueError: If ``gain`` is given and outside (0, 1], or ``scale`` and
+                ``gain`` are both given.
         """
         code = resolve_wv_scale(scale, gain)
         if datas.number_of_storages() == 1:

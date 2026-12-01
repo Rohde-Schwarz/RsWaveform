@@ -28,9 +28,9 @@ def write_many(
     items: typing.Iterable[Item],
     *,
     workers: int = 1,
-    scale: typing.Optional[float] = None,
+    scale: float | None = None,
     rounding: str = "half_away",
-    gain: float = 1.0,
+    gain: float | None = None,
     **common_meta: typing.Any,
 ) -> typing.List[Path]:
     """Write ``(path, samples[, meta])`` items as single-segment wv files.
@@ -43,6 +43,7 @@ def write_many(
         scale: Deprecated code of full scale, see :meth:`Save.save`.
         rounding: Tie handling, see :meth:`Save.save`.
         gain: Factor in (0, 1] applied to the samples, see :meth:`Save.save`.
+            ``None`` (the default) means 1.0.
         **common_meta: Metadata applied to every file, for example ``clock=1e6``.
             All files of one call share the DATE tag taken at the start of the
             call; pass ``date=`` to fix it for reproducible output.

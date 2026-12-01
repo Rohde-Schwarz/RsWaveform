@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import warnings
 from datetime import datetime
@@ -60,6 +61,22 @@ def test_scale_argument_emits_deprecation_warning():
 def test_scale_and_gain_together_are_rejected():
     with pytest.raises(ValueError, match="scale"):
         _wv().save(io.BytesIO(), scale=32768, gain=0.5)
+
+
+def test_explicit_gain_one_with_scale_is_rejected():
+    with pytest.raises(ValueError, match="scale"):
+        _wv().save(io.BytesIO(), scale=32767, gain=1.0)
+
+
+def test_gain_none_means_full_scale():
+    assert _bytes(_wv(), gain=None) == _bytes(_wv())
+
+
+def test_gain_defaults_to_none_in_the_signatures():
+    from RsWaveform.wv.save import Save
+
+    for func in (Save.save, WvWriter.__init__, write_many):
+        assert inspect.signature(func).parameters["gain"].default is None
 
 
 def test_default_save_does_not_warn():

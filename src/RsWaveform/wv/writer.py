@@ -55,8 +55,8 @@ class WvWriter:
         file: typing.Union[str, Path, typing.IO],
         *,
         samples: typing.Optional[int] = None,
-        scale: typing.Optional[float] = None,
-        gain: float = 1.0,
+        scale: float | None = None,
+        gain: float | None = None,
         rounding: str = "half_away",
         **meta: typing.Any,
     ) -> None:
