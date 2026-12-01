@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import tarfile
+import warnings
 
 import numpy as np
 import pytest
@@ -240,3 +241,69 @@ def test_scaling_factor_round_trip_is_idempotent():
     third = RsWaveform.IqTar(file=again)
     np.testing.assert_array_equal(third.data[0], first.data[0])
     assert third.meta[0]["scalingfactor"] == 1.0
+
+
+def _xml(**overrides) -> str:
+    values = dict(
+        samples=2, fmt="complex", dtype="int16", scaling=1, channels=1,
+        binary="d.complex.1ch.int16",
+    )  # fmt: skip
+    values.update(overrides)
+    return XML.format(**values)
+
+
+def _tar_without_xml(raw: bytes) -> io.BytesIO:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        info = tarfile.TarInfo("d.bin")
+        info.size = len(raw)
+        tar.addfile(info, io.BytesIO(raw))
+    buf.seek(0)
+    return buf
+
+
+_BAD_ARCHIVES = {
+    "truncated-binary": lambda: make_tar(bytes(6), 2, xml=_xml()),
+    "channel-layout-mismatch": lambda: make_tar(
+        bytes(8), 2, xml=_xml(channels=3)
+    ),
+    "unsupported-datatype": lambda: make_tar(bytes(8), 2, xml=_xml(dtype="int24")),
+    "unsupported-format": lambda: make_tar(bytes(8), 2, xml=_xml(fmt="quaternion")),
+    "unsupported-scaling-unit": lambda: make_tar(
+        bytes(8), 2, xml=_xml().replace('unit="V"', 'unit="A"')
+    ),
+    "no-xml": lambda: _tar_without_xml(bytes(8)),
+    "no-datafilename": lambda: make_tar(
+        bytes(8), 2, xml=_xml().replace("<DataFilename>d.complex.1ch.int16</DataFilename>", "")
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_BAD_ARCHIVES))
+def test_crafted_archives_raise_iqtar_parse_error(case):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", IqTarSpecWarning)
+        with pytest.raises(IqTarParseError):
+            RsWaveform.IqTar(file=_BAD_ARCHIVES[case]())
+
+
+def test_missing_mandatory_element_warns_and_strict_raises():
+    xml = _xml().replace("<Clock unit=\"Hz\">1000</Clock>\n", "")
+    with pytest.warns(IqTarSpecWarning, match="Clock"):
+        RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+    with pytest.raises(IqTarParseError, match="Clock"):
+        RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
+
+
+def test_unparsable_datetime_warns_and_is_dropped():
+    xml = _xml().replace("<Name>", "<DateTime>not a date</DateTime>\n<Name>")
+    with pytest.warns(IqTarSpecWarning, match="DateTime"):
+        wf = RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+    assert len(wf.data[0]) == 2
+
+
+def test_chunked_read_of_multichannel_file_is_refused():
+    xml = _xml(channels=2, binary="d.f", dtype="float32")
+    tar = make_tar(bytes(16), 2, xml=xml, binary="d.f")
+    with pytest.raises(ValueError, match="single channel"):
+        RsWaveform.IqTar(file=tar, nr_samples=1, samples_offset=0)
