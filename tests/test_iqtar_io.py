@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import tarfile
 import warnings
 
@@ -283,6 +284,32 @@ def test_crafted_archives_raise_iqtar_parse_error(case):
         warnings.simplefilter("ignore", IqTarSpecWarning)
         with pytest.raises(IqTarParseError):
             RsWaveform.IqTar(file=_BAD_ARCHIVES[case]())
+
+
+def _replace_element(xml: str, tag: str, value: str) -> str:
+    return re.sub(rf"(<{tag}[^>]*>)[^<]*(</{tag}>)", rf"\g<1>{value}\g<2>", xml)
+
+
+@pytest.mark.parametrize(
+    ("tag", "value"),
+    [
+        ("Clock", "abc"),
+        ("Clock", ""),
+        ("Clock", "nan"),
+        ("Clock", "inf"),
+        ("ScalingFactor", "nan"),
+        ("ScalingFactor", "1e"),
+        ("Samples", "abc"),
+        ("Samples", "-1"),
+        ("NumberOfChannels", "0"),
+        ("NumberOfChannels", "-2"),
+        ("NumberOfChannels", "two"),
+    ],
+)
+def test_malformed_numeric_element_is_a_parse_error(tag, value):
+    xml = _replace_element(_xml(), tag, value)
+    with pytest.raises(IqTarParseError):
+        RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
 
 
 def test_missing_mandatory_element_warns_and_strict_raises():

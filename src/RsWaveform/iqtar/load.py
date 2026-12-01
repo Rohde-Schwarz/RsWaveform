@@ -5,6 +5,7 @@ Everything is read in memory: no file is ever extracted to disk.
 
 from __future__ import annotations
 
+import math
 import re
 import tarfile
 import typing
@@ -189,6 +190,26 @@ class Load(LoadInterface):
             return None
 
     @staticmethod
+    def _finite_float(key: str, value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError as exc:
+            raise IqTarParseError(f"iq.tar XML {key} is not a number") from exc
+        if not math.isfinite(number):
+            raise IqTarParseError(f"iq.tar XML {key} is not finite")
+        return number
+
+    @staticmethod
+    def _integer(key: str, value: str, minimum: int) -> int:
+        try:
+            number = int(value)
+        except ValueError as exc:
+            raise IqTarParseError(f"iq.tar XML {key} is not an integer") from exc
+        if number < minimum:
+            raise IqTarParseError(f"iq.tar XML {key} must be at least {minimum}")
+        return number
+
+    @staticmethod
     def _extract_meta(tags: dict) -> dict:
         meta: typing.Dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
@@ -197,11 +218,13 @@ class Load(LoadInterface):
             if value is None:
                 value = ""
             if key in ("clock", "scalingfactor", "center_frequency"):
-                value = float(value)
+                value = Load._finite_float(key, value)
                 if key == "scalingfactor" and unit and unit != "V":
                     raise IqTarParseError("unsupported ScalingFactor unit!")
-            elif key in ("samples", "numberofchannels"):
-                value = int(value)
+            elif key == "samples":
+                value = Load._integer(key, value, minimum=0)
+            elif key == "numberofchannels":
+                value = Load._integer(key, value, minimum=1)
             elif key == "datafilename":
                 value = str(value)
             elif key == "date":
