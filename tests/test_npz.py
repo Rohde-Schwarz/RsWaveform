@@ -89,8 +89,10 @@ def test_file_with_object_array_is_refused_by_default(tmp_path):
         count=np.array(1),
         i_0=np.array([{"x": 1}], dtype=object),
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="allow_pickle"):
         Load().load(path)
+    with pytest.raises(TypeError):  # the flag is the only difference
+        Load().load(path, allow_pickle=True)
 
 
 def test_load(reference, meta, reference_npz_file_name):
@@ -229,3 +231,49 @@ def test_load_closes_the_archive_when_refusing_the_file(tmp_path, opened_archive
 def test_load_refuses_pickled_file_by_default(reference_npz_file_name):
     with pytest.raises(ValueError, match="allow_pickle=True"):
         Load().load(reference_npz_file_name)
+
+
+def test_unknown_format_id_is_refused(tmp_path):
+    path = str(tmp_path / "x.npz")
+    np.savez(path, format=np.array("rswaveform-npz-9"), count=np.array(0))
+    with pytest.raises(ValueError, match="unknown npz format"):
+        Load().load(path)
+
+
+@pytest.mark.parametrize(
+    "meta_text",
+    ["{not json", "[1, 2]", '{"a": {"__ndarray__": [{"x": 1}], "dtype": "O"}}'],
+)
+def test_malformed_meta_is_refused(tmp_path, meta_text):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([0.0]),
+        meta_0=np.array(meta_text),
+    )
+    with pytest.raises(ValueError):
+        Load().load(path)
+
+
+def test_entry_without_i_values_is_skipped_with_a_warning(tmp_path, caplog):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        meta_0=np.array("{}"),
+    )
+    Load().load(path)
+    assert "no i values" in caplog.text
+
+
+def test_load_meta_refuses_pickled_file_by_default(reference_npz_file_name):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Load().load_meta(reference_npz_file_name)
+
+
+def test_load_in_chunks_refuses_pickled_file_by_default(reference_npz_file_name):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Load().load_in_chunks(reference_npz_file_name, 1, 0)
