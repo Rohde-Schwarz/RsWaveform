@@ -75,6 +75,37 @@ def test_overriding_installed_plugin_tag_requires_replace(fresh_discovery):
         codecs.unregister_codec("WWAVEFORM")
 
 
+class _Recording(_Entry):
+    """Entry point that records which entry points were imported."""
+
+    loaded: list = []
+
+    def load(self):
+        _Recording.loaded.append(self.name)
+        return super().load()
+
+
+def test_entry_point_named_after_the_tag_is_loaded_alone(fresh_discovery):
+    _Recording.loaded = []
+    unrelated = _Recording("unrelated", target=_Plain)
+    named = _Recording("WWAVEFORM", target=_Plain)
+    fresh_discovery.setattr(codecs, "_entry_points", lambda: [unrelated, named])
+    assert isinstance(codecs.get_codec("WWAVEFORM"), _Plain)
+    assert _Recording.loaded == ["WWAVEFORM"]
+
+
+def test_other_entry_points_are_searched_when_the_named_one_does_not_serve_the_tag(
+    fresh_discovery,
+):
+    class _Unrelated(_Plain):
+        tags = ("OTHERTAG",)
+
+    named = _Entry("WWAVEFORM", target=_Unrelated)
+    provider = _Entry("provider", target=_Plain)
+    fresh_discovery.setattr(codecs, "_entry_points", lambda: [named, provider])
+    assert isinstance(codecs.get_codec("WWAVEFORM"), _Plain)
+
+
 def test_two_plugins_claiming_one_tag_warn_and_name_both(fresh_discovery):
     first = _Entry("first", target=_Plain)
     second = _Entry("second", target=_Plain)

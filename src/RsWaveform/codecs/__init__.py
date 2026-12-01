@@ -4,6 +4,10 @@ A payload codec transforms the stored bytes of a binary wv tag to raw
 little-endian int16 IQ bytes (decode) and back (encode). Plain files use the
 built-in :class:`IdentityCodec`; other codecs register through the
 ``rswaveform.codecs`` entry-point group or :func:`register_codec`.
+
+An entry point named after its tag (for example ``WWAVEFORM = pkg:Codec``) is
+loaded alone when that tag is needed. Other entry points are imported only when
+no such entry point serves the tag.
 """
 
 from __future__ import annotations
@@ -156,6 +160,28 @@ def clear_codec_cache() -> None:
         _DISCOVERED = None
 
 
+def _load_named(key: str) -> typing.Optional[PayloadCodec]:
+    """Load only the entry point named ``key`` and return it if it serves ``key``."""
+    for entry in _entry_points():
+        if entry.name.upper() != key:
+            continue
+        try:
+            codec = _validate(entry.load())
+        except Exception:  # noqa: BLE001 - the full discovery reports the failure
+            return None
+        if key in (tag.upper() for tag in codec.tags):
+            return codec
+    return None
+
+
+def _find_plugin(key: str) -> typing.Optional[PayloadCodec]:
+    if _DISCOVERED is None:
+        named = _load_named(key)
+        if named is not None:
+            return named
+    return _discover().get(key)
+
+
 def get_codec(tag: str) -> PayloadCodec:
     """Return the codec for ``tag`` or raise :class:`CodecNotFoundError`."""
     key = tag.upper()
@@ -164,7 +190,7 @@ def get_codec(tag: str) -> PayloadCodec:
             return _REGISTERED[key]
         if key in _BUILTIN:
             return _BUILTIN[key]
-        found = _discover().get(key)
+        found = _find_plugin(key)
     if found is None:
         message = (
             f"no payload codec is installed for tag {key!r}; install a package "
