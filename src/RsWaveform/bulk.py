@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import shutil
 import tempfile
 import typing
 import warnings
@@ -176,21 +175,19 @@ def _write_options(
 def _save_target(
     name: str, target: Path, parent: ParentStorage, options: _WriteOptions
 ) -> None:
-    """Write one file through a staging directory, then move it into place.
+    """Write one file through a temporary directory, then move it into place.
 
-    The staging directory sits next to the target and keeps the target's file name,
-    because some savers derive names inside the file from it. A failure removes the
-    directory, so the target keeps its old content or does not exist.
+    The temporary directory sits next to the target, on the same file system, so
+    ``os.replace`` stays atomic. It keeps the target's file name, because some savers
+    derive names inside the file from it. The directory is removed on success and on
+    failure, so the target keeps its old content or does not exist.
     """
-    stage = Path(
-        tempfile.mkdtemp(dir=target.parent, prefix=f"{target.name}.", suffix=".part")
-    )
-    try:
-        staged = stage / target.name
+    with tempfile.TemporaryDirectory(
+        dir=target.parent, prefix=".rswaveform-", ignore_cleanup_errors=True
+    ) as stage:
+        staged = Path(stage) / target.name
         _save_staged(name, staged, parent, options)
         os.replace(staged, target)
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)
 
 
 def _save_staged(
