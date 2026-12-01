@@ -207,3 +207,43 @@ def test_level_offs_entry_is_kept_for_seekable_target(tmp_path):
     with WvWriter(str(path), clock=1e6, level_offs=(3.0, 0.0)) as writer:
         writer.write(np.ones(4, dtype=np.complex64))
     assert b"{LEVEL OFFS:3.000000,0.000000}" in path.read_bytes()
+
+
+def test_writer_and_save_write_the_same_text_tags():
+    """Both writers share one header layout, so their text tags must agree."""
+    from datetime import datetime
+
+    from RsWaveform.meta import Meta
+    from RsWaveform.parent_storage import ParentStorage
+    from RsWaveform.storage import Storage
+    from RsWaveform.wv import Save
+    from RsWaveform.wv._container import parse
+
+    meta = {
+        "type": "SMU-WV",
+        "copyright": "R&S",
+        "comment": "parity",
+        "clock": 1e6,
+        "reflevel": -10.0,
+        "control_length": 4,
+        "date": datetime(2020, 1, 2, 3, 4, 5),
+        "level_offs": (-1.5, -2.5),
+        "marker": {"marker_list_1": [[0, 1], [4, 0]]},
+    }
+    data = np.ones(16, dtype=np.complex64) * 0.5
+    streamed = io.BytesIO()
+    with WvWriter(streamed, samples=16, **meta) as writer:  # type: ignore[arg-type]
+        writer.write(data)
+    storage = Storage()
+    storage.data = data
+    storage.meta = Meta()
+    storage.meta.update(meta)
+    parent = ParentStorage()
+    parent.storages = [storage]
+    one_shot = io.BytesIO()
+    Save().save(one_shot, parent)
+
+    def text_tags(raw: bytes) -> list:
+        return [(t.name, t.value) for t in parse(raw) if not t.binary]
+
+    assert text_tags(streamed.getvalue()) == text_tags(one_shot.getvalue())

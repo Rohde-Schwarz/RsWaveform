@@ -119,16 +119,9 @@ class WvWriter:
         storage = self._storage
         storage.data = _Sized(samples)  # type: ignore[assignment]
         with io.BytesIO() as header:
-            Save._write_type(header, storage)
-            Save._write_copyright(header, storage)
-            Save._write_comment(header, storage)
-            if self._level_known():
-                Save._write_level_offset(header, storage)
-            Save._write_date(header, self._parent, storage)
-            Save._write_clock(header, storage)
-            Save._write_samples(header, storage)
-            Save._write_reflevel(header, storage)
-            Save._write_control_length(header, storage)
+            Save._write_common_header(
+                header, self._parent, storage, level=self._level_known()
+            )
             Save._write_marker(header, storage)
             return header.getvalue()
 

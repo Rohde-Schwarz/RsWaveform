@@ -115,6 +115,30 @@ class Save(SaveInterface):
             )
         return prepared, encrypted
 
+    @staticmethod
+    def _write_common_header(
+        file: typing.IO,
+        data: ParentStorage,
+        storage: Storage,
+        *,
+        level: bool = True,
+    ):
+        """Write the tags shared by Save and WvWriter, in file order.
+
+        ``level=False`` leaves out LEVEL OFFS, for writers that compute the levels
+        after the payload is written.
+        """
+        Save._write_type(file, storage)
+        Save._write_copyright(file, storage)
+        Save._write_comment(file, storage)
+        if level:
+            Save._write_level_offset(file, storage)
+        Save._write_date(file, data, storage)
+        Save._write_clock(file, storage)
+        Save._write_samples(file, storage)
+        Save._write_reflevel(file, storage)
+        Save._write_control_length(file, storage)
+
     def _write(
         self,
         file: typing.Union[str, typing.IO, Path],
@@ -126,15 +150,7 @@ class Save(SaveInterface):
         payload, encrypted = self._prepare(storage, scale, rounding)
         view = _payload_view(payload)
         with io.BytesIO() as header:
-            self._write_type(header, storage)
-            self._write_copyright(header, storage)
-            self._write_comment(header, storage)
-            self._write_level_offset(header, storage)
-            self._write_date(header, data, storage)
-            self._write_clock(header, storage)
-            self._write_samples(header, storage)
-            self._write_reflevel(header, storage)
-            self._write_control_length(header, storage)
+            self._write_common_header(header, data, storage)
             self._write_control_list(header, storage)
             self._write_marker(header, storage)
             head = header.getvalue()
