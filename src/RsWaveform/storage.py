@@ -88,7 +88,8 @@ class Storage(abc.ABC):
             content = pickle.loads(bins)  # nosec B301
         else:
             raise ValueError(
-                "msgpack is not installed, so the data are pickled. Install msgpack "
-                "and msgpack-numpy or pass allow_pickle=True for trusted data."
+                "Cannot read the serialized data because the msgpack extra is not "
+                "installed. Install it with 'pip install RsWaveform[msgpack]', or pass "
+                "allow_pickle=True if the data are trusted pickles from RsWaveform 0.5.x."
             )
         self.__dict__ = content

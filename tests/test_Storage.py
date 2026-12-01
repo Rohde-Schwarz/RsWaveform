@@ -108,3 +108,9 @@ def test_deserialize(
 def test_pickled_data_are_refused_without_opt_in(reference_serde):
     with pytest.raises(ValueError, match="allow_pickle=True"):
         Storage().deserialize(pickle.dumps(reference_serde))
+
+
+@pytest.mark.skipif(msgpack_import, reason="msgpack handles the data safely")
+def test_missing_msgpack_error_names_the_extra(reference_serde):
+    with pytest.raises(ValueError, match=r"RsWaveform\[msgpack\]"):
+        Storage().deserialize(pickle.dumps(reference_serde))
