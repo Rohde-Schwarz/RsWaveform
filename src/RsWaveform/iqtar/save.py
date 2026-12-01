@@ -43,9 +43,20 @@ class Save(SaveInterface):
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
         scale: float = 1.0,
+        *,
+        legacy_block_layout: bool = False,
     ) -> None:
-        """Save iq samples to iqtar file."""
-        self._write(file, datas, scale)
+        """Save iq samples to iqtar file.
+
+        Args:
+            file: Path or binary stream.
+            datas: Storages to write; multichannel data are time-interleaved.
+            scale: Code that represents full scale.
+            legacy_block_layout: Store multichannel data channel after channel, as
+                RsWaveform <= 0.5 did. Readers of the specification expect the
+                time-interleaved default; use this only for 0.5.x tooling.
+        """
+        self._write(file, datas, scale, legacy_block_layout)
 
     @staticmethod
     def _write_date(file: typing.IO, data: ParentStorage, storage=None):
@@ -140,22 +151,30 @@ class Save(SaveInterface):
             return xml_file.getvalue()
 
     @staticmethod
-    def _interleave(data: ParentStorage, scale: float, wire: str) -> bytes:
-        """Encode all channels interleaved by time as the specification requires."""
+    def _encode_channels(
+        data: ParentStorage, scale: float, wire: str, legacy_block_layout: bool
+    ) -> bytes:
+        """Encode the channels time-interleaved, or block by block if legacy."""
         channels = [np.asarray(s.data) for s in data.storages]
         length = len(channels[0])
         if any(len(channel) != length for channel in channels):
             raise ValueError("all channels must have the same number of samples")
         if scale != 1.0:
             channels = [(1 / scale) * channel for channel in channels]
-        stacked = np.stack(channels, axis=1) if len(channels) > 1 else channels[0]
-        return encode_float_iq(stacked.reshape(-1), wire).tobytes()
+        if legacy_block_layout:
+            ordered = np.concatenate(channels)
+        elif len(channels) > 1:
+            ordered = np.stack(channels, axis=1)
+        else:
+            ordered = channels[0]
+        return encode_float_iq(ordered.reshape(-1), wire).tobytes()
 
     def _write(
         self,
         file: typing.Union[str, typing.IO, Path],
         data: ParentStorage,
         scale: float = 1.0,
+        legacy_block_layout: bool = False,
     ):
         data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
         if data_type not in _FLOAT_TYPES:
@@ -167,7 +186,9 @@ class Save(SaveInterface):
             stem = "data"
         binary_name = f"{stem}.complex.{channels}ch.{data_type}"
         xml_name = f"{stem}.xml"
-        binary = self._interleave(data, scale, _FLOAT_TYPES[data_type])
+        binary = self._encode_channels(
+            data, scale, _FLOAT_TYPES[data_type], legacy_block_layout
+        )
         xml = self._build_xml(data, data_type, binary_name)
         date = data.storages[0].meta.get("date")
         mtime = (date if isinstance(date, datetime) else data.timestamp).timestamp()

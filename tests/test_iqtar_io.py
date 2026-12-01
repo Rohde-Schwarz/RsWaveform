@@ -170,6 +170,40 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
         ]
 
 
+def _iqtar_with_channels(chans) -> RsWaveform.IqTar:
+    wf = RsWaveform.IqTar()
+    wf.parent_storage.storages = []
+    for chan in chans:
+        storage = RsWaveform.storage.Storage()
+        storage.data = chan
+        storage.meta["clock"] = 1e6
+        wf.parent_storage.add_storage(storage)
+    return wf
+
+
+def _three_channels():
+    rng = np.random.default_rng(2)
+    return [
+        (rng.standard_normal(16) + 1j * rng.standard_normal(16)).astype(np.complex64)
+        for _ in range(3)
+    ]
+
+
+def test_legacy_block_layout_writer_stores_channels_one_after_another():
+    chans = _three_channels()
+    buf = io.BytesIO()
+    _iqtar_with_channels(chans).save(buf, legacy_block_layout=True)
+    with tarfile.open(fileobj=io.BytesIO(buf.getvalue())) as tar:
+        payload = tar.extractfile("data.complex.3ch.float32").read()
+    assert payload == np.concatenate(chans).astype("<c8").view("<f4").tobytes()
+    buf.seek(0)
+    back = RsWaveform.IqTar(
+        file=buf, load_options={"legacy_block_layout": True}
+    ).parent_storage
+    for original, loaded in zip(chans, back.storages):
+        np.testing.assert_array_equal(loaded.data, original)
+
+
 def test_writer_leaves_no_temporary_files(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
