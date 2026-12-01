@@ -186,3 +186,11 @@ def test_wv_alias_forces_wv_for_any_suffix(tmp_path):
     path = tmp_path / "legacy.dat"
     wv_write_many([(path, _iq())], clock=1e6)
     assert payload_codes(path.read_bytes()).shape == (64, 2)
+
+
+def test_wv_alias_rejects_a_format_keyword_before_writing(tmp_path):
+    from RsWaveform.wv import write_many as wv_write_many
+
+    with pytest.raises(TypeError, match="format"):
+        wv_write_many([(tmp_path / "a.iqw", _iq())], clock=1e6, format="iqw")
+    assert list(tmp_path.iterdir()) == []
