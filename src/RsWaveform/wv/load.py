@@ -260,7 +260,7 @@ class Load(LoadInterface):
         parent_storage = ParentStorage()
         if isinstance(file, str):
             parent_storage.filename = file
-        iq_data = decode_int16_iq(raw)
+        iq_data = self._decode_chunk(raw, tags, samples)
         if len(iq_data) != samples:
             raise ValueError(
                 "Sanity problem. Sample setting and actual sample count does not match."
@@ -271,6 +271,21 @@ class Load(LoadInterface):
         storage.meta = Meta(**meta)
         parent_storage.storages = [storage]
         return parent_storage
+
+    def _decode_chunk(self, raw: bytes, tags: dict, samples: int) -> np.ndarray:
+        """Decode a payload window, honoring overridden 0.5.x hooks.
+
+        A subclass that overrides ``_extract_iq_chunks`` receives the window as
+        ``tags["waveform"]`` with ``samples_offset`` 0; one that only overrides
+        ``_extract_iq`` is called like in ``load``.
+        """
+        hook_tags = {**tags, "waveform": raw}
+        cls = type(self)
+        if cls._extract_iq_chunks is not Load._extract_iq_chunks:
+            return self._extract_iq_chunks(hook_tags, samples, 0)
+        if cls._extract_iq is not Load._extract_iq:
+            return self._extract_iq(hook_tags)
+        return decode_int16_iq(raw)
 
     def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
         """Load meta information only from wv file."""
@@ -324,6 +339,80 @@ class Load(LoadInterface):
             first = min(offset, len(pairs) - length)
             pairs = pairs[first : first + length]
         return pairs[:, start].tobytes()
+
+    # -- removed 0.5.x helpers, kept as deprecated shims ---------------------------
+
+    @staticmethod
+    def _read_chunks(stream: typing.IO, separators: list) -> typing.Tuple[bytes, bytes]:
+        """Split the stream at the first separator (0.5.x helper)."""
+        _deprecated("_read_chunks")
+        regex = ("(" + "|".join(separators) + ")").encode("utf-8")
+        buffer = b""
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                return buffer, b""
+            buffer += chunk
+            parts = re.split(regex, buffer, maxsplit=1)
+            if len(parts) == 3:
+                return parts[0], parts[1] + parts[2]
+
+    @staticmethod
+    def _create_regex_pattern() -> bytes:
+        """Return the regular expression of the 0.5.x tag tokenizer."""
+        _deprecated("_create_regex_pattern")
+        tok_regex = "|".join(
+            rf"(?P<{pair[0].lower().replace(' ', '_').replace('.', '')}"
+            rf"{'_%s' % pair[1].replace(' ', '') if pair[1] != '' else ''}>"
+            rf"(?<={{{pair[0]}{pair[1]}:)\s{{0,1}}({pair[2]})(?=}}))"
+            for pair in Load._get_regex_tokens()
+        )
+        return tok_regex.encode("utf-8")
+
+    @staticmethod
+    def _get_regex_mwv_comment_tokens(mwv_segment_count: int) -> list:
+        """Return the MWV segment comment tokens (0.5.x helper)."""
+        _deprecated("_get_regex_mwv_comment_tokens")
+        return [
+            (f"MWV_SEGMENT{idx}_COMMENT", r"[\w \.]+")
+            for idx in range(mwv_segment_count)
+        ]
+
+    @staticmethod
+    def _create_regex_mwv_comment_pattern(mwv_segment_count: int) -> bytes:
+        """Return the regular expression for MWV segment comments (0.5.x helper)."""
+        _deprecated("_create_regex_mwv_comment_pattern")
+        tokens = [
+            (f"MWV_SEGMENT{idx}_COMMENT", r"[\w \.]+")
+            for idx in range(mwv_segment_count)
+        ]
+        tok_regex = "|".join(
+            rf"(?P<{pair[0].lower().replace(' ', '_').replace('.', '')}>"
+            rf"(?<={{{pair[0]}:)\s{{0,1}}({pair[1]})(?=}}))"
+            for pair in tokens
+        )
+        return tok_regex.encode("utf-8")
+
+    @staticmethod
+    def _extract_mwv_comments(
+        mwv_segment_count: int, tags: dict, content: bytes
+    ) -> dict:
+        """Add the MWV segment comments found in ``content`` to ``tags``."""
+        _deprecated("_extract_mwv_comments")
+        pattern = re.compile(
+            "|".join(
+                rf"(?P<mwv_segment{idx}_comment>"
+                rf"(?<={{MWV_SEGMENT{idx}_COMMENT:)\s{{0,1}}([\w \.]+)(?=}}))"
+                for idx in range(mwv_segment_count)
+            ).encode("utf-8")
+        )
+        if not mwv_segment_count:
+            return tags
+        for meta_part in re.finditer(rb"^(.*?)\{W{0,1}WAV", content, re.DOTALL):
+            for match in pattern.finditer(meta_part.group()):
+                if match.lastgroup:
+                    tags[match.lastgroup] = match.group()
+        return tags
 
     @staticmethod
     def _tags_from(tag_list: typing.List[Tag], content: typing.Any) -> dict:
