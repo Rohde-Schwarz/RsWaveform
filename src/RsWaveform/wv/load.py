@@ -237,7 +237,12 @@ class Load(LoadInterface):
         samples: int,
         offset: int,
     ) -> ParentStorage:
-        """Load chunk waveform data from file."""
+        """Load chunk waveform data from file.
+
+        ``samples`` and ``offset`` larger than the file are clamped to its end.
+        """
+        if samples < 0 or offset < 0:
+            raise ValueError("samples and offset must not be negative")
         with read_file_handle(file) as fp:
             tag_list, payload_start, payload_len, consumed, header = self._read_header(
                 fp
