@@ -2,7 +2,8 @@
 
 Set ``RSWAVEFORM_TESTDATA`` to a folder with ``.wv``, ``.iqw`` and ``.iq.tar``
 files. If the folder has a ``manifest.sha256`` (lines ``<sha256>  <name>``), every
-listed file is verified before use.
+listed file is verified before use. Without the variable all tests are skipped
+and nothing is collected from the working tree.
 """
 
 from __future__ import annotations
@@ -22,13 +23,15 @@ from ._wvhelp import payload_codes
 CORPUS = os.environ.get("RSWAVEFORM_TESTDATA")
 
 pytestmark = pytest.mark.skipif(
-    not CORPUS or not Path(CORPUS or "").is_dir(),
+    not CORPUS or not Path(CORPUS).is_dir(),
     reason="RSWAVEFORM_TESTDATA is not set",
 )
 
 
 def _files(pattern: str):
-    return sorted(Path(CORPUS or ".").glob(pattern))
+    if not CORPUS:
+        return []
+    return sorted(Path(CORPUS).glob(pattern))
 
 
 def test_manifest_matches_files():
@@ -36,10 +39,13 @@ def test_manifest_matches_files():
     if not manifest.exists():
         pytest.skip("no manifest.sha256 in the corpus")
     for line in manifest.read_text().splitlines():
+        if not line.strip():
+            continue
         digest, _, name = line.partition("  ")
-        assert (
-            hashlib.sha256((manifest.parent / name).read_bytes()).hexdigest() == digest
-        )
+        path = manifest.parent / name
+        assert path.is_file(), f"manifest lists a missing file: {name}"
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert actual == digest, f"checksum mismatch: {name}"
 
 
 @pytest.mark.parametrize("path", _files("**/*.wv"), ids=lambda p: p.name)
@@ -54,8 +60,11 @@ def test_real_wv_loads_and_requantizes_losslessly(path):
 
 
 @pytest.mark.parametrize("path", _files("**/*.iq.tar"), ids=lambda p: p.name)
-def test_real_iqtar_loads(path):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        wf = RsWaveform.IqTar(file=str(path))
-    assert len(wf.data[0]) > 0
+def test_real_iqtar_loads_with_finite_samples_and_round_trips(path):
+    wf = RsWaveform.IqTar(file=str(path))
+    samples = wf.data[0]
+    assert len(samples) > 0
+    assert np.all(np.isfinite(samples)), "loaded samples contain NaN or inf"
+    again = RsWaveform.IqTar()
+    again.frombytes(wf.tobytes())
+    np.testing.assert_array_equal(again.data[0], samples)
