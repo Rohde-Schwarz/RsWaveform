@@ -122,7 +122,7 @@ write_many(items, workers=4)                       # many files, shared header w
 
 ### Bulk reading and writing
 
-`write_many` and `read_many` handle many files in one call, in any format. Each file's format comes from its suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`) or from `format=`. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
+`write_many` and `read_many` handle many files in one call, in any format. Each file's format comes from its suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`) or from `target_format=`. Any other keyword argument of `write_many` is metadata for every file, so `format=` can carry a `format` metadata value. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
 
 ```py
 from RsWaveform import read_many, write_many

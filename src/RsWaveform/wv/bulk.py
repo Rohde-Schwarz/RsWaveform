@@ -1,7 +1,7 @@
 """``write_many`` for wv files, kept for code written before the global function.
 
 The global :func:`RsWaveform.write_many` writes every registered format; this alias
-forces ``format="wv"``.
+forces ``target_format="wv"``.
 """
 
 from __future__ import annotations
@@ -28,17 +28,18 @@ def write_many(
     of :func:`RsWaveform.write_many`; ``gain`` and ``rounding`` apply to the wv files.
 
     Raises:
-        TypeError: ``format`` is given as metadata; the format of this function is
-            always wv, so pass ``format=`` to :func:`RsWaveform.write_many` instead.
+        TypeError: ``target_format`` is given; the format of this function is always
+            wv, so pass ``target_format=`` to :func:`RsWaveform.write_many` instead.
     """
-    if "format" in common_meta:
+    if "target_format" in common_meta:
         raise TypeError(
-            "wv write_many always writes wv; use RsWaveform.write_many(format=...)"
+            "wv write_many always writes wv; use RsWaveform.write_many("
+            "target_format=...)"
         )
     return _write_many(
         items,
         workers=workers,
-        format="wv",
+        target_format="wv",
         scale=scale,
         rounding=rounding,
         gain=gain,

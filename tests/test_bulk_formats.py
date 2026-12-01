@@ -58,13 +58,13 @@ def test_write_many_writes_each_registered_format(tmp_path, suffix):
 
 def test_forced_format_overrides_the_suffix(tmp_path):
     path = tmp_path / "capture.dat"
-    RsWaveform.write_many([(path, _iq())], format="wv", clock=1e6)
+    RsWaveform.write_many([(path, _iq())], target_format="wv", clock=1e6)
     assert payload_codes(path.read_bytes()).shape == (64, 2)
 
 
 def test_npz_target_keeps_the_requested_name(tmp_path):
     path = tmp_path / "out.dat"
-    RsWaveform.write_many([(path, _iq())], format="npz", clock=1e6)
+    RsWaveform.write_many([(path, _iq())], target_format="npz", clock=1e6)
     assert path.exists()
     assert not (tmp_path / "out.dat.npz").exists()
 
@@ -87,7 +87,9 @@ def test_unknown_suffix_is_rejected_before_any_write(tmp_path):
 
 def test_unknown_forced_format_is_rejected_before_any_write(tmp_path):
     with pytest.raises(ValueError, match="nope"):
-        RsWaveform.write_many([(tmp_path / "a.wv", _iq())], format="nope", clock=1e6)
+        RsWaveform.write_many(
+            [(tmp_path / "a.wv", _iq())], target_format="nope", clock=1e6
+        )
     assert list(tmp_path.iterdir()) == []
 
 
@@ -190,9 +192,22 @@ def test_wv_alias_forces_wv_for_any_suffix(tmp_path):
     assert payload_codes(path.read_bytes()).shape == (64, 2)
 
 
-def test_wv_alias_rejects_a_format_keyword_before_writing(tmp_path):
+def test_wv_alias_rejects_a_target_format_keyword_before_writing(tmp_path):
     from RsWaveform.wv import write_many as wv_write_many
 
-    with pytest.raises(TypeError, match="format"):
-        wv_write_many([(tmp_path / "a.iqw", _iq())], clock=1e6, format="iqw")
+    with pytest.raises(TypeError, match="target_format"):
+        wv_write_many([(tmp_path / "a.iqw", _iq())], clock=1e6, target_format="iqw")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_format_keyword_is_common_metadata(tmp_path):
+    path = tmp_path / "meta.npz"
+    RsWaveform.write_many([(path, _iq())], clock=1e6, format="complex")
+    loaded = npz.Load().load(str(path))
+    assert loaded.storages[0].meta["format"] == "complex"
+
+
+def test_format_keyword_does_not_change_the_format_from_the_suffix(tmp_path):
+    path = tmp_path / "suffix.wv"
+    RsWaveform.write_many([(path, _iq())], clock=1e6, format="npz")
+    assert payload_codes(path.read_bytes()).shape == (64, 2)

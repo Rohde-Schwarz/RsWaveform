@@ -53,7 +53,7 @@ def test_read_many_of_nothing_returns_an_empty_list():
 def test_forced_format_reads_a_file_with_any_suffix(tmp_path):
     [path] = _write_all(tmp_path, [".wv"])
     renamed = path.rename(tmp_path / "capture.dat")
-    [result] = RsWaveform.read_many([renamed], format="wv")
+    [result] = RsWaveform.read_many([renamed], target_format="wv")
     np.testing.assert_allclose(result.storages[0].data, _iq(0), atol=2**-15)
 
 
@@ -95,7 +95,7 @@ def test_unknown_suffix_is_rejected_before_reading_anything(tmp_path):
 def test_unknown_forced_format_is_rejected(tmp_path):
     good = _write_all(tmp_path, [".wv"])[0]
     with pytest.raises(ValueError, match="nope"):
-        RsWaveform.read_many([good], format="nope")
+        RsWaveform.read_many([good], target_format="nope")
 
 
 @pytest.mark.parametrize("workers", [0, -3])

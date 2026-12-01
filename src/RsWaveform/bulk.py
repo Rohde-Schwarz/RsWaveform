@@ -1,7 +1,7 @@
 """Bulk read and write of waveform files on one shared worker core.
 
 The format of each file comes from its suffix, as in :func:`RsWaveform.convert`,
-or from the ``format`` argument. The savers come from the same registry.
+or from the ``target_format`` argument. The savers come from the same registry.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def write_many(
     items: typing.Iterable[Item],
     *,
     workers: int = 1,
-    format: typing.Optional[str] = None,
+    target_format: typing.Optional[str] = None,
     scale: typing.Optional[float] = None,
     rounding: str = "half_away",
     gain: typing.Optional[float] = None,
@@ -49,8 +49,8 @@ def write_many(
             optional meta mapping overrides ``common_meta`` for that file.
         workers: Number of threads, at least 1. Threads can overlap the writes;
             measure before relying on a speed-up.
-        format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item. If omitted,
-            each file's format comes from its suffix.
+        target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item. If
+            omitted, each file's format comes from its suffix.
         scale: Per format: the deprecated full scale for wv, the full-scale voltage
             (``ScalingFactor``) for iq.tar. iqw and npz store neither and ignore it
             with a warning.
@@ -66,7 +66,8 @@ def write_many(
         The written paths in input order.
 
     Raises:
-        ValueError: ``workers`` is below 1, ``format`` or a suffix is unknown, an item
+        ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown, an
+            item
             is not a 2- or 3-tuple, two items name the same path, or ``gain`` (wv) is
             outside (0, 1] or given with ``scale``. Nothing is written in these cases.
         WriteManyError: One or more items could not be written. Every item is still
@@ -78,7 +79,7 @@ def write_many(
     listed = list(items)
     _check_items(listed)
     targets = [Path(item[0]) for item in listed]
-    names = _format_names(targets, format)
+    names = _format_names(targets, target_format)
     options = _write_options(names, scale, gain, rounding)
     batch_date = datetime.now()
 
@@ -100,17 +101,17 @@ def read_many(
     paths: typing.Iterable[typing.Union[str, Path]],
     *,
     workers: int = 1,
-    format: typing.Optional[str] = None,
+    target_format: typing.Optional[str] = None,
     **load_options: typing.Any,
 ) -> typing.List[ParentStorage]:
     """Load waveform files of any format, one loader per file.
 
     Args:
         paths: Files to load. The format of each comes from its suffix, or from
-            ``format``.
+            ``target_format``.
         workers: Number of threads, at least 1.
-        format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every file. If omitted,
-            each file's format comes from its suffix.
+        target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every file. If
+            omitted, each file's format comes from its suffix.
         **load_options: Keyword options forwarded to every loader, for example
             ``dtype=np.complex128``. Loaders take different options, so pass only
             options that all files of the call accept.
@@ -120,8 +121,8 @@ def read_many(
         loaders return it.
 
     Raises:
-        ValueError: ``workers`` is below 1 or ``format`` or a suffix is unknown.
-            Nothing is read in these cases.
+        ValueError: ``workers`` is below 1 or ``target_format`` or a suffix is
+            unknown. Nothing is read in these cases.
         ReadManyError: One or more files could not be read. Every file is still
             processed. ``errors`` lists ``(index, path, exception)`` for each failure,
             and ``results`` holds the loaded objects with ``None`` at each failed
@@ -129,7 +130,7 @@ def read_many(
     """
     _check_workers(workers)
     listed = [Path(path) for path in paths]
-    names = _format_names(listed, format)
+    names = _format_names(listed, target_format)
 
     def one(index: int) -> ParentStorage:
         loader = _registry()[names[index]][0]()
@@ -217,7 +218,7 @@ def _parent_of(
 
 
 def _format_names(
-    targets: typing.List[Path], forced: typing.Optional[str]
+    targets: typing.List[Path], target_format: typing.Optional[str]
 ) -> typing.List[str]:
     """Return the format name of each target; raise before any file is touched."""
     from .conversion import detect_format  # lazy: see _registry
@@ -225,7 +226,7 @@ def _format_names(
     registry = _registry()
     names = []
     for target in targets:
-        name = detect_format(target) if forced is None else forced
+        name = detect_format(target) if target_format is None else target_format
         if name not in registry:
             raise ValueError(f"unknown format {name!r}")
         names.append(name)

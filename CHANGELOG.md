@@ -154,10 +154,10 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   `iqw2iqtar`, `iqtar2wv`, ... (#16).
 - `write_many` is a global function: it writes wv, iqw, iq.tar and npz files, mixed in
   one call. The saver of each file comes from the `convert` registry, by suffix or by
-  `format=`. `gain` and `rounding` apply to wv; iqw, iq.tar and npz ignore `gain`, and
+  `target_format=`. `gain` and `rounding` apply to wv; iqw, iq.tar and npz ignore `gain`, and
   iqw and npz ignore `scale`, each with a warning. `RsWaveform.wv.write_many` still
   writes wv only, whatever the suffix.
-- `read_many(paths, *, workers=1, format=None, **load_options)` loads files of any
+- `read_many(paths, *, workers=1, target_format=None, **load_options)` loads files of any
   format and returns one `ParentStorage` per file in input order. Failed files are
   collected into `ReadManyError`, whose `.results` holds the other loaded files.
 - `BulkError`, the base of `WriteManyError` and `ReadManyError`. All three are exported
