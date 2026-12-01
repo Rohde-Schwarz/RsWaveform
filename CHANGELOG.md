@@ -25,8 +25,8 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   `save()`.
 - iq.tar: the loader applies `ScalingFactor` to the samples. The saver writes
   `ScalingFactor` 1 by default, because the samples already contain the factor. Before,
-  a load and save round trip applied the factor again. Pass `scaling_factor_volts` to
-  write a factor without changing the samples.
+  a load and save round trip applied the factor again. Pass `scale` to write a factor
+  without changing the samples.
 - Multi-segment wv payloads are written in the order of `MWV_SEGMENT_START`; 0.5.x
   wrote them reversed. Files differ byte for byte.
 - `load_in_chunks` clamps `samples` and `offset` to the file instead of raising; negative
@@ -41,8 +41,9 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   Filter them with `warnings.filterwarnings("ignore", category=RsWaveform.WvSpecWarning)`,
   or pass `strict=True` to raise instead.
 - `save()` of the base class with an `Iqw` or `IqTar` saver no longer divides the samples
-  by the wv full scale of 32767. iqw and iq.tar store no gain, so `gain` and `scale` other
-  than 1 are ignored with a `UserWarning`.
+  by the wv full scale of 32767. iqw stores neither `gain` nor `scale`, so values other
+  than 1 are ignored with a `UserWarning`. iq.tar ignores `gain` the same way and writes
+  `scale` as its full-scale voltage.
 - Saving refuses text that would corrupt the file: `}` or control characters in wv text
   tags raise `ValueError`, and iq.tar text with characters that XML 1.0 cannot store does
   too. Before, such values were written into the file.
@@ -148,8 +149,9 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - `gain` for wv `save()`, `WvWriter`, `write_many` and as a `convert` save option. It must
   be in (0, 1]; samples in [-1, 1] are multiplied by it before they map to codes at the
   fixed full scale of 32767. Combining it with `scale` raises `ValueError`.
-- iq.tar `scaling_factor_volts` (positive and finite) writes the `ScalingFactor` in volts.
-  The samples stay unchanged, and loading multiplies them by the factor.
+- iq.tar `scale` (positive and finite, else `ValueError`) is the full-scale voltage written
+  as `ScalingFactor` in volts. The samples stay unchanged, and loading multiplies them by
+  the factor. The default writes 1.
 - `dtype=np.complex128` read option; `complex64` stays the default.
 - Benchmarks (`benchmarks/`), golden files, fuzz tests and an optional corpus test
   (`RSWAVEFORM_TESTDATA`).

@@ -27,7 +27,7 @@ class Save(SaveInterface):
         datas: ParentStorage,
         scale: float = 1.0,
         *,
-        gain: float = 1.0,
+        gain: float | None = None,
     ) -> None:
         """Save iq samples to iqw file; the samples are written unchanged.
 

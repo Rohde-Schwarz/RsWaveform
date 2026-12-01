@@ -19,7 +19,7 @@ import numpy as np
 from ..formats.float32_iq import encode_float_iq
 from ..meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface, warn_gain_and_scale_ignored
+from ..save_interface import SaveInterface, warn_gain_ignored
 from ..storage import Storage
 from ..utility.file_handling import write_file_handle_tar
 
@@ -42,17 +42,20 @@ def _xml_text(value: typing.Any) -> str:
     return escape(text)
 
 
-def _scaling_factor_text(value: typing.Optional[float]) -> str:
-    """Return the ScalingFactor text; None keeps the factor 1.
+def _scaling_factor_text(scale: float) -> str:
+    """Return the ScalingFactor text, the full-scale voltage in volts.
+
+    Integral values are written without a decimal point, so the default ``1.0``
+    is written as ``1``.
 
     Raises:
-        ValueError: If the value is not a positive, finite number.
+        ValueError: If the scale is not a positive, finite number.
     """
-    if value is None:
-        return "1"
-    number = float(value)
+    number = float(scale)
     if not (math.isfinite(number) and number > 0):
-        raise ValueError("scaling_factor_volts must be a positive, finite number")
+        raise ValueError("scale must be a positive, finite number")
+    if number.is_integer():
+        return str(int(number))
     return repr(number)
 
 
@@ -75,30 +78,27 @@ class Save(SaveInterface):
         scale: float = 1.0,
         *,
         legacy_block_layout: bool = False,
-        scaling_factor_volts: typing.Optional[float] = None,
-        gain: float = 1.0,
+        gain: float | None = None,
     ) -> None:
         """Save iq samples to iqtar file.
 
         Args:
             file: Path or binary stream.
             datas: Storages to write; multichannel data are time-interleaved.
-            scale: Ignored, because the samples are written unchanged. A value
-                other than 1.0 emits a ``UserWarning``.
+            scale: Full-scale voltage, written as the ``ScalingFactor`` in volts.
+                The samples are written unchanged, and loading multiplies them by
+                this factor. The default writes 1.
             legacy_block_layout: Store multichannel data channel after channel, as
                 RsWaveform <= 0.5 did. Readers of the specification expect the
                 time-interleaved default; use this only for 0.5.x tooling.
-            scaling_factor_volts: Written as the ``ScalingFactor`` in volts. The
-                samples stay unchanged, and loading multiplies them by this
-                factor. The default writes a factor of 1.
             gain: Ignored, because iq.tar stores no gain. A value other than 1.0
                 emits a ``UserWarning``.
 
         Raises:
-            ValueError: If ``scaling_factor_volts`` is not a positive, finite number.
+            ValueError: If ``scale`` is not a positive, finite number.
         """
-        warn_gain_and_scale_ignored("iq.tar", scale, gain)
-        factor = _scaling_factor_text(scaling_factor_volts)
+        warn_gain_ignored("iq.tar", gain)
+        factor = _scaling_factor_text(scale)
         self._write(file, datas, legacy_block_layout, factor)
 
     @staticmethod

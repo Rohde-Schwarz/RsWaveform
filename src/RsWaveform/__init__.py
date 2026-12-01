@@ -170,8 +170,7 @@ class RsWaveform(object):
             scale: Deprecated code of full scale for wv; passing it emits a
                 ``DeprecationWarning``. If omitted, the saver applies its default
                 (full scale 32767 for wv).
-            **options: Forwarded to the saver, for example ``gain=0.5`` for wv or
-                ``scaling_factor_volts=2.0`` for iq.tar.
+            **options: Forwarded to the saver, for example ``gain=0.5`` for wv.
         """
         if scale is None:
             self.saver.save(file, self._parent_storage, **options)
@@ -301,8 +300,8 @@ class IqTar(RsWaveform, object):
     ) -> None:
         """Save an iq.tar file with a set saver class; samples are written unchanged.
 
-        ``scale`` defaults to 1.0 and ``gain`` is ignored like in :class:`Iqw`.
-        ``scaling_factor_volts`` sets the ``ScalingFactor`` written to the file.
+        ``scale`` defaults to 1.0 and is written as the full-scale ``ScalingFactor``
+        in volts. ``gain`` is ignored with a ``UserWarning``.
         """
         full_scale = 1.0 if scale is None else scale
         self.saver.save(file, self._parent_storage, full_scale, **options)
