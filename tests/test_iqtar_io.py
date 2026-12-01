@@ -75,6 +75,31 @@ def test_real_and_polar_formats():
     np.testing.assert_allclose(polar.data[0], [2j], atol=1e-6)
 
 
+def _tar_of(*members: tuple) -> io.BytesIO:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, payload in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+    buf.seek(0)
+    return buf
+
+
+def test_duplicate_member_names_are_a_parse_error():
+    xml = _xml(binary="d.bin", dtype="int16")
+    tar = _tar_of(("d.xml", xml.encode()), ("d.bin", bytes(8)), ("d.bin", bytes(8)))
+    with pytest.raises(IqTarParseError, match="d.bin"):
+        RsWaveform.IqTar(file=tar)
+
+
+def test_multiple_xml_members_are_a_parse_error():
+    xml = _xml(binary="d.bin", dtype="int16").encode()
+    tar = _tar_of(("a.xml", xml), ("b.xml", xml), ("d.bin", bytes(8)))
+    with pytest.raises(IqTarParseError, match="more than one XML"):
+        RsWaveform.IqTar(file=tar)
+
+
 def test_zero_scaling_factor_is_not_replaced_by_one():
     raw = np.array([1.0, 2.0], "<f4").tobytes()
     tar = make_tar(raw, 1, dtype="float32", scaling=0)

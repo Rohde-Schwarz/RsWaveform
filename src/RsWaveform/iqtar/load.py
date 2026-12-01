@@ -240,6 +240,7 @@ class Load(LoadInterface):
     def _members(tar) -> list:
         """List the archive members, refusing archives with too many of them."""
         members = []
+        names: typing.Set[str] = set()
         try:
             for member in tar:
                 members.append(member)
@@ -247,6 +248,11 @@ class Load(LoadInterface):
                     raise IqTarParseError(
                         f"the iq.tar archive has more than {_MAX_MEMBERS} members"
                     )
+                if member.name in names:
+                    raise IqTarParseError(
+                        f"the iq.tar archive has more than one entry {member.name!r}"
+                    )
+                names.add(member.name)
         except tarfile.TarError as exc:
             raise IqTarParseError(f"the iq.tar archive is damaged: {exc}") from exc
         return members
@@ -289,6 +295,8 @@ class Load(LoadInterface):
         xml_members = [m for m in cls._members(tar) if m.name.lower().endswith(".xml")]
         if not xml_members:
             raise IqTarParseError("the iq.tar archive contains no XML file")
+        if len(xml_members) > 1:
+            raise IqTarParseError("the iq.tar archive contains more than one XML file")
         with cls._open_checked(tar, xml_members[0], _MAX_XML_BYTES) as handle:
             return handle.read()
 
