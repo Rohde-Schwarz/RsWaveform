@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import os
 import typing
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 
 import numpy as np
 
+from ..bulk import _check_workers, _run_many
 from ..errors import WriteManyError
 from ..formats.int16_iq import resolve_wv_scale
 from ..parent_storage import ParentStorage
@@ -21,7 +20,6 @@ Item = typing.Union[
     typing.Tuple[typing.Union[str, Path], np.ndarray],
     typing.Tuple[typing.Union[str, Path], np.ndarray, typing.Mapping[str, typing.Any]],
 ]
-Outcome = typing.Tuple[typing.Optional[Path], typing.Optional[Exception]]
 
 
 def write_many(
@@ -60,8 +58,7 @@ def write_many(
             gets no partial file and keeps the content it had before, if any.
             ``errors`` lists ``(index, target, exception)`` for each failure.
     """
-    if workers < 1:
-        raise ValueError(f"workers must be at least 1, got {workers}")
+    _check_workers(workers)
     code = resolve_wv_scale(scale, gain)
     listed = list(items)
     _check_items(listed)
@@ -89,27 +86,11 @@ def write_many(
             raise
         return target
 
-    if workers == 1:
-        outcomes = [_attempt(one, item) for item in listed]
-    else:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            outcomes = list(pool.map(partial(_attempt, one), listed))
-    errors = [
-        (index, Path(item[0]), error)
-        for index, (item, (_, error)) in enumerate(zip(listed, outcomes))
-        if error is not None
-    ]
-    if errors:
+    values, failures = _run_many(listed, one, workers)
+    if failures:
+        errors = [(index, Path(listed[index][0]), error) for index, error in failures]
         raise WriteManyError(errors, len(listed))
-    return [typing.cast(Path, written) for written, _ in outcomes]
-
-
-def _attempt(write: typing.Callable[[Item], Path], item: Item) -> Outcome:
-    """Write one item and return its path, or the error it raised."""
-    try:
-        return write(item), None
-    except Exception as error:  # collected and raised once by write_many
-        return None, error
+    return [typing.cast(Path, written) for written in values]
 
 
 def _check_items(listed: typing.List[typing.Any]) -> None:

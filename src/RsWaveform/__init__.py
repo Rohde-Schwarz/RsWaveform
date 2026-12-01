@@ -12,11 +12,13 @@ import numpy as np
 from . import iqtar, iqw, wv
 from .conversion import convert
 from .errors import (
+    BulkError,
     CodecError,
     CodecNotFoundError,
     EncryptionNotSupportedError,
     IqTarParseError,
     IqTarSpecWarning,
+    ReadManyError,
     RsWaveformError,
     WriteManyError,
     WvParseError,
@@ -323,7 +325,9 @@ __all__ = [
     "write_many",
     "WvWriter",
     "RsWaveformError",
+    "BulkError",
     "WriteManyError",
+    "ReadManyError",
     "WvParseError",
     "IqTarParseError",
     "CodecError",

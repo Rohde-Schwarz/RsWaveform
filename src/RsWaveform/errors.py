@@ -15,22 +15,47 @@ class IqTarParseError(RsWaveformError, ValueError):
     """The iq.tar archive is damaged and cannot be interpreted."""
 
 
-class WriteManyError(RsWaveformError, ValueError):
-    """Some files of ``write_many`` could not be written.
+class BulkError(RsWaveformError, ValueError):
+    """Some items of a bulk call (``write_many``, ``read_many``) failed.
 
     Attributes:
         errors: ``(index, target, exception)`` for each failed item, in input order.
-            The other items are written.
+            The other items are processed.
     """
 
-    def __init__(self, errors: list, total: int) -> None:
-        """Summarize the failed items; ``total`` is the number of items written."""
+    def __init__(self, errors: list, total: int, action: str = "processed") -> None:
+        """Summarize the failed items; ``total`` is the number of items in the call."""
         self.errors = errors
         index, target, error = errors[0]
         super().__init__(
-            f"{len(errors)} of {total} files could not be written; first error at "
+            f"{len(errors)} of {total} files could not be {action}; first error at "
             f"item {index} ({target}): {error}"
         )
+
+
+class WriteManyError(BulkError):
+    """Some files of ``write_many`` could not be written.
+
+    The successful files stay written. A failed target has no partial file and keeps
+    the content it had before, if any.
+    """
+
+    def __init__(self, errors: list, total: int) -> None:
+        """Summarize the failed items; ``total`` is the number of items in the call."""
+        super().__init__(errors, total, "written")
+
+
+class ReadManyError(BulkError):
+    """Some files of ``read_many`` could not be read.
+
+    Attributes:
+        results: The loaded objects in input order, ``None`` at each failed index.
+    """
+
+    def __init__(self, errors: list, total: int, results: list) -> None:
+        """Summarize the failed items and keep the results of the other items."""
+        super().__init__(errors, total, "read")
+        self.results = results
 
 
 class CodecError(RsWaveformError):
