@@ -45,6 +45,18 @@ def test_unknown_suffix_and_format():
         convert_module.convert("a", "b", source_format="wv", target_format="nope")
 
 
+def test_explicit_npz_target_keeps_the_requested_name(tmp_path):
+    wf = RsWaveform.RsWaveform()
+    wf.data[0] = _iq()
+    wf.save(str(tmp_path / "a.wv"))
+
+    target = tmp_path / "out.dat"
+    convert_module.convert(tmp_path / "a.wv", target, target_format="npz", clock=1e6)
+
+    assert target.exists()
+    assert not (tmp_path / "out.dat.npz").exists()
+
+
 def test_convert_missing_clock_for_iqw_source_raises(tmp_path):
     w = RsWaveform.Iqw()
     w.data[0] = _iq()

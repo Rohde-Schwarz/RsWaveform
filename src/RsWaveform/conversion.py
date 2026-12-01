@@ -63,10 +63,13 @@ def convert(
         item.meta.update(meta)
     options = dict(save_options or {})
     scale = options.pop("scale", None)
-    if scale is None:
-        saver.save(str(target), storage, **options)
+    args = () if scale is None else (scale,)
+    if dst_name == "npz" and isinstance(target, (str, Path)):
+        # numpy appends ".npz" to bare paths; open the file to keep the exact name
+        with open(target, "wb") as stream:
+            saver.save(stream, storage, *args, **options)
     else:
-        saver.save(str(target), storage, scale, **options)
+        saver.save(str(target), storage, *args, **options)
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:

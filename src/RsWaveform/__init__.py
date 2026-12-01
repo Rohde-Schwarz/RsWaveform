@@ -4,15 +4,26 @@ from __future__ import annotations
 
 import io
 import typing
+import warnings
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np
 
 from . import iqtar, iqw, wv
 from .conversion import convert
-from .formats.int16_iq import FULL_SCALE
+from .errors import (
+    CodecError,
+    CodecNotFoundError,
+    EncryptionNotSupportedError,
+    IqTarParseError,
+    IqTarSpecWarning,
+    RsWaveformError,
+    WvParseError,
+    WvSpecWarning,
+)
 from .load_interface import LoadInterface
 from .meta import Meta
+from .meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
 from .parent_storage import ParentStorage
 from .save_interface import SaveInterface
 from .utility.dsp import (
@@ -35,6 +46,28 @@ try:
 except PackageNotFoundError:
     # package is not installed
     pass
+
+# Metadata keywords of the constructor. The defaults cover every Meta property.
+# The other names are written or read by the loaders and savers.
+_KNOWN_META_KEYS = frozenset(
+    {
+        *META_WV_DEFAULTS,
+        *META_IQTAR_DEFAULTS,
+        "encryption",
+        "encryption_flag",
+        "unknown_tags",
+        "datafilename",
+        "datatype",
+        "format",
+        "name",
+        "numberofchannels",
+        "mwv_segment0_comment",
+        "mwv_segment_clock",
+        "mwv_segment_count",
+        "mwv_segment_length",
+        "mwv_segment_level_offs",
+    }
+)
 
 
 class RsWaveform(object):
@@ -80,6 +113,14 @@ class RsWaveform(object):
             else:
                 self.load_meta(file, **options)
         if meta:
+            unknown = sorted(set(meta) - _KNOWN_META_KEYS)
+            if unknown:
+                warnings.warn(
+                    f"unknown metadata keyword(s) {', '.join(unknown)} are stored "
+                    "as given; check the spelling",
+                    UserWarning,
+                    stacklevel=2,
+                )
             self._parent_storage.storages[0].meta.update(meta)
 
     def load(
@@ -119,18 +160,21 @@ class RsWaveform(object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = FULL_SCALE,
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
         """Save a waveform file with a set saver class.
 
         Args:
             file: Path or binary stream.
-            scale: Code that represents full scale. Default 32767 (wv convention);
-                0.5.x used 32768.
+            scale: Code that represents full scale. If omitted, the default of the
+                saver applies (32767 for wv; 0.5.x used 32768).
             **options: Forwarded to the saver, for example ``rounding="half_even"``.
         """
-        self.saver.save(file, self._parent_storage, scale, **options)
+        if scale is None:
+            self.saver.save(file, self._parent_storage, **options)
+        else:
+            self.saver.save(file, self._parent_storage, scale, **options)
 
     def tobytes(self) -> bytes:
         """Get waveform file content as bytes."""
@@ -211,11 +255,12 @@ class Iqw(RsWaveform, object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = 1.0,
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iqw file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale, **options)
+        """Save an iqw file with a set saver class; ``scale`` defaults to 1.0."""
+        full_scale = 1.0 if scale is None else scale
+        self.saver.save(file, self._parent_storage, full_scale, **options)
 
 
 class IqTar(RsWaveform, object):
@@ -245,11 +290,12 @@ class IqTar(RsWaveform, object):
     def save(
         self,
         file: typing.Union[str, typing.IO, Path],
-        scale: float = 1.0,
+        scale: typing.Optional[float] = None,
         **options: typing.Any,
     ) -> None:
-        """Save an iq.tar file with a set saver class."""
-        self.saver.save(file, self._parent_storage, scale, **options)
+        """Save an iq.tar file with a set saver class; ``scale`` defaults to 1.0."""
+        full_scale = 1.0 if scale is None else scale
+        self.saver.save(file, self._parent_storage, full_scale, **options)
 
 
 __all__ = [
@@ -266,4 +312,12 @@ __all__ = [
     "convert",
     "write_many",
     "WvWriter",
+    "RsWaveformError",
+    "WvParseError",
+    "IqTarParseError",
+    "CodecError",
+    "EncryptionNotSupportedError",
+    "CodecNotFoundError",
+    "WvSpecWarning",
+    "IqTarSpecWarning",
 ]
