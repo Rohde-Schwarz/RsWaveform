@@ -94,6 +94,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 
 #### Changed
 
+- Linting moved from black, isort, flake8, pydocstyle, pylint and mypy to ruff
+  (format, style, imports, docstrings, complexity, security) and ty (types).
 - Encrypted payloads (`WWAVEFORM`) need a codec from the `rswaveform.codecs` entry
   point group; without one, loading raises `CodecNotFoundError`.
 - Unknown or deviating tags warn instead of being silently dropped or truncated;
