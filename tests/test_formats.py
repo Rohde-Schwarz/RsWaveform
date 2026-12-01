@@ -78,6 +78,14 @@ def test_float_iq_roundtrip_multichannel():
         decode_float_iq(raw, channels=3)
 
 
+def test_float_iq_decode_rejects_zero_channels_and_real_dtype():
+    raw = np.zeros(4, dtype="<f4").tobytes()
+    with pytest.raises(ValueError, match="channels"):
+        decode_float_iq(raw, channels=0)
+    with pytest.raises(ValueError, match="complex64 or complex128"):
+        decode_float_iq(raw, dtype=np.float32)
+
+
 @pytest.mark.parametrize("rounding", ["half_away", "half_up", "half_even"])
 def test_value_just_below_tie_rounds_down(rounding):
     data = np.array([np.nextafter(np.float32(0.5), np.float32(0))], np.complex64)
