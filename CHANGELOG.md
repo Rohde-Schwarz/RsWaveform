@@ -17,6 +17,15 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   cannot read them, and 0.6.0 refuses old pickled npz files unless you pass
   `allow_pickle=True` (also through `RsWaveform(..., load_options={"allow_pickle":
   True})`, `load_in_chunks(..., allow_pickle=True)`, `load_meta` and `frombytes`).
+- npz stores the samples losslessly as complex arrays (`iq_<n>`, format
+  `rswaveform-npz-3`). The default `dtype` used to be float16, which rounded every sample,
+  so npz files are larger than before. Files in the earlier split layout (`i_<n>`/`q_<n>`,
+  `rswaveform-npz-2`) and 0.5.x files still load, with their stored precision. To write the
+  float16 layout again, set `dtype=np.float16` on the saver; it writes `rswaveform-npz-2`.
+- Bulk: `write_many` and `read_many` select the format with `target_format=`, as
+  `convert` does. `format=` is now metadata for `write_many`, so a call that still passes
+  `format=` writes the format of the suffix and stores the value in the meta data. The wv
+  `write_many` alias raises `TypeError` for `target_format`.
 - `Storage(serialized)` and `Storage.deserialize` need `msgpack` or `allow_pickle=True`.
 - iq.tar: multichannel data are read and written interleaved by time, as specified.
   0.5.x files with channels stored one after another need `legacy_block_layout=True`
@@ -101,6 +110,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   Deprecated.
 - Level calculations (`calculate_peak`, `calculate_rms`, `LEVEL OFFS`) no longer round
   through float16.
+- npz no longer rounds samples through float16 by default. complex64 and complex128
+  samples round-trip bit-exactly (see Breaking changes for the file layout).
 - Multi-segment waveforms keep their segment order on save (0.5.x reversed the data).
 - The writer honors `meta["date"]`, `meta["rms"]`/`meta["peak"]` and a
   `level_offs`/`level offs` entry (#15, #22, #48), never writes `inf`, and pads with a
@@ -190,6 +201,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 
 - Encrypted payloads (`WWAVEFORM`) need a codec from the `rswaveform.codecs` entry
   point group; without one, loading raises `CodecNotFoundError`.
+- Bulk writes stage each file in a temporary `.rswaveform-*` directory beside the target
+  and remove it on success and on failure. The file is then moved into place.
 - Unknown or deviating tags warn instead of being silently dropped or truncated;
   comments are no longer cut at punctuation.
 - `RsWaveform(...)` warns with a `UserWarning` for unknown metadata keywords. They are
