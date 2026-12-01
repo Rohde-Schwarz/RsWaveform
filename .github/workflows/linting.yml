@@ -6,6 +6,9 @@ on:
     branches:
       - "main"
 
+permissions:
+  contents: read
+
 jobs:
   linting:
     strategy:
@@ -23,10 +26,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install tox
-      - uses: psf/black@stable
+      - uses: psf/black@258e7dbf348bc23cb70b8cdf693481c04634ebcc # 26.10.1
         with:
           options: "--check --verbose --diff --color"
-      - uses: isort/isort-action@master
+      - uses: isort/isort-action@24d8a7a51d33ca7f36c3f23598dafa33f7071326 # v1.1.1
         with:
           configuration: "--check-only --diff"
       - name: Analysing the code style
