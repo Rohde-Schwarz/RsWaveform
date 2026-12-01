@@ -99,6 +99,7 @@ def _discover() -> typing.Dict[str, PayloadCodec]:
     if _DISCOVERED is not None:
         return _DISCOVERED
     found: typing.Dict[str, PayloadCodec] = {}
+    owners: typing.Dict[str, str] = {}
     failures: typing.List[str] = []
     for entry in _entry_points():
         try:
@@ -112,7 +113,17 @@ def _discover() -> typing.Dict[str, PayloadCodec]:
             failures.append(f"{entry.name!r} ({exc})")
             continue
         for tag in codec.tags:
-            found.setdefault(tag.upper(), codec)
+            key = tag.upper()
+            if key in found:
+                warnings.warn(
+                    f"codec tag {key!r} is claimed by entry points "
+                    f"{owners[key]!r} and {entry.name!r}; keeping {owners[key]!r}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                continue
+            found[key] = codec
+            owners[key] = entry.name
     _DISCOVERED = found
     _LOAD_FAILURES = tuple(failures)
     return found

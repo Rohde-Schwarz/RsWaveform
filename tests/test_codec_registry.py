@@ -75,6 +75,14 @@ def test_overriding_installed_plugin_tag_requires_replace(fresh_discovery):
         codecs.unregister_codec("WWAVEFORM")
 
 
+def test_two_plugins_claiming_one_tag_warn_and_name_both(fresh_discovery):
+    first = _Entry("first", target=_Plain)
+    second = _Entry("second", target=_Plain)
+    fresh_discovery.setattr(codecs, "_entry_points", lambda: [first, second])
+    with pytest.warns(RuntimeWarning, match="'first'.*'second'"):
+        codecs.get_codec("WWAVEFORM")
+
+
 def test_failed_plugin_import_is_named_in_the_lookup_error(fresh_discovery):
     broken = _Entry("broken-plugin", error=ImportError("No module named 'crypto'"))
     fresh_discovery.setattr(codecs, "_entry_points", lambda: [broken])
