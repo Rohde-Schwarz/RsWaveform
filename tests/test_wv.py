@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import RsWaveform, normalize
+from RsWaveform.errors import WvParseError
 from RsWaveform.meta import Meta
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
@@ -300,13 +301,17 @@ def test_save(reference_waveform_file_name: str, reference: np.ndarray, meta: di
     assert bins == ref
 
 
-def _tag_header_size(data: bytes) -> int:
-    return data.index(b"{WAVEFORM-") if b"{WAVEFORM-" in data else 0
-
-
 class _NoSeek(io.BytesIO):
+    """Stream that refuses to seek, like a pipe."""
+
     def seekable(self):
         return False
+
+    def seek(self, *args, **kwargs):
+        raise io.UnsupportedOperation("seek")
+
+    def tell(self):
+        raise io.UnsupportedOperation("tell")
 
 
 def test_chunks_from_stream_without_seek_inside_header_block():
@@ -355,8 +360,18 @@ def test_mismatched_segment_length_is_reported():
         b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 2}"
         b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 2}{WAVEFORM-9:#"
     )
-    raw = header + bytes(4) + b"}"
-    with pytest.raises(Exception):
+    raw = header + bytes(8) + b"}"
+    with pytest.raises(WvParseError, match="MWV_SEGMENT_LENGTH"):
+        Load().load(io.BytesIO(raw), strict=True)
+
+
+def test_segment_lengths_beyond_the_payload_are_reported():
+    header = (
+        b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 4}"
+        b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 3,3}{WAVEFORM-9:#"
+    )
+    raw = header + bytes(8) + b"}"  # 8 bytes hold 2 samples, the lengths sum to 6
+    with pytest.raises(WvParseError, match="differs from the payload"):
         Load().load(io.BytesIO(raw), strict=True)
 
 
