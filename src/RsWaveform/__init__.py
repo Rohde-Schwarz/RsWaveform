@@ -18,6 +18,7 @@ from .errors import (
     IqTarParseError,
     IqTarSpecWarning,
     RsWaveformError,
+    WriteManyError,
     WvParseError,
     WvSpecWarning,
 )
@@ -322,6 +323,7 @@ __all__ = [
     "write_many",
     "WvWriter",
     "RsWaveformError",
+    "WriteManyError",
     "WvParseError",
     "IqTarParseError",
     "CodecError",

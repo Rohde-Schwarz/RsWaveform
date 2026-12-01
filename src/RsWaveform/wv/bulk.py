@@ -6,10 +6,12 @@ import os
 import typing
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
+from ..errors import WriteManyError
 from ..formats.int16_iq import resolve_wv_scale
 from ..parent_storage import ParentStorage
 from ..storage import Storage
@@ -19,6 +21,7 @@ Item = typing.Union[
     typing.Tuple[typing.Union[str, Path], np.ndarray],
     typing.Tuple[typing.Union[str, Path], np.ndarray, typing.Mapping[str, typing.Any]],
 ]
+Outcome = typing.Tuple[typing.Optional[Path], typing.Optional[Exception]]
 
 
 def write_many(
@@ -45,13 +48,16 @@ def write_many(
             call; pass ``date=`` to fix it for reproducible output.
 
     Returns:
-        The written paths in input order. The first error is raised after all
-        submitted files are processed.
+        The written paths in input order.
 
     Raises:
         ValueError: ``workers`` is below 1, ``gain`` is outside (0, 1], ``scale`` and
             ``gain`` are both given, an item is not a 2- or 3-tuple, or two
             items name the same path. Nothing is written in these cases.
+        WriteManyError: One or more items could not be written. Every item is
+            still processed and the successful files stay written. A failed target
+            gets no partial file and keeps the content it had before, if any.
+            ``errors`` lists ``(index, target, exception)`` for each failure.
     """
     if workers < 1:
         raise ValueError(f"workers must be at least 1, got {workers}")
@@ -72,13 +78,37 @@ def write_many(
         storage.data = np.asarray(data)
         storage.meta.update(meta)
         parent.storages = [storage]
-        saver._write(str(path), parent, code, rounding)
-        return Path(path)
+        target = Path(path)
+        temp = target.with_name(target.name + ".part")
+        try:
+            saver._write(str(temp), parent, code, rounding)
+            os.replace(temp, target)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+        return target
 
     if workers == 1:
-        return [one(item) for item in listed]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(one, listed))
+        outcomes = [_attempt(one, item) for item in listed]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            outcomes = list(pool.map(partial(_attempt, one), listed))
+    errors = [
+        (index, Path(item[0]), error)
+        for index, (item, (_, error)) in enumerate(zip(listed, outcomes))
+        if error is not None
+    ]
+    if errors:
+        raise WriteManyError(errors, len(listed))
+    return [typing.cast(Path, written) for written, _ in outcomes]
+
+
+def _attempt(write: typing.Callable[[Item], Path], item: Item) -> Outcome:
+    """Write one item and return its path, or the error it raised."""
+    try:
+        return write(item), None
+    except Exception as error:  # collected and raised once by write_many
+        return None, error
 
 
 def _check_items(listed: typing.List[typing.Any]) -> None:

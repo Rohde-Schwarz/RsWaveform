@@ -126,7 +126,10 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - Wv and iq.tar meta data follow the manual more closely (#6); the README describes
   the new behavior (#12).
 - `write_many` validates `workers` and the items, and raises `ValueError` before any file
-  is written. The files of one call share one `DATE` tag.
+  is written. Write errors do not stop the batch: every item is processed, the successful
+  files stay written, and one `WriteManyError` (a `ValueError`, with `.errors` as
+  `(index, target, exception)` tuples) reports the failed items. A failed target gets no
+  partial file. The files of one call share one `DATE` tag.
 - iq.tar: `Samples` is checked against the binary size; duplicate member names and several
   XML members raise `IqTarParseError`; a `ScalingFactor` of 0 is kept and reported instead
   of being replaced by 1; polar samples take the factor in the magnitude only; chunked

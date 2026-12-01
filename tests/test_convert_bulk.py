@@ -121,13 +121,55 @@ def test_write_many_returns_paths_in_input_order(tmp_path):
 
 
 @pytest.mark.parametrize("workers", [1, 3])
-def test_failing_item_raises_value_error_in_both_modes(tmp_path, workers):
-    items = [(tmp_path / "ok.wv", _iq()), (tmp_path / "bad.wv", _iq())]
-    with pytest.raises(ValueError, match="Clock"):
-        RsWaveform.write_many(
-            [items[0], (items[1][0], items[1][1], {"clock": 0.0})],
-            workers=workers,
-        )
+def test_failing_item_raises_write_many_error_in_both_modes(tmp_path, workers):
+    ok, bad = tmp_path / "ok.wv", tmp_path / "bad.wv"
+    items = [(ok, _iq()), (bad, _iq(), {"clock": 0.0})]
+    with pytest.raises(RsWaveform.WriteManyError, match="1 of 2 files") as info:
+        RsWaveform.write_many(items, workers=workers, clock=1e6)
+    [(index, target, error)] = info.value.errors
+    assert (index, target) == (1, bad)
+    assert isinstance(error, ValueError) and "Clock" in str(error)
+    assert ok.exists() and not bad.exists()
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_every_item_is_processed_and_all_errors_are_collected(tmp_path, workers):
+    items = [
+        (tmp_path / "a.wv", _iq()),
+        (tmp_path / "b.wv", _iq(), {"clock": 0.0}),
+        (tmp_path / "c.wv", _iq()),
+        (tmp_path / "d.wv", _iq(), {"clock": 0.0}),
+        (tmp_path / "e.wv", _iq()),
+    ]
+    with pytest.raises(RsWaveform.WriteManyError) as info:
+        RsWaveform.write_many(items, workers=workers, clock=1e6)
+    error = info.value
+    assert [index for index, _, _ in error.errors] == [1, 3]
+    assert [target.name for _, target, _ in error.errors] == ["b.wv", "d.wv"]
+    assert all(isinstance(exc, ValueError) for _, _, exc in error.errors)
+    assert "2 of 5 files" in str(error) and "item 1" in str(error)
+    assert sorted(p.name for p in tmp_path.glob("*.wv")) == ["a.wv", "c.wv", "e.wv"]
+
+
+def test_write_many_error_is_a_package_error_and_value_error():
+    assert issubclass(RsWaveform.WriteManyError, RsWaveform.RsWaveformError)
+    assert issubclass(RsWaveform.WriteManyError, ValueError)
+
+
+def test_failed_item_leaves_no_partial_file(tmp_path, monkeypatch):
+    from RsWaveform.wv import save as save_module
+
+    def broken_payload(file, view, encryption_flag=False):
+        file.write(b"{WAVEFORM-")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(
+        save_module.Save, "_write_waveform", staticmethod(broken_payload)
+    )
+    path = tmp_path / "half.wv"
+    with pytest.raises(RsWaveform.WriteManyError):
+        RsWaveform.write_many([(path, _iq())], clock=1e6)
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("item", [(("p.wv",)), ("p.wv", _iq(), {}, "extra")])

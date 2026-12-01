@@ -15,6 +15,23 @@ class IqTarParseError(RsWaveformError, ValueError):
     """The iq.tar archive is damaged and cannot be interpreted."""
 
 
+class WriteManyError(RsWaveformError, ValueError):
+    """Some files of ``write_many`` could not be written.
+
+    Attributes:
+        errors: ``(index, target, exception)`` for each failed item, in input order.
+            The other items are written.
+    """
+
+    def __init__(self, errors: list, total: int) -> None:
+        self.errors = errors
+        index, target, error = errors[0]
+        super().__init__(
+            f"{len(errors)} of {total} files could not be written; first error at "
+            f"item {index} ({target}): {error}"
+        )
+
+
 class CodecError(RsWaveformError):
     """A payload codec failed or violates the codec protocol."""
 

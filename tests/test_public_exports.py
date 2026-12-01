@@ -14,6 +14,7 @@ PUBLIC_ERRORS = [
     "CodecNotFoundError",
     "WvSpecWarning",
     "IqTarSpecWarning",
+    "WriteManyError",
 ]
 
 
