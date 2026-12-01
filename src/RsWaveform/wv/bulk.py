@@ -9,33 +9,25 @@ from __future__ import annotations
 import typing
 from pathlib import Path
 
-from ..bulk import Item
+from ..bulk import WriteItems
 from ..bulk import write_many as _write_many
 
 
 def write_many(
-    items: typing.Iterable[Item],
+    items: WriteItems,
     *,
     workers: int = 1,
     scale: float | None = None,
     rounding: str = "half_away",
     gain: float | None = None,
-    **common_meta: typing.Any,
 ) -> typing.List[Path]:
-    """Write ``(path, samples[, meta])`` items as single-segment wv files.
+    """Write ``(path, item)`` pairs as single-segment or multi-segment wv files.
 
-    Every path gets the wv format, whatever its suffix. Arguments and errors are those
+    Every path gets the wv format, whatever its suffix. Items and arguments are those
     of :func:`RsWaveform.write_many`; ``gain`` and ``rounding`` apply to the wv files.
-
-    Raises:
-        TypeError: ``target_format`` is given; the format of this function is always
-            wv, so pass ``target_format=`` to :func:`RsWaveform.write_many` instead.
+    A keyword that the global function takes for another format, such as
+    ``target_format``, is an unknown keyword here and raises ``TypeError``.
     """
-    if "target_format" in common_meta:
-        raise TypeError(
-            "wv write_many always writes wv; use RsWaveform.write_many("
-            "target_format=...)"
-        )
     return _write_many(
         items,
         workers=workers,
@@ -43,5 +35,4 @@ def write_many(
         scale=scale,
         rounding=rounding,
         gain=gain,
-        **common_meta,
     )

@@ -11,6 +11,7 @@ import os
 import tempfile
 import typing
 import warnings
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from functools import partial
@@ -24,29 +25,62 @@ from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
 from .storage import Storage
 
+if typing.TYPE_CHECKING:
+    from . import RsWaveform
+
 Job = typing.TypeVar("Job")
 Failure = typing.Tuple[int, Exception]
-Item = typing.Union[
-    typing.Tuple[typing.Union[str, Path], np.ndarray],
-    typing.Tuple[typing.Union[str, Path], np.ndarray, typing.Mapping[str, typing.Any]],
+
+
+class _WaveformItemData(typing.TypedDict):
+    """The key every :class:`WaveformItem` holds."""
+
+    data: np.ndarray
+
+
+class WaveformItem(_WaveformItemData, total=False):
+    """One segment to write: its samples and, optionally, its meta data.
+
+    Attributes:
+        data: The complex or real samples, a numpy array. They become one segment.
+        meta: Meta data of the segment, for example ``{"clock": 1e6}``. Values must
+            be storable by the saver of the target format (JSON-like for npz).
+            Without a ``date`` entry the segment gets the start time of the call.
+    """
+
+    meta: typing.Mapping[str, typing.Any]
+
+
+WriteItem = typing.Union[WaveformItem, "RsWaveform", ParentStorage]
+"""A :class:`WaveformItem` or a waveform instance (RsWaveform or ParentStorage)."""
+
+WriteItems = typing.Union[
+    typing.Iterable[typing.Tuple[typing.Union[str, Path], WriteItem]],
+    typing.Mapping[typing.Union[str, Path], WriteItem],
 ]
+"""Pairs of ``(path, item)``, or a mapping from path to item."""
 
 
 def write_many(
-    items: typing.Iterable[Item],
+    items: WriteItems,
     *,
     workers: int = 1,
     target_format: typing.Optional[str] = None,
     scale: typing.Optional[float] = None,
-    rounding: str = "half_away",
     gain: typing.Optional[float] = None,
-    **common_meta: typing.Any,
+    rounding: str = "half_away",
 ) -> typing.List[Path]:
-    """Write ``(path, samples[, meta])`` items, one file each, in any format.
+    """Write waveforms to files, one file per target, in any format.
+
+    Each item is either a :class:`WaveformItem` (one segment with its meta data)
+    or a waveform instance: an :class:`RsWaveform` (also ``Iqw`` and ``IqTar``) or a
+    :class:`ParentStorage`. An instance is saved as it is, with all of its segments,
+    channels and meta data; a ``DATE`` tag it holds is kept. A
+    :class:`WaveformItem` without a ``date`` gets the start time of the call, so all
+    such files of one call share one DATE tag.
 
     Args:
-        items: Iterable of ``(path, samples)`` or ``(path, samples, meta)``; the
-            optional meta mapping overrides ``common_meta`` for that file.
+        items: Iterable of ``(path, item)`` pairs, or a mapping from path to item.
         workers: Number of threads, at least 1. Threads can overlap the writes;
             measure before relying on a speed-up.
         target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item. If
@@ -54,46 +88,43 @@ def write_many(
         scale: Per format: the deprecated full scale for wv, the full-scale voltage
             (``ScalingFactor``) for iq.tar. iqw and npz store neither and ignore it
             with a warning.
-        rounding: Tie handling of wv samples. Other formats ignore it with a
-            warning.
         gain: Factor in (0, 1] for wv (see :meth:`wv.Save.save`). iqw, iq.tar and npz
             store no gain and ignore it with a warning.
-        **common_meta: Metadata applied to every file, for example ``clock=1e6``.
-            All files of one call share the DATE tag taken at the start of the call;
-            pass ``date=`` to fix it for reproducible output.
+        rounding: Tie handling of wv samples. Other formats ignore it with a
+            warning.
 
     Returns:
         The written paths in input order.
 
     Raises:
-        ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown, an
-            item
-            is not a 2- or 3-tuple, two items name the same path, or ``gain`` (wv) is
-            outside (0, 1] or given with ``scale``. Nothing is written in these cases.
+        TypeError: An unknown keyword argument is given.
+        ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
+            a pair is not ``(path, item)``, an item is neither a ``WaveformItem``
+            nor a waveform instance (or has unknown or missing keys), two items name
+            the same path, or ``gain`` (wv) is outside (0, 1] or given with
+            ``scale``. Nothing is written in these cases.
         WriteManyError: One or more items could not be written. Every item is still
             processed and the successful files stay written. A failed target gets no
             partial file and keeps the content it had before, if any. ``errors``
             lists ``(index, target, exception)`` for each failure.
     """
     _check_workers(workers)
-    listed = list(items)
-    _check_items(listed)
-    targets = [Path(item[0]) for item in listed]
+    pairs = _pairs_of(items)
+    targets = [_target_of(path) for path, _ in pairs]
+    _check_duplicates(targets)
     names = _format_names(targets, target_format)
     options = _write_options(names, scale, gain, rounding)
     batch_date = datetime.now()
+    parents = [_parent_of(item, batch_date) for _, item in pairs]
 
     def one(index: int) -> Path:
-        item = listed[index]
-        extra: typing.Mapping[str, typing.Any] = item[2] if len(item) == 3 else {}
-        meta = {"date": batch_date, **common_meta, **extra}
-        _save_target(names[index], targets[index], _parent_of(item[1], meta), options)
+        _save_target(names[index], targets[index], parents[index], options)
         return targets[index]
 
-    values, failures = _run_many(range(len(listed)), one, workers)
+    values, failures = _run_many(range(len(pairs)), one, workers)
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
-        raise WriteManyError(errors, len(listed))
+        raise WriteManyError(errors, len(pairs))
     return typing.cast(typing.List[Path], values)
 
 
@@ -197,7 +228,7 @@ def _save_staged(
     """Call the saver of one format with the options it accepts."""
     saver = _registry()[name][1]()
     if name == "wv":
-        saver._write(str(staged), parent, options.code, options.rounding)
+        _save_wv(saver, staged, parent, options)
     elif name == "npz":  # numpy appends .npz to bare paths, so pass a stream
         with open(staged, "wb") as stream:
             saver.save(stream, parent)
@@ -205,16 +236,111 @@ def _save_staged(
         saver.save(str(staged), parent, options.scale, gain=options.gain)
 
 
-def _parent_of(
-    samples: typing.Any, meta: typing.Mapping[str, typing.Any]
+def _pairs_of(items: typing.Any) -> typing.List[typing.Tuple[typing.Any, typing.Any]]:
+    """Return the ``(path, item)`` pairs of a call, checking their shape first."""
+    if isinstance(items, Mapping):
+        return list(items.items())
+    pairs = list(items)
+    for pair in pairs:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError(
+                "each write_many item must be a (path, item) pair, got "
+                f"{_describe(pair)}"
+            )
+    return [(pair[0], pair[1]) for pair in pairs]
+
+
+def _describe(value: typing.Any) -> str:
+    """Name a value for an error message without printing its contents."""
+    if isinstance(value, (tuple, list)):
+        return f"a {type(value).__name__} of {len(value)} elements"
+    return f"a {type(value).__name__}"
+
+
+def _target_of(path: typing.Any) -> Path:
+    """Return the target as a path; anything else is refused before any write."""
+    if not isinstance(path, (str, os.PathLike)):
+        raise ValueError(f"target must be a path, got {_describe(path)}")
+    return Path(path)
+
+
+def _check_duplicates(targets: typing.List[Path]) -> None:
+    """Reject two items that name the same file, before any file is written."""
+    seen: typing.Set[str] = set()
+    for target in targets:
+        key = os.path.normcase(os.path.abspath(target))
+        if key in seen:
+            raise ValueError(f"duplicate target path {target}")
+        seen.add(key)
+
+
+def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
+    """Return the ParentStorage that the saver of an item takes.
+
+    Raises:
+        ValueError: If the item is neither a WaveformItem nor a waveform instance, or
+            if its keys or values are malformed.
+    """
+    from . import RsWaveform  # lazy: the package imports this module first
+
+    if isinstance(item, ParentStorage):
+        parent = item
+    elif isinstance(item, RsWaveform):
+        parent = item.parent_storage
+    elif isinstance(item, Mapping):
+        return _parent_of_item(item, batch_date)
+    else:
+        raise ValueError(
+            "item must be a WaveformItem dict, an RsWaveform or a ParentStorage, "
+            f"got {_describe(item)}"
+        )
+    if parent.number_of_storages() == 0:
+        raise ValueError("waveform instance has no segment to write")
+    return parent
+
+
+def _parent_of_item(
+    item: typing.Mapping[str, typing.Any], batch_date: datetime
 ) -> ParentStorage:
-    """Wrap samples and their meta in the single-storage form the savers take."""
-    parent = ParentStorage()
+    """Wrap the samples and meta of one WaveformItem in a single-segment storage."""
+    unknown = sorted(str(key) for key in item if key not in ("data", "meta"))
+    if unknown:
+        raise ValueError(
+            f"WaveformItem has unknown key(s) {', '.join(unknown)}; "
+            "use 'data' and 'meta'"
+        )
+    if "data" not in item:
+        raise ValueError("WaveformItem needs a 'data' entry with the samples")
+    samples = item["data"]
+    if not isinstance(samples, np.ndarray):
+        raise ValueError(
+            f"WaveformItem 'data' must be a numpy array, got {_describe(samples)}"
+        )
+    meta = item.get("meta", {})
+    if not isinstance(meta, Mapping):
+        raise ValueError(
+            f"WaveformItem 'meta' must be a mapping, got {_describe(meta)}"
+        )
     storage = Storage()
-    storage.data = np.asarray(samples)
-    storage.meta.update(meta)
+    storage.data = samples
+    storage.meta.update({"date": batch_date, **meta})
+    parent = ParentStorage()
     parent.storages = [storage]
     return parent
+
+
+def _save_wv(
+    saver: typing.Any, staged: Path, parent: ParentStorage, options: _WriteOptions
+) -> None:
+    """Write a wv file: one segment as a plain wv, several as a multi-segment file.
+
+    The wv saver's ``save`` takes the scale that the options already resolved, so
+    the single-segment and multi-segment writers are called directly with it.
+    """
+    if parent.number_of_storages() == 1:
+        saver._write(str(staged), parent, options.code, options.rounding)
+    else:
+        saver._write_mwv(str(staged), parent, options.code, options.rounding)
 
 
 def _format_names(
@@ -248,21 +374,6 @@ def _check_workers(workers: int) -> None:
     """Reject a worker count below one before any work starts."""
     if workers < 1:
         raise ValueError(f"workers must be at least 1, got {workers}")
-
-
-def _check_items(listed: typing.List[typing.Any]) -> None:
-    """Reject malformed items and duplicate targets before any file is written."""
-    targets: typing.Set[str] = set()
-    for item in listed:
-        if len(item) not in (2, 3):
-            raise ValueError(
-                "item must be a (path, samples) or (path, samples, meta) tuple, "
-                f"got {len(item)} elements"
-            )
-        target = os.path.normcase(os.path.abspath(os.fspath(item[0])))
-        if target in targets:
-            raise ValueError(f"duplicate target path {item[0]}")
-        targets.add(target)
 
 
 def _run_many(

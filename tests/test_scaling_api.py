@@ -10,7 +10,7 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, WvWriter, convert, write_many
+from RsWaveform import RsWaveform, WaveformItem, WvWriter, convert, write_many
 
 from ._wvhelp import payload_codes
 
@@ -107,22 +107,27 @@ def test_writer_scale_argument_emits_deprecation_warning(tmp_path):
             writer.write(SAMPLES)
 
 
+def _item(**meta) -> WaveformItem:
+    return {"data": SAMPLES, "meta": {"clock": 1e6, **meta}}
+
+
 def test_write_many_applies_gain(tmp_path):
     path = tmp_path / "many.wv"
-    write_many([(path, SAMPLES)], clock=1e6, gain=0.5, date=datetime(2026, 1, 1, 12))
+    item = _item(date=datetime(2026, 1, 1, 12))
+    write_many([(path, item)], gain=0.5)
     np.testing.assert_array_equal(payload_codes(path.read_bytes()), HALF_GAIN_CODES)
 
 
 def test_write_many_rejects_invalid_gain_before_writing(tmp_path):
     paths = [tmp_path / "a.wv", tmp_path / "b.wv"]
     with pytest.raises(ValueError, match="gain"):
-        write_many([(p, SAMPLES) for p in paths], clock=1e6, gain=-1.0)
+        write_many([(p, _item()) for p in paths], gain=-1.0)
     assert not any(p.exists() for p in paths)
 
 
 def test_write_many_scale_argument_emits_deprecation_warning(tmp_path):
     with pytest.warns(DeprecationWarning, match="scale"):
-        write_many([(tmp_path / "a.wv", SAMPLES)], clock=1e6, scale=32767)
+        write_many([(tmp_path / "a.wv", _item())], scale=32767)
 
 
 def test_convert_forwards_gain_to_wv_target(tmp_path):

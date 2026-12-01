@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import RsWaveform
+from RsWaveform import WaveformItem
 from RsWaveform import conversion as convert_module
 
 from ._wvhelp import payload_codes
@@ -19,6 +20,10 @@ def _iq():
     return (rng.uniform(-0.8, 0.8, 200) + 1j * rng.uniform(-0.8, 0.8, 200)).astype(
         np.complex64
     )
+
+
+def _item(samples, **meta) -> WaveformItem:
+    return {"data": samples, "meta": {"clock": 1e6, **meta}}
 
 
 def test_iqw_to_iqtar_to_wv_chain(tmp_path):
@@ -71,12 +76,11 @@ def test_convert_missing_clock_for_iqw_source_raises(tmp_path):
 
 
 def test_write_many_threads_match_serial(tmp_path):
-    items = [(tmp_path / f"w{i}.wv", _iq() * (i + 1) / 10) for i in range(8)]
-    serial = RsWaveform.write_many(items, clock=1e6)
+    items = [(tmp_path / f"w{i}.wv", _item(_iq() * (i + 1) / 10)) for i in range(8)]
+    serial = RsWaveform.write_many(items)
     threaded = RsWaveform.write_many(
-        [(tmp_path / f"t{i}.wv", d) for i, (_, d) in enumerate(items)],
+        [(tmp_path / f"t{i}.wv", item) for i, (_, item) in enumerate(items)],
         workers=4,
-        clock=1e6,
     )
     date_tag = rb"\{DATE:[^}]*\}"
     for left, right in zip(serial, threaded):
@@ -88,7 +92,7 @@ def test_write_many_threads_match_serial(tmp_path):
 
 def test_write_many_per_item_meta(tmp_path):
     path = tmp_path / "x.wv"
-    RsWaveform.write_many([(path, _iq(), {"clock": 2e6})], clock=1e6)
+    RsWaveform.write_many([(path, _item(_iq(), clock=2e6))])
     assert RsWaveform.RsWaveform(file=str(path)).meta[0]["clock"] == 2e6
 
 
@@ -106,7 +110,7 @@ def _date_tags(paths) -> set:
 
 def test_payload_codes_match_independent_quantization(tmp_path):
     data = _iq() * 0.9
-    [path] = RsWaveform.write_many([(tmp_path / "q.wv", data)], clock=1e6)
+    [path] = RsWaveform.write_many([(tmp_path / "q.wv", _item(data))])
     expected = np.stack(
         [np.round(data.real * 32767), np.round(data.imag * 32767)], axis=1
     ).astype("<i2")
@@ -115,17 +119,17 @@ def test_payload_codes_match_independent_quantization(tmp_path):
 
 def test_write_many_returns_paths_in_input_order(tmp_path):
     names = [f"o{i}.wv" for i in range(6)]
-    items = [(tmp_path / name, _iq()) for name in names]
-    written = RsWaveform.write_many(items, workers=3, clock=1e6)
+    items = [(tmp_path / name, _item(_iq())) for name in names]
+    written = RsWaveform.write_many(items, workers=3)
     assert [p.name for p in written] == names
 
 
 @pytest.mark.parametrize("workers", [1, 3])
 def test_failing_item_raises_write_many_error_in_both_modes(tmp_path, workers):
     ok, bad = tmp_path / "ok.wv", tmp_path / "bad.wv"
-    items = [(ok, _iq()), (bad, _iq(), {"clock": 0.0})]
+    items = [(ok, _item(_iq())), (bad, _item(_iq(), clock=0.0))]
     with pytest.raises(RsWaveform.WriteManyError, match="1 of 2 files") as info:
-        RsWaveform.write_many(items, workers=workers, clock=1e6)
+        RsWaveform.write_many(items, workers=workers)
     [(index, target, error)] = info.value.errors
     assert (index, target) == (1, bad)
     assert isinstance(error, ValueError) and "Clock" in str(error)
@@ -135,14 +139,14 @@ def test_failing_item_raises_write_many_error_in_both_modes(tmp_path, workers):
 @pytest.mark.parametrize("workers", [1, 3])
 def test_every_item_is_processed_and_all_errors_are_collected(tmp_path, workers):
     items = [
-        (tmp_path / "a.wv", _iq()),
-        (tmp_path / "b.wv", _iq(), {"clock": 0.0}),
-        (tmp_path / "c.wv", _iq()),
-        (tmp_path / "d.wv", _iq(), {"clock": 0.0}),
-        (tmp_path / "e.wv", _iq()),
+        (tmp_path / "a.wv", _item(_iq())),
+        (tmp_path / "b.wv", _item(_iq(), clock=0.0)),
+        (tmp_path / "c.wv", _item(_iq())),
+        (tmp_path / "d.wv", _item(_iq(), clock=0.0)),
+        (tmp_path / "e.wv", _item(_iq())),
     ]
     with pytest.raises(RsWaveform.WriteManyError) as info:
-        RsWaveform.write_many(items, workers=workers, clock=1e6)
+        RsWaveform.write_many(items, workers=workers)
     error = info.value
     assert [index for index, _, _ in error.errors] == [1, 3]
     assert [target.name for _, target, _ in error.errors] == ["b.wv", "d.wv"]
@@ -168,28 +172,21 @@ def test_failed_item_leaves_no_partial_file(tmp_path, monkeypatch):
     )
     path = tmp_path / "half.wv"
     with pytest.raises(RsWaveform.WriteManyError):
-        RsWaveform.write_many([(path, _iq())], clock=1e6)
+        RsWaveform.write_many([(path, _item(_iq()))])
     assert list(tmp_path.iterdir()) == []
-
-
-@pytest.mark.parametrize("item", [(("p.wv",)), ("p.wv", _iq(), {}, "extra")])
-def test_malformed_item_is_rejected(tmp_path, item):
-    bad = (tmp_path / item[0],) + tuple(item[1:])
-    with pytest.raises(ValueError, match="item"):
-        RsWaveform.write_many([bad], clock=1e6)
 
 
 @pytest.mark.parametrize("workers", [0, -2])
 def test_workers_below_one_is_rejected(tmp_path, workers):
     with pytest.raises(ValueError, match="workers"):
-        RsWaveform.write_many([(tmp_path / "a.wv", _iq())], workers=workers, clock=1e6)
+        RsWaveform.write_many([(tmp_path / "a.wv", _item(_iq()))], workers=workers)
 
 
 def test_duplicate_target_paths_are_rejected_before_writing(tmp_path):
     path = tmp_path / "dup.wv"
-    items = [(path, _iq()), (str(path), _iq() * 0.5)]
+    items = [(path, _item(_iq())), (str(path), _item(_iq() * 0.5))]
     with pytest.raises(ValueError, match="duplicate"):
-        RsWaveform.write_many(items, workers=2, clock=1e6)
+        RsWaveform.write_many(items, workers=2)
     assert not path.exists()
 
 
@@ -204,6 +201,6 @@ def test_batch_files_share_one_date(tmp_path, monkeypatch):
             return datetime(2020, 1, 1, 0, 0, next(ticks))
 
     monkeypatch.setattr(parent_module, "datetime", _TickingClock)
-    items = [(tmp_path / f"d{i}.wv", _iq()) for i in range(3)]
-    written = RsWaveform.write_many(items, clock=1e6)
+    items = [(tmp_path / f"d{i}.wv", _item(_iq())) for i in range(3)]
+    written = RsWaveform.write_many(items)
     assert len(_date_tags(written)) == 1

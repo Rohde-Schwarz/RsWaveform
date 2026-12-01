@@ -10,7 +10,7 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 
 from . import iqtar, iqw, wv
-from .bulk import read_many, write_many
+from .bulk import WaveformItem, read_many, write_many
 from .conversion import convert
 from .errors import (
     BulkError,
@@ -324,6 +324,7 @@ __all__ = [
     "convert",
     "write_many",
     "read_many",
+    "WaveformItem",
     "WvWriter",
     "RsWaveformError",
     "BulkError",

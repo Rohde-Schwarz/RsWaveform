@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import RsWaveform
-from RsWaveform import bulk
+from RsWaveform import WaveformItem, bulk
 from RsWaveform.errors import BulkError, ReadManyError
 from RsWaveform.parent_storage import ParentStorage
 
@@ -22,10 +22,16 @@ def _iq(seed: int) -> np.ndarray:
     )
 
 
+def _item(samples: np.ndarray) -> WaveformItem:
+    return {"data": samples, "meta": {"clock": 1e6, "date": FIXED_DATE}}
+
+
 def _write_all(folder, suffixes, workers=1):
     folder.mkdir(exist_ok=True)
-    items = [(folder / f"r{i}{suffix}", _iq(i)) for i, suffix in enumerate(suffixes)]
-    RsWaveform.write_many(items, workers=workers, clock=1e6, date=FIXED_DATE)
+    items = [
+        (folder / f"r{i}{suffix}", _item(_iq(i))) for i, suffix in enumerate(suffixes)
+    ]
+    RsWaveform.write_many(items, workers=workers)
     return [path for path, _ in items]
 
 
