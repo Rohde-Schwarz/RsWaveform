@@ -62,6 +62,14 @@ def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
         raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
 
 
+def _to_count(value: typing.Union[str, bytes], name: str) -> int:
+    """Parse a count or length tag; negative values are a parse error."""
+    number = _to_int(value, name)
+    if number < 0:
+        raise WvParseError(f"{name} must not be negative, got {number}")
+    return number
+
+
 class Load(LoadInterface):
     """Load class for generic waveform."""
 
@@ -82,21 +90,19 @@ class Load(LoadInterface):
         with open_buffer(file) as content:
             size = len(content)
             tag_list = self._parse(content, strict)
-            tags = self._split_data_via_tags_meta(content)
+            tags = self._tags_from(tag_list, content)
             samples_tag = tags.get("samples")
-            tags.update(self._split_data_via_tags_waveform(content))
+            tags.update(self._waveform_from(tag_list, content))
             samples = (
-                _to_int(samples_tag, "SAMPLES") if samples_tag is not None else None
+                _to_count(samples_tag, "SAMPLES") if samples_tag is not None else None
             )
-            tags.update(
-                self._split_data_via_tags_control_list_width4(content, samples or 0)
-            )
+            tags.update(self._control_list_from(tag_list, content, samples or 0))
         self._validate_header(tag_list, tags, strict)
 
         parent_storage = ParentStorage()
         if isinstance(file, str):
             parent_storage.filename = file
-        mwv_segment_count = _to_int(
+        mwv_segment_count = _to_count(
             tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
         )
         if mwv_segment_count > 1:  # multi segment waveform
@@ -109,7 +115,7 @@ class Load(LoadInterface):
                 raise WvParseError("multi segment waveform without MWV_SEGMENT_LENGTH")
             value = tags.pop("mwv_segment_length").decode()
             segment_lengths = [
-                _to_int(length, "MWV_SEGMENT_LENGTH") for length in value.split(",")
+                _to_count(length, "MWV_SEGMENT_LENGTH") for length in value.split(",")
             ]
             if len(segment_lengths) != mwv_segment_count:
                 report(
@@ -153,9 +159,15 @@ class Load(LoadInterface):
     def _decode_waveform(self, tags: dict, dtype: typing.Any) -> np.ndarray:
         """Run the payload codec (encrypted tags) and the sample decoder."""
         extract = type(self)._extract_iq
-        if tags.get("encryption_flag") and extract is Load._extract_iq:
-            codec = get_codec("WWAVEFORM")
-            tags["waveform"] = codec.decode(tags["waveform"], tags)
+        if tags.get("encryption_flag"):
+            if extract is Load._extract_iq:
+                tags["waveform"] = _decode_encrypted(tags)
+            else:
+                LOGGER.warning(
+                    "%s overrides _extract_iq, so the encrypted WWAVEFORM payload "
+                    "is not decrypted",
+                    type(self).__name__,
+                )
         if np.dtype(dtype) == np.dtype(np.complex64):
             return self._extract_iq(tags)
         return self._extract_iq(tags, dtype=dtype)  # type: ignore[call-arg]
@@ -176,8 +188,6 @@ class Load(LoadInterface):
     @staticmethod
     def _validate_header(tag_list: typing.List[Tag], tags: dict, strict: bool) -> None:
         names = [tag.name for tag in tag_list]
-        if not any(name in _WAVEFORM_TAGS for name in names):
-            raise WvParseError("Waveform does not contain waveform tag.")
         if names and names[0] != "TYPE":
             report("the TYPE tag must be the first tag of a wv file", strict, 4)
         for mandatory in _MANDATORY:
@@ -185,15 +195,6 @@ class Load(LoadInterface):
                 continue  # multi segment files carry one pair per segment
             if mandatory not in names:
                 report(f"mandatory tag {mandatory} is missing", strict, 4)
-
-    @staticmethod
-    def _header_tags(buffer: typing.Any, stop_at_waveform: bool = False) -> typing.List:
-        try:
-            return list(iter_tags(buffer, stop_at_waveform=stop_at_waveform))
-        except Truncated:
-            raise
-        except WvParseError:
-            raise
 
     @classmethod
     def _read_header(
@@ -207,7 +208,7 @@ class Load(LoadInterface):
         buffer = b""
         chunk = _HEADER_CHUNK
         while True:
-            more = fp.read(chunk)
+            more = _read_exact(fp, chunk)
             buffer += more
             try:
                 tag_list = list(iter_tags(buffer, stop_at_waveform=True))
@@ -229,7 +230,12 @@ class Load(LoadInterface):
         samples: int,
         offset: int,
     ) -> ParentStorage:
-        """Load chunk waveform data from file."""
+        """Load chunk waveform data from file.
+
+        ``samples`` and ``offset`` larger than the file are clamped to its end.
+        """
+        if samples < 0 or offset < 0:
+            raise ValueError("samples and offset must not be negative")
         with read_file_handle(file) as fp:
             tag_list, payload_start, payload_len, consumed, header = self._read_header(
                 fp
@@ -245,14 +251,17 @@ class Load(LoadInterface):
             if wanted >= consumed:
                 skip = wanted - consumed
                 if skip:
-                    fp.seek(skip, 1) if _seekable(fp) else fp.read(skip)
-                raw = fp.read(samples * 4)
+                    if _seekable(fp):
+                        fp.seek(skip, 1)
+                    else:
+                        _discard(fp, skip)
+                raw = _read_exact(fp, samples * 4)
             else:  # requested window starts inside the already read header block
                 raw = header[wanted : wanted + samples * 4]
                 if len(raw) < samples * 4:
-                    raw += fp.read(samples * 4 - len(raw))
+                    raw += _read_exact(fp, samples * 4 - len(raw))
         tags = self._tags_from(tag_list, header)
-        mwv_segment_count = _to_int(
+        mwv_segment_count = _to_count(
             tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
         )
         if mwv_segment_count > 1:  # multi segment waveform
@@ -446,10 +455,23 @@ class Load(LoadInterface):
         for tag in tag_list:
             if tag.binary and tag.name == "CONTROL LIST WIDTH4" and samples is not None:
                 raw = bytes(content[tag.start : tag.end])
+                if not raw:
+                    return {}
                 return {
                     "control_list": unpack_bytes_to_bool_array(raw, _to_int(samples))
                 }
         return {}
+
+    @staticmethod
+    def _waveform_from(tag_list: typing.List[Tag], content: typing.Any) -> dict:
+        """Return the payload bytes and encryption flag of the waveform tag."""
+        for tag in tag_list:
+            if tag.name in _WAVEFORM_TAGS:
+                return {
+                    "waveform": bytes(content[tag.start : tag.end]),
+                    "encryption_flag": Load._is_waveform_encrypted(tag.name.encode()),
+                }
+        raise WvParseError("Waveform does not contain waveform tag.")
 
     @staticmethod
     def _split_data_via_tags_meta(content: bytes) -> dict:
@@ -608,6 +630,38 @@ def _deprecated(name: str) -> None:
         DeprecationWarning,
         stacklevel=3,
     )
+
+
+def _decode_encrypted(tags: dict) -> bytes:
+    """Decrypt the WWAVEFORM payload with its codec; failures are parse errors."""
+    codec = get_codec("WWAVEFORM")
+    try:
+        return codec.decode(tags["waveform"], tags)
+    except Exception as exc:  # noqa: BLE001 - codecs may raise any exception
+        raise WvParseError(f"WWAVEFORM payload could not be decoded: {exc}") from exc
+
+
+def _read_exact(fp: typing.IO, size: int) -> bytes:
+    """Read ``size`` bytes, retrying short reads; stop early only at end of file."""
+    parts: typing.List[bytes] = []
+    remaining = size
+    while remaining > 0:
+        chunk = fp.read(remaining)
+        if not chunk:
+            break
+        parts.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(parts)
+
+
+def _discard(fp: typing.IO, size: int) -> None:
+    """Skip ``size`` bytes of a non-seekable stream in bounded chunks."""
+    remaining = size
+    while remaining > 0:
+        chunk = fp.read(min(remaining, _HEADER_CHUNK))
+        if not chunk:
+            break
+        remaining -= len(chunk)
 
 
 def _seekable(fp: typing.IO) -> bool:

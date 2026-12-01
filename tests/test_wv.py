@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import RsWaveform, normalize
+from RsWaveform.errors import WvParseError
 from RsWaveform.meta import Meta
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
@@ -291,13 +292,17 @@ def test_save(reference_waveform_file_name: str, reference: np.ndarray, meta: di
     assert bins == ref
 
 
-def _tag_header_size(data: bytes) -> int:
-    return data.index(b"{WAVEFORM-") if b"{WAVEFORM-" in data else 0
-
-
 class _NoSeek(io.BytesIO):
+    """Stream that refuses to seek, like a pipe."""
+
     def seekable(self):
         return False
+
+    def seek(self, *args, **kwargs):
+        raise io.UnsupportedOperation("seek")
+
+    def tell(self):
+        raise io.UnsupportedOperation("tell")
 
 
 def test_default_save_writes_full_scale_32767_with_half_away_rounding():
@@ -357,6 +362,65 @@ def test_mismatched_segment_length_is_reported():
         b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 2}"
         b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 2}{WAVEFORM-9:#"
     )
-    raw = header + bytes(4) + b"}"
-    with pytest.raises(Exception):
+    raw = header + bytes(8) + b"}"
+    with pytest.raises(WvParseError, match="MWV_SEGMENT_LENGTH"):
         Load().load(io.BytesIO(raw), strict=True)
+
+
+def test_segment_lengths_beyond_the_payload_are_reported():
+    header = (
+        b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 4}"
+        b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 3,3}{WAVEFORM-9:#"
+    )
+    raw = header + bytes(8) + b"}"  # 8 bytes hold 2 samples, the lengths sum to 6
+    with pytest.raises(WvParseError, match="differs from the payload"):
+        Load().load(io.BytesIO(raw), strict=True)
+
+
+def test_load_scans_the_tag_stream_once(monkeypatch):
+    from RsWaveform.wv import load as load_module
+    from RsWaveform.wv._container import iter_tags
+
+    from ._wvhelp import make_wv_from_codes
+
+    scans = []
+
+    def counting(*args, **kwargs):
+        scans.append(1)
+        return iter_tags(*args, **kwargs)
+
+    monkeypatch.setattr(load_module, "iter_tags", counting)
+    wv = make_wv_from_codes(np.arange(8, dtype="<i2").reshape(-1, 2))
+    Load().load(io.BytesIO(wv))
+    assert len(scans) == 1
+
+
+class _Trickle(io.RawIOBase):
+    """Non-seekable raw stream that returns at most ``step`` bytes per read."""
+
+    def __init__(self, data, step=3):
+        super().__init__()
+        self._source = io.BytesIO(data)
+        self._step = step
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+    def readinto(self, buffer):
+        chunk = self._source.read(min(len(buffer), self._step))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+
+@pytest.mark.parametrize("offset", [0, 3, 17])
+def test_chunks_from_stream_with_short_reads(offset):
+    codes = np.arange(80, dtype="<i2").reshape(-1, 2)
+    expected = (codes[:, 0] + 1j * codes[:, 1]).astype(np.complex64) / 32767
+    from ._wvhelp import make_wv_from_codes
+
+    stream = _Trickle(make_wv_from_codes(codes))
+    loaded = Load().load_in_chunks(stream, 5, offset)  # type: ignore[arg-type]
+    np.testing.assert_allclose(loaded.storages[0].data, expected[offset : offset + 5])

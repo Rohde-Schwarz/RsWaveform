@@ -254,3 +254,19 @@ def test_legacy_block_layout_reads_multichannel_without_spec_warning(
         default = iqtar.Load().load(path)
     assert len(legacy.storages) == len(default.storages) == 2
     assert not np.array_equal(legacy.storages[0].data, default.storages[0].data)
+
+
+def test_legacy_prepare_data_override_rejects_non_default_rounding():
+    from RsWaveform.wv.save import Save as WvSave
+
+    class LegacySave(WvSave):
+        @staticmethod
+        def _prepare_data(data, scale=32768):  # type: ignore[override]
+            return WvSave._prepare_data(data, scale)
+
+    parent = RsWaveform.ParentStorage()
+    parent.storages[0].data = np.ones(4, dtype=np.complex64)
+    parent.storages[0].meta["clock"] = 1e6
+    with pytest.raises(TypeError, match="without a 'rounding' parameter"):
+        LegacySave().save(io.BytesIO(), parent, rounding="half_even")
+    LegacySave().save(io.BytesIO(), parent)

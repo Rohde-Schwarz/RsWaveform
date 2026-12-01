@@ -116,3 +116,24 @@ def test_load_in_chunks_skips_by_reading_from_a_non_seekable_stream():
     stream = _Pipe(encode_float_iq(samples).tobytes())
     chunk = Load().load_in_chunks(stream, 3, 4).storages[0].data
     np.testing.assert_array_equal(chunk, samples[4:7])
+
+
+def test_legacy_prepare_data_override_is_honored_on_save():
+    from RsWaveform.iqw.save import Save as IqwSave
+    from RsWaveform.parent_storage import ParentStorage
+    from RsWaveform.storage import Storage
+
+    class NegatingSave(IqwSave):
+        @staticmethod
+        def _prepare_data(iq_samples):  # type: ignore[override]
+            return -IqwSave._prepare_data(iq_samples)
+
+    storage = Storage()
+    storage.data = np.array([1 + 2j, 3 + 4j], dtype=np.complex64)
+    parent = ParentStorage()
+    parent.storages = [storage]
+    buf = io.BytesIO()
+    NegatingSave().save(buf, parent)
+    np.testing.assert_array_equal(
+        np.frombuffer(buf.getvalue(), dtype="<f4"), [-1, -2, -3, -4]
+    )

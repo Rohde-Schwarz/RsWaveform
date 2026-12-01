@@ -13,6 +13,8 @@ from RsWaveform.npz import Load as NpzLoad
 from RsWaveform.npz.save import FORMAT_ID
 from RsWaveform.wv import Load as WvLoad
 
+from ._wvhelp import make_wv_from_codes
+
 
 def _mwv(count: str, lengths: str = "4", samples: str = "4") -> bytes:
     header = (
@@ -67,3 +69,23 @@ def test_npz_count_is_checked_against_present_arrays():
 
 def test_npz_with_matching_count_loads():
     assert len(NpzLoad().load(_npz_with_count(1)).storages) == 1
+
+
+@pytest.mark.parametrize("samples", ["-4", "-1"])
+def test_negative_samples_is_a_parse_error(samples):
+    raw = _mwv("1").replace(b"SAMPLES: 4", f"SAMPLES: {samples}".encode())
+    with pytest.raises(WvParseError, match="SAMPLES"):
+        WvLoad().load(io.BytesIO(raw))
+
+
+def test_negative_segment_length_is_a_parse_error():
+    with pytest.raises(WvParseError, match="MWV_SEGMENT_LENGTH"):
+        WvLoad().load(io.BytesIO(_mwv("2", "2,-2")))
+
+
+@pytest.mark.parametrize(("samples", "offset"), [(-1, 0), (2, -1)])
+def test_negative_chunk_request_is_rejected_before_reading(samples, offset):
+    codes = np.arange(8, dtype="<i2").reshape(-1, 2)
+    wv = make_wv_from_codes(codes)
+    with pytest.raises(ValueError, match="samples|offset"):
+        WvLoad().load_in_chunks(io.BytesIO(wv), samples, offset)

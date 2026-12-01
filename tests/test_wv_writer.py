@@ -190,3 +190,68 @@ def test_unsupported_meta_is_rejected_not_dropped(tmp_path, meta):
 def test_falsy_encryption_flag_is_accepted(tmp_path):
     with WvWriter(str(tmp_path / "x.wv"), clock=1e6, encryption_flag=False) as w:
         w.write(np.ones(2, dtype=np.complex64))
+
+
+def test_level_offs_entry_counts_as_known_levels(tmp_path):
+    data = np.array([0.5 + 0.25j, -0.5 - 0.25j, 1 + 0j, 0 - 1j], dtype=np.complex64)
+    sink = _Sink()
+    with WvWriter(
+        sink, clock=1e6, samples=4, level_offs=(3.0, 0.0)  # type: ignore[arg-type]
+    ) as writer:
+        writer.write(data)
+    assert b"{LEVEL OFFS:3.000000,0.000000}" in sink.getvalue()
+
+
+def test_level_offs_entry_is_kept_for_seekable_target(tmp_path):
+    path = tmp_path / "x.wv"
+    with WvWriter(str(path), clock=1e6, level_offs=(3.0, 0.0)) as writer:
+        writer.write(np.ones(4, dtype=np.complex64))
+    assert b"{LEVEL OFFS:3.000000,0.000000}" in path.read_bytes()
+
+
+def test_writer_and_save_write_the_same_text_tags():
+    """Both writers share one header layout, so their text tags must agree."""
+    from datetime import datetime
+
+    from RsWaveform.meta import Meta
+    from RsWaveform.parent_storage import ParentStorage
+    from RsWaveform.storage import Storage
+    from RsWaveform.wv import Save
+    from RsWaveform.wv._container import parse
+
+    meta = {
+        "type": "SMU-WV",
+        "copyright": "R&S",
+        "comment": "parity",
+        "clock": 1e6,
+        "reflevel": -10.0,
+        "control_length": 4,
+        "date": datetime(2020, 1, 2, 3, 4, 5),
+        "level_offs": (-1.5, -2.5),
+        "marker": {"marker_list_1": [[0, 1], [4, 0]]},
+    }
+    data = np.ones(16, dtype=np.complex64) * 0.5
+    streamed = io.BytesIO()
+    with WvWriter(streamed, samples=16, **meta) as writer:  # type: ignore[arg-type]
+        writer.write(data)
+    storage = Storage()
+    storage.data = data
+    storage.meta = Meta()
+    storage.meta.update(meta)
+    parent = ParentStorage()
+    parent.storages = [storage]
+    one_shot = io.BytesIO()
+    Save().save(one_shot, parent)
+
+    def text_tags(raw: bytes) -> list:
+        return [(t.name, t.value) for t in parse(raw) if not t.binary]
+
+    assert text_tags(streamed.getvalue()) == text_tags(one_shot.getvalue())
+
+
+def test_writing_more_than_declared_samples_raises(tmp_path):
+    with pytest.raises(ValueError, match="more samples"):
+        with WvWriter(str(tmp_path / "x.wv"), clock=1e6, samples=10) as writer:
+            writer.write(np.zeros(8, dtype=np.complex64))
+            writer.write(np.zeros(4, dtype=np.complex64))
+    assert list(tmp_path.iterdir()) == []

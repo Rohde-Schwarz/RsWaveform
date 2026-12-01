@@ -53,8 +53,10 @@ class Save(SaveInterface):
 
     def _write_data(self, file: typing.IO, data: Storage, scale: float = 1.0):
         scaled = self._scale_data(np.asarray(data.data), scale)
-        view = memoryview(typing.cast(typing.Any, encode_float_iq(scaled, "<f4"))).cast(
-            "B"
-        )
+        if type(self)._prepare_data is Save._prepare_data:
+            encoded = encode_float_iq(scaled, "<f4")  # fast path, no float64 copy
+        else:  # 0.5.x subclasses override _prepare_data; honor their output
+            encoded = np.ascontiguousarray(self._prepare_data(scaled), dtype="<f4")
+        view = memoryview(typing.cast(typing.Any, encoded)).cast("B")
         for start in range(0, len(view), _WRITE_BLOCK):
             file.write(view[start : start + _WRITE_BLOCK])
