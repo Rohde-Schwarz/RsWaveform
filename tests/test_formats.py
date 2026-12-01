@@ -85,6 +85,17 @@ def test_value_just_below_tie_rounds_down(rounding):
     assert out.tolist() == [0, 0]
 
 
+@pytest.mark.parametrize("rounding", ["half_away", "half_up", "half_even"])
+def test_complex64_below_tie_rounds_down_at_full_scale(rounding):
+    # float32(1.5 / 32767) times 32767 is just below 1.5 in float64, but the
+    # float32 product would round up to exactly 1.5 and break the tie the wrong way.
+    value = np.float32(4.577776417136192e-05)
+    out = encode_int16_iq(
+        np.array([value + 0j], np.complex64), scale=32767, rounding=rounding
+    )
+    assert out.tolist() == [1, 0]
+
+
 @pytest.mark.parametrize(
     ("rounding", "expected"),
     [
