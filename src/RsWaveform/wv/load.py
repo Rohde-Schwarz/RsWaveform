@@ -161,9 +161,15 @@ class Load(LoadInterface):
     def _decode_waveform(self, tags: dict, dtype: typing.Any) -> np.ndarray:
         """Run the payload codec (encrypted tags) and the sample decoder."""
         extract = type(self)._extract_iq
-        if tags.get("encryption_flag") and extract is Load._extract_iq:
-            codec = get_codec("WWAVEFORM")
-            tags["waveform"] = codec.decode(tags["waveform"], tags)
+        if tags.get("encryption_flag"):
+            if extract is Load._extract_iq:
+                tags["waveform"] = _decode_encrypted(tags)
+            else:
+                LOGGER.warning(
+                    "%s overrides _extract_iq, so the encrypted WWAVEFORM payload "
+                    "is not decrypted",
+                    type(self).__name__,
+                )
         if np.dtype(dtype) == np.dtype(np.complex64):
             return self._extract_iq(tags)
         return self._extract_iq(tags, dtype=dtype)  # type: ignore[call-arg]
@@ -621,6 +627,15 @@ def _deprecated(name: str) -> None:
         DeprecationWarning,
         stacklevel=3,
     )
+
+
+def _decode_encrypted(tags: dict) -> bytes:
+    """Decrypt the WWAVEFORM payload with its codec; failures are parse errors."""
+    codec = get_codec("WWAVEFORM")
+    try:
+        return codec.decode(tags["waveform"], tags)
+    except Exception as exc:  # noqa: BLE001 - codecs may raise any exception
+        raise WvParseError(f"WWAVEFORM payload could not be decoded: {exc}") from exc
 
 
 def _seekable(fp: typing.IO) -> bool:

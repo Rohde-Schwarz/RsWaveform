@@ -204,3 +204,39 @@ def test_stray_bytes_are_reported_at_their_offset():
     list(_container.iter_tags(b"{TYPE:x}{WAVEFORM-1:#}tail", unparsed=unparsed))
     assert unparsed == [len(b"{TYPE:x}{WAVEFORM-1:#}")]
 
+
+class _Broken(_Rot):
+    def decode(self, payload, tags):
+        raise RuntimeError("wrong key")
+
+
+def test_codec_decode_failure_is_a_parse_error():
+    codecs.register_codec(_Broken())
+    try:
+        wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
+        with pytest.raises(WvParseError, match="WWAVEFORM.*wrong key"):
+            RsWaveform.RsWaveform().frombytes(wv)
+    finally:
+        codecs.unregister_codec("WWAVEFORM")
+
+
+def test_overridden_extract_iq_warns_that_payload_stays_encrypted(caplog):
+    import logging
+
+    from RsWaveform.wv import Load as WvLoad
+
+    class Wrapper(WvLoad):
+        @staticmethod
+        def _extract_iq(tags, dtype=np.complex64):
+            return WvLoad._extract_iq(tags, dtype=dtype)
+
+    wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
+    with caplog.at_level(logging.WARNING, logger="RsWaveform.wv.load"):
+        Wrapper().load(io.BytesIO(wv))
+    assert any("not decrypted" in record.getMessage() for record in caplog.records)
+
+
+def test_unsupported_load_dtype_is_rejected():
+    wv = make_wv_from_codes(CODES)
+    with pytest.raises(ValueError, match="complex64"):
+        RsWaveform.wv.Load().load(io.BytesIO(wv), dtype=np.float32)
