@@ -89,7 +89,8 @@ class Storage(abc.ABC):
         else:
             raise ValueError(
                 "Cannot read the serialized data because the msgpack extra is not "
-                "installed. Install it with 'pip install RsWaveform[msgpack]', or pass "
-                "allow_pickle=True if the data are trusted pickles from RsWaveform 0.5.x."
+                "installed. Install it with 'pip install RsWaveform[msgpack]', "
+                "or pass allow_pickle=True if the data are trusted pickles from "
+                "RsWaveform 0.5.x."
             )
         self.__dict__ = content
