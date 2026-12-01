@@ -89,7 +89,8 @@ def test_non_seekable_target_produces_loadable_file():
         writer.write(data[3:])
     raw = sink.getvalue()
     assert b"{WAVEFORM-17:#" in raw
-    back = RsWaveform.RsWaveform().frombytes(raw)
+    back = RsWaveform.RsWaveform()
+    back.frombytes(raw)
     assert back.meta[0]["samples"] == 4
     np.testing.assert_allclose(back.data[0], data, atol=1e-4)
 
