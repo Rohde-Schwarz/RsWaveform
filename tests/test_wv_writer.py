@@ -51,18 +51,59 @@ def test_level_offs_matches_one_shot_computation(tmp_path):
     assert back.meta[0]["rms"] == pytest.approx(-calculate_rms(data), abs=1e-5)
 
 
+class _Sink(io.RawIOBase):
+    """Non-seekable, write-only target (pipe or socket stand-in)."""
+
+    def __init__(self):
+        super().__init__()
+        self.chunks = []
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.chunks.append(bytes(b))
+        return len(b)
+
+    def getvalue(self):
+        return b"".join(self.chunks)
+
+
 def test_non_seekable_target_needs_declared_size():
-    class Sink(io.RawIOBase):
-        def writable(self):
-            return True
+    with pytest.raises(ValueError, match="samples"):
+        WvWriter(_Sink(), clock=1e6)  # type: ignore[arg-type]
 
-        def write(self, b):
-            return len(b)
 
+def test_non_seekable_target_needs_declared_levels():
+    with pytest.raises(ValueError, match="rms"):
+        WvWriter(_Sink(), clock=1e6, samples=10)  # type: ignore[arg-type]
+
+
+def test_non_seekable_target_produces_loadable_file():
+    data = np.array([0.5 + 0.25j, -0.5 - 0.25j, 1 + 0j, 0 - 1j], dtype=np.complex64)
+    sink = _Sink()
+    with WvWriter(
+        sink, clock=1e6, samples=4, rms=3.0, peak=0.0  # type: ignore[arg-type]
+    ) as writer:
+        writer.write(data[:3])
+        writer.write(data[3:])
+    raw = sink.getvalue()
+    assert b"{WAVEFORM-17:#" in raw
+    back = RsWaveform.RsWaveform().frombytes(raw)
+    assert back.meta[0]["samples"] == 4
+    np.testing.assert_allclose(back.data[0], data, atol=1e-4)
+
+
+def test_exception_in_with_block_does_not_finish_the_stream():
+    buf = io.BytesIO()
+    with pytest.raises(RuntimeError, match="boom"):
+        with WvWriter(buf, clock=1e6, samples=4, rms=1.0, peak=1.0) as writer:
+            writer.write(np.ones(2, dtype=np.complex64))
+            raise RuntimeError("boom")
+    assert not buf.closed
+    assert not buf.getvalue().endswith(b"}")
     with pytest.raises(ValueError):
-        WvWriter(Sink(), clock=1e6)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
-        WvWriter(Sink(), clock=1e6, samples=10)  # type: ignore[arg-type]
+        writer.write(np.ones(2, dtype=np.complex64))
 
 
 def test_declared_sample_count_is_enforced(tmp_path):

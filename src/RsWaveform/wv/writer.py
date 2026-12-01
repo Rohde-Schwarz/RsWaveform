@@ -32,7 +32,9 @@ class WvWriter:
 
     The header is rewritten when the writer is closed, so ``file`` must be
     seekable unless ``samples`` is given up front and ``rms``/``peak`` are part of
-    ``meta`` (then the header is written once).
+    ``meta`` (then the header is written once, with the final payload size, and
+    exactly ``samples`` samples must be written). Otherwise ``ValueError`` is
+    raised at construction.
 
     Example:
         >>> with WvWriter("out.wv", clock=1e6) as writer:  # doctest: +SKIP
@@ -76,7 +78,9 @@ class WvWriter:
         self._reserve = len(self._header(2**40, 2**40)) + _RESERVE_EXTRA
         self._reserve += -self._reserve % 4
         self._origin = self._fp.tell() if self._seekable else 0
-        self._fp.write(self._build(samples or 0, 0))
+        # A target that cannot seek keeps this header, so it must already
+        # announce the final payload size.
+        self._fp.write(self._build(samples or 0, (samples or 0) * 4))
 
     @staticmethod
     def _can_seek(fp: typing.IO) -> bool:
