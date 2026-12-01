@@ -51,6 +51,30 @@ def fresh_discovery(monkeypatch):
     codecs.clear_codec_cache()
 
 
+class _Builtin(_Plain):
+    tags = ("WAVEFORM",)
+
+
+def test_overriding_builtin_tag_requires_replace():
+    try:
+        with pytest.raises(CodecError, match="WAVEFORM"):
+            codecs.register_codec(_Builtin())
+        codecs.register_codec(_Builtin(), replace=True)
+        assert isinstance(codecs.get_codec("WAVEFORM"), _Builtin)
+    finally:
+        codecs.unregister_codec("WAVEFORM")
+
+
+def test_overriding_installed_plugin_tag_requires_replace(fresh_discovery):
+    plugin = _Entry("plugin", target=_Plain)
+    fresh_discovery.setattr(codecs, "_entry_points", lambda: [plugin])
+    try:
+        with pytest.raises(CodecError, match="WWAVEFORM"):
+            codecs.register_codec(_Plain())
+    finally:
+        codecs.unregister_codec("WWAVEFORM")
+
+
 def test_failed_plugin_import_is_named_in_the_lookup_error(fresh_discovery):
     broken = _Entry("broken-plugin", error=ImportError("No module named 'crypto'"))
     fresh_discovery.setattr(codecs, "_entry_points", lambda: [broken])

@@ -123,7 +123,8 @@ def register_codec(codec: typing.Any, *, replace: bool = False) -> PayloadCodec:
     valid = _validate(codec)
     with _LOCK:
         tags = [tag.upper() for tag in valid.tags]
-        clash = [t for t in tags if t in _REGISTERED and not replace]
+        taken = {*_BUILTIN, *_REGISTERED, *_discover()}
+        clash = [t for t in tags if t in taken and not replace]
         if clash:
             raise CodecError(f"codec already registered for {', '.join(clash)}")
         for tag in tags:
