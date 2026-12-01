@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import tempfile
 import time
-from typing import Callable, Dict
+from typing import Callable, Dict, Iterator
 
 import numpy as np
 from _gen import make_iq
@@ -23,7 +24,24 @@ def _wv_bytes(iq: np.ndarray) -> bytes:
     return wf.tobytes()
 
 
-def build(samples: int) -> Dict[str, Callable[[], object]]:
+@contextlib.contextmanager
+def workspace() -> Iterator[str]:
+    """Yield a temporary folder that is the working directory while it exists.
+
+    0.5.0 extracts iq.tar members into the current directory, so the scenarios
+    run with this folder as the cwd. The previous cwd is restored and the folder
+    is removed on exit, also when a scenario fails.
+    """
+    previous = os.getcwd()
+    with tempfile.TemporaryDirectory(prefix="rswf_bench_") as work:
+        os.chdir(work)
+        try:
+            yield work
+        finally:
+            os.chdir(previous)
+
+
+def build(samples: int, work: str) -> Dict[str, Callable[[], object]]:
     iq = make_iq(samples)
     wv = _wv_bytes(iq)
 
@@ -57,9 +75,6 @@ def build(samples: int) -> Dict[str, Callable[[], object]]:
         buf = io.BytesIO()
         wf.save(buf)
         return buf
-
-    work = tempfile.mkdtemp(prefix="rswf_bench_")
-    os.chdir(work)  # 0.5.0 extracts iq.tar members into the current directory
 
     def _tar_waveform(channels: int):
         wf = RsWaveform.IqTar()

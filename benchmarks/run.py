@@ -23,10 +23,11 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=1_000_000)
     parser.add_argument("--repeat", type=int, default=3)
     args = parser.parse_args()
-    results = {
-        name: scenarios.timeit(fn, args.repeat)
-        for name, fn in scenarios.build(args.samples).items()
-    }
+    with scenarios.workspace() as work:
+        results = {
+            name: scenarios.timeit(fn, args.repeat)
+            for name, fn in scenarios.build(args.samples, work).items()
+        }
     out = {
         "label": args.label,
         "samples": args.samples,
