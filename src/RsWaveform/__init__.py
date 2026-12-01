@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import typing
+import warnings
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np
@@ -13,6 +14,7 @@ from .conversion import convert
 from .formats.int16_iq import FULL_SCALE
 from .load_interface import LoadInterface
 from .meta import Meta
+from .meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
 from .parent_storage import ParentStorage
 from .save_interface import SaveInterface
 from .utility.dsp import (
@@ -35,6 +37,28 @@ try:
 except PackageNotFoundError:
     # package is not installed
     pass
+
+# Metadata keywords of the constructor. The defaults cover every Meta property.
+# The other names are written or read by the loaders and savers.
+_KNOWN_META_KEYS = frozenset(
+    {
+        *META_WV_DEFAULTS,
+        *META_IQTAR_DEFAULTS,
+        "encryption",
+        "encryption_flag",
+        "unknown_tags",
+        "datafilename",
+        "datatype",
+        "format",
+        "name",
+        "numberofchannels",
+        "mwv_segment0_comment",
+        "mwv_segment_clock",
+        "mwv_segment_count",
+        "mwv_segment_length",
+        "mwv_segment_level_offs",
+    }
+)
 
 
 class RsWaveform(object):
@@ -80,6 +104,14 @@ class RsWaveform(object):
             else:
                 self.load_meta(file, **options)
         if meta:
+            unknown = sorted(set(meta) - _KNOWN_META_KEYS)
+            if unknown:
+                warnings.warn(
+                    f"unknown metadata keyword(s) {', '.join(unknown)} are stored "
+                    "as given; check the spelling",
+                    UserWarning,
+                    stacklevel=2,
+                )
             self._parent_storage.storages[0].meta.update(meta)
 
     def load(
