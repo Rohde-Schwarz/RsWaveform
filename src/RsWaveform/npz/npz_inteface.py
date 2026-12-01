@@ -1,7 +1,5 @@
 """Npz interface."""
 
-import typing
-
 import numpy as np
 import numpy.typing as npt
 
@@ -11,10 +9,10 @@ class NpzInterface:
 
     def __init__(self) -> None:
         """Instantiate interface class."""
-        self._dtype: typing.Optional[np.dtype] = None
+        self._dtype: np.dtype | None = None
 
     @property
-    def dtype(self) -> typing.Optional[np.dtype]:
+    def dtype(self) -> np.dtype | None:
         """Dtype for loading and saving.
 
         ``None`` (the default) keeps the stored precision when loading and writes
@@ -28,7 +26,7 @@ class NpzInterface:
         return self._dtype
 
     @dtype.setter
-    def dtype(self, value: typing.Optional[npt.DTypeLike]) -> None:
+    def dtype(self, value: npt.DTypeLike | None) -> None:
         """Dtype for loading and saving.
 
         Args:

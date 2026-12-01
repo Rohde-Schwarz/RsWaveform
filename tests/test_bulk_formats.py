@@ -181,7 +181,7 @@ def test_threaded_and_serial_results_match_for_every_format(tmp_path):
     serial = run(tmp_path / "serial", 1)
     threaded = run(tmp_path / "threaded", 4)
     assert [p.name for p in serial] == [p.name for p in threaded]
-    for left, right in zip(serial, threaded):
+    for left, right in zip(serial, threaded, strict=True):
         np.testing.assert_array_equal(_load(left).data, _load(right).data)
 
 
@@ -201,8 +201,9 @@ def test_wv_alias_rejects_a_target_format_keyword_before_writing(tmp_path):
     from RsWaveform.wv import write_many as wv_write_many
 
     with pytest.raises(TypeError, match="target_format"):
-        wv_write_many(  # type: ignore[call-arg]
-            [(tmp_path / "a.iqw", _item(_iq()))], target_format="iqw"
+        wv_write_many(
+            [(tmp_path / "a.iqw", _item(_iq()))],
+            target_format="iqw",  # ty: ignore[unknown-argument]
         )
     assert list(tmp_path.iterdir()) == []
 

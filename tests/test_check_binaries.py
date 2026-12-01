@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
+GIT = shutil.which("git") or "git"
 MAX_FILE = 1024
 MAX_TOTAL = 4096
 
@@ -21,12 +23,12 @@ def check_binaries(monkeypatch):
 
 
 def _tracked_repo(root: Path, files: dict) -> Path:
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run([GIT, "init", "-q", str(root)], check=True)  # noqa: S603 - fixed args
     for name, content in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run([GIT, "-C", str(root), "add", "-A"], check=True)  # noqa: S603 - fixed args
     return root
 
 

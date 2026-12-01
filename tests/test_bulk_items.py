@@ -151,7 +151,7 @@ def test_read_many_output_writes_back_in_any_format(tmp_path, suffixes):
     )
     parents = RsWaveform.read_many(sources)
     targets = [tmp_path / f"out{i}.npz" for i in range(len(sources))]
-    RsWaveform.write_many(zip(targets, parents))
+    RsWaveform.write_many(zip(targets, parents, strict=True))
     for index, target in enumerate(targets):
         loaded = npz.Load().load(str(target)).storages[0].data
         np.testing.assert_allclose(loaded, originals[index], atol=2**-15)
@@ -195,7 +195,7 @@ def test_common_meta_keywords_are_gone(tmp_path, keyword):
     with pytest.raises(TypeError, match=keyword):
         RsWaveform.write_many(
             [(tmp_path / "a.npz", _item())],
-            **{keyword: "x"},  # type: ignore[arg-type]
+            **{keyword: "x"},  # ty: ignore[invalid-argument-type]
         )
     assert list(tmp_path.iterdir()) == []
 

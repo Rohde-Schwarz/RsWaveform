@@ -80,19 +80,23 @@ class _Sink(io.RawIOBase):
 
 def test_non_seekable_target_needs_declared_size():
     with pytest.raises(ValueError, match="samples"):
-        WvWriter(_Sink(), clock=1e6)  # type: ignore[arg-type]
+        WvWriter(_Sink(), clock=1e6)  # ty: ignore[invalid-argument-type]
 
 
 def test_non_seekable_target_needs_declared_levels():
     with pytest.raises(ValueError, match="rms"):
-        WvWriter(_Sink(), clock=1e6, samples=10)  # type: ignore[arg-type]
+        WvWriter(_Sink(), clock=1e6, samples=10)  # ty: ignore[invalid-argument-type]
 
 
 def test_non_seekable_target_produces_loadable_file():
     data = np.array([0.5 + 0.25j, -0.5 - 0.25j, 1 + 0j, 0 - 1j], dtype=np.complex64)
     sink = _Sink()
     with WvWriter(
-        sink, clock=1e6, samples=4, rms=3.0, peak=0.0  # type: ignore[arg-type]
+        sink,  # ty: ignore[invalid-argument-type]
+        clock=1e6,
+        samples=4,
+        rms=3.0,
+        peak=0.0,
     ) as writer:
         writer.write(data[:3])
         writer.write(data[3:])
@@ -205,7 +209,10 @@ def test_level_offs_entry_counts_as_known_levels(tmp_path):
     data = np.array([0.5 + 0.25j, -0.5 - 0.25j, 1 + 0j, 0 - 1j], dtype=np.complex64)
     sink = _Sink()
     with WvWriter(
-        sink, clock=1e6, samples=4, level_offs=(3.0, 0.0)  # type: ignore[arg-type]
+        sink,  # ty: ignore[invalid-argument-type]
+        clock=1e6,
+        samples=4,
+        level_offs=(3.0, 0.0),
     ) as writer:
         writer.write(data)
     assert b"{LEVEL OFFS:3.000000,0.000000}" in sink.getvalue()
@@ -241,7 +248,7 @@ def test_writer_and_save_write_the_same_text_tags():
     }
     data = np.ones(16, dtype=np.complex64) * 0.5
     streamed = io.BytesIO()
-    with WvWriter(streamed, samples=16, **meta) as writer:  # type: ignore[arg-type]
+    with WvWriter(streamed, samples=16, **meta) as writer:  # ty: ignore[invalid-argument-type]
         writer.write(data)
     storage = Storage()
     storage.data = data

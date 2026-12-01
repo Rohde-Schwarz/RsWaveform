@@ -112,7 +112,7 @@ class Save(SaveInterface):
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
         comment = _xml_text(data.meta.get("comment", META_DEFAULTS["comment"]))
-        file.write(f"<Comment>{comment}</Comment>\n".encode("utf-8"))
+        file.write(f"<Comment>{comment}</Comment>\n".encode())
 
     @staticmethod
     def _write_samples(file: typing.IO, data: Storage):
@@ -162,7 +162,7 @@ class Save(SaveInterface):
             b'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
             b"\n"
         )
-        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode("utf-8"))
+        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode())
 
     @staticmethod
     def _write_datafilename(file: typing.IO, filenameiqw):
@@ -183,8 +183,8 @@ class Save(SaveInterface):
             self._write_date(xml_file, data, first)
             self._write_samples(xml_file, first)
             self._write_clock(xml_file, first)
-            xml_file.write("<Format>complex</Format>\n".encode("utf-8"))
-            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode("utf-8"))
+            xml_file.write(b"<Format>complex</Format>\n")
+            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode())
             self._write_scaling_factor(xml_file, factor)
             self._write_number_of_channels(xml_file, data)
             self._write_datafilename(xml_file, filename)

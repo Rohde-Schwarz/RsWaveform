@@ -6,7 +6,6 @@ forces ``target_format="wv"``.
 
 from __future__ import annotations
 
-import typing
 from pathlib import Path
 
 from ..bulk import WriteItems
@@ -20,7 +19,7 @@ def write_many(
     scale: float | None = None,
     rounding: str = "half_away",
     gain: float | None = None,
-) -> typing.List[Path]:
+) -> list[Path]:
     """Write ``(path, item)`` pairs as single-segment or multi-segment wv files.
 
     Every path gets the wv format, whatever its suffix. Items and arguments are those

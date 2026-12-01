@@ -66,7 +66,7 @@ class Load(LoadInterface, NpzInterface):
         return parent
 
     @staticmethod
-    def _samples(obj: dict, idx: int, file: typing.Any) -> typing.Optional[np.ndarray]:
+    def _samples(obj: dict, idx: int, file: typing.Any) -> np.ndarray | None:
         """Return the complex samples of one entry, or None if it is skipped."""
         if obj.get("iq") is not None:
             return obj["iq"]
@@ -74,10 +74,7 @@ class Load(LoadInterface, NpzInterface):
         q_values = obj.get("q")
         if i_values is None:
             LOGGER.warning(
-                (
-                    "Skipping index %s of file %s content because no i values are"
-                    " in it."
-                ),
+                ("Skipping index %s of file %s content because no i values are in it."),
                 idx,
                 str(file),
             )
@@ -125,7 +122,7 @@ class Load(LoadInterface, NpzInterface):
             )
         entries = []
         for index in range(count):
-            entry: typing.Dict[str, typing.Any] = {}
+            entry: dict[str, typing.Any] = {}
             if f"iq_{index}" in content:
                 entry["iq"] = _complex_entry(content[f"iq_{index}"], index, file)
             if f"i_{index}" in content:
@@ -202,7 +199,7 @@ def _combine(i_values: np.ndarray, q_values: np.ndarray) -> np.ndarray:
     return out
 
 
-def _as_dtype(samples: np.ndarray, dtype: typing.Optional[np.dtype]) -> np.ndarray:
+def _as_dtype(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
     """Cast complex samples to the loader dtype; None keeps the stored precision."""
     if dtype is None:
         return samples

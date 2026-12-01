@@ -84,7 +84,7 @@ class RsWaveform:
         nr_samples: None | int = None,
         samples_offset: None | int = None,
         only_meta_data: bool = False,
-        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
+        load_options: typing.Mapping[str, typing.Any] | None = None,
         **meta: typing.Any,
     ) -> None:
         """Initialize an R&S Waveform class.
@@ -149,9 +149,7 @@ class RsWaveform:
             file, nr_samples, samples_offset, **options
         )
 
-    def load_meta(
-        self, file: typing.Union[str, typing.IO, Path], **options: typing.Any
-    ) -> None:
+    def load_meta(self, file: str | typing.IO | Path, **options: typing.Any) -> None:
         """Load meta of a waveform file with a set loader class.
 
         ``options`` are forwarded to the loader.
@@ -160,8 +158,8 @@ class RsWaveform:
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
-        scale: typing.Optional[float] = None,
+        file: str | typing.IO | Path,
+        scale: float | None = None,
         **options: typing.Any,
     ) -> None:
         """Save a waveform file with a set saver class.
@@ -185,9 +183,7 @@ class RsWaveform:
             data = bio.getvalue()
         return data
 
-    def frombytes(
-        self, binary_data: typing.Union[bytes, io.BytesIO], **options: typing.Any
-    ) -> None:
+    def frombytes(self, binary_data: bytes | io.BytesIO, **options: typing.Any) -> None:
         """Load waveform from bytes file content; ``options`` go to the loader."""
         if isinstance(binary_data, bytes):
             with io.BytesIO(binary_data) as bio:
@@ -236,12 +232,12 @@ class Iqw(RsWaveform):
 
     def __init__(
         self,
-        load: typing.Type[LoadInterface] = iqw.Load,
-        save: typing.Type[SaveInterface] = iqw.Save,
-        file: typing.Union[None, str, typing.IO, Path] = None,
-        nr_samples: typing.Union[None, int] = None,
-        samples_offset: typing.Union[None, int] = None,
-        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
+        load: type[LoadInterface] = iqw.Load,
+        save: type[SaveInterface] = iqw.Save,
+        file: None | str | typing.IO | Path = None,
+        nr_samples: None | int = None,
+        samples_offset: None | int = None,
+        load_options: typing.Mapping[str, typing.Any] | None = None,
     ) -> None:
         """Initialize a Iqw class."""
         super().__init__(
@@ -256,8 +252,8 @@ class Iqw(RsWaveform):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
-        scale: typing.Optional[float] = None,
+        file: str | typing.IO | Path,
+        scale: float | None = None,
         **options: typing.Any,
     ) -> None:
         """Save an iqw file with a set saver class; samples are written unchanged.
@@ -280,7 +276,7 @@ class IqTar(RsWaveform):
         nr_samples: None | int = None,
         samples_offset: None | int = None,
         only_meta_data: bool = False,
-        load_options: typing.Optional[typing.Mapping[str, typing.Any]] = None,
+        load_options: typing.Mapping[str, typing.Any] | None = None,
     ) -> None:
         """Initialize a IQtar class."""
         super().__init__(
@@ -295,8 +291,8 @@ class IqTar(RsWaveform):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
-        scale: typing.Optional[float] = None,
+        file: str | typing.IO | Path,
+        scale: float | None = None,
         **options: typing.Any,
     ) -> None:
         """Save an iq.tar file with a set saver class; samples are written unchanged.

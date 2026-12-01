@@ -39,7 +39,7 @@ def test_read_many_returns_loaded_storages_in_input_order(tmp_path):
     paths = _write_all(tmp_path, [".wv", ".iqw", ".iq.tar", ".npz"])
     results = RsWaveform.read_many(list(reversed(paths)))
     assert all(isinstance(result, ParentStorage) for result in results)
-    for result, index in zip(results, [3, 2, 1, 0]):
+    for result, index in zip(results, [3, 2, 1, 0], strict=True):
         np.testing.assert_allclose(result.storages[0].data, _iq(index), atol=2**-15)
 
 
@@ -47,7 +47,7 @@ def test_read_many_threads_keep_the_order(tmp_path):
     paths = _write_all(tmp_path, [".wv"] * 10)
     serial = RsWaveform.read_many(paths, workers=1)
     threaded = RsWaveform.read_many(paths, workers=4)
-    for index, (left, right) in enumerate(zip(serial, threaded)):
+    for index, (left, right) in enumerate(zip(serial, threaded, strict=True)):
         np.testing.assert_array_equal(left.storages[0].data, right.storages[0].data)
         np.testing.assert_allclose(right.storages[0].data, _iq(index), atol=2**-15)
 

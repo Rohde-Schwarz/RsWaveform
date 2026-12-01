@@ -41,7 +41,7 @@ class Save(SaveInterface, NpzInterface):
         a real float (see :attr:`dtype`).
         """
         split = self.dtype is not None and self.dtype.kind == "f"
-        arrays: typing.Dict[str, typing.Any] = {
+        arrays: dict[str, typing.Any] = {
             "format": np.array(FORMAT_ID_SPLIT if split else FORMAT_ID),
             "count": np.array(len(datas.storages)),
         }
@@ -54,12 +54,10 @@ class Save(SaveInterface, NpzInterface):
                 arrays[f"iq_{index}"] = _complex_samples(samples, self.dtype)
             meta = storage.meta._items  # pylint: disable=W0212
             arrays[f"meta_{index}"] = np.array(meta_json.dumps(meta))
-        np.savez_compressed(file, **arrays)  # type: ignore
+        np.savez_compressed(file, **arrays)
 
 
-def _complex_samples(
-    samples: np.ndarray, dtype: typing.Optional[np.dtype]
-) -> np.ndarray:
+def _complex_samples(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
     """Return the samples as one complex array, without rounding them.
 
     Args:

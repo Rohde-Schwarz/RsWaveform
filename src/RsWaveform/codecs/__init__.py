@@ -66,10 +66,10 @@ class IdentityCodec:
 
 
 _LOCK = threading.RLock()
-_REGISTERED: typing.Dict[str, PayloadCodec] = {}
-_DISCOVERED: typing.Optional[typing.Dict[str, PayloadCodec]] = None
-_LOAD_FAILURES: typing.Tuple[str, ...] = ()  # from the last discovery
-_BUILTIN: typing.Dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
+_REGISTERED: dict[str, PayloadCodec] = {}
+_DISCOVERED: dict[str, PayloadCodec] | None = None
+_LOAD_FAILURES: tuple[str, ...] = ()  # from the last discovery
+_BUILTIN: dict[str, typing.Any] = {"WAVEFORM": IdentityCodec()}
 
 
 def _entry_points() -> typing.Iterable[typing.Any]:
@@ -103,13 +103,13 @@ def _validate(codec: typing.Any) -> PayloadCodec:
     return codec
 
 
-def _discover() -> typing.Dict[str, PayloadCodec]:
+def _discover() -> dict[str, PayloadCodec]:
     global _DISCOVERED, _LOAD_FAILURES
     if _DISCOVERED is not None:
         return _DISCOVERED
-    found: typing.Dict[str, PayloadCodec] = {}
-    owners: typing.Dict[str, str] = {}
-    failures: typing.List[str] = []
+    found: dict[str, PayloadCodec] = {}
+    owners: dict[str, str] = {}
+    failures: list[str] = []
     for entry in _entry_points():
         try:
             codec = _validate(entry.load())
@@ -163,7 +163,7 @@ def clear_codec_cache() -> None:
         _DISCOVERED = None
 
 
-def _load_named(key: str) -> typing.Optional[PayloadCodec]:
+def _load_named(key: str) -> PayloadCodec | None:
     """Load only the entry point named ``key`` and return it if it serves ``key``."""
     for entry in _entry_points():
         if entry.name.upper() != key:
@@ -177,7 +177,7 @@ def _load_named(key: str) -> typing.Optional[PayloadCodec]:
     return None
 
 
-def _find_plugin(key: str) -> typing.Optional[PayloadCodec]:
+def _find_plugin(key: str) -> PayloadCodec | None:
     if _DISCOVERED is None:
         named = _load_named(key)
         if named is not None:

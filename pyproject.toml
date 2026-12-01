@@ -60,6 +60,7 @@ max-complexity = 15
 
 [tool.ty.environment]
 python-version = "3.10"
+extra-paths = ["benchmarks", "tools"]
 
 [tool.ty.src]
 include = ["src", "tests"]

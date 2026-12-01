@@ -13,6 +13,7 @@ import pytest
 
 import RsWaveform
 from RsWaveform.errors import IqTarParseError, IqTarSpecWarning
+from RsWaveform.storage import Storage
 
 XML = """<?xml version="1.0" encoding="UTF-8"?>
 <RS_IQ_TAR_FileFormat fileFormatVersion="2">
@@ -166,7 +167,7 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
     wf = RsWaveform.IqTar()
     wf.parent_storage.storages = []
     for chan in chans:
-        storage = RsWaveform.storage.Storage()  # ty: ignore[possibly-missing-submodule]
+        storage = Storage()
         storage.data = chan
         storage.meta["clock"] = 1e6
         wf.parent_storage.add_storage(storage)
@@ -196,7 +197,7 @@ def _iqtar_with_channels(chans) -> RsWaveform.IqTar:
     wf = RsWaveform.IqTar()
     wf.parent_storage.storages = []
     for chan in chans:
-        storage = RsWaveform.storage.Storage()
+        storage = Storage()
         storage.data = chan
         storage.meta["clock"] = 1e6
         wf.parent_storage.add_storage(storage)
@@ -222,7 +223,7 @@ def test_legacy_block_layout_writer_stores_channels_one_after_another():
     back = RsWaveform.IqTar(
         file=buf, load_options={"legacy_block_layout": True}
     ).parent_storage
-    for original, loaded in zip(chans, back.storages):
+    for original, loaded in zip(chans, back.storages, strict=True):
         np.testing.assert_array_equal(loaded.data, original)
 
 

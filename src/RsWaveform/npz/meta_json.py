@@ -76,7 +76,7 @@ def _encode(value: typing.Any) -> typing.Any:
     raise TypeError(f"meta value of type {type(value).__name__} is not storable")
 
 
-def _encode_numeric_scalar(value: np.generic) -> typing.Dict[str, typing.Any]:
+def _encode_numeric_scalar(value: np.generic) -> dict[str, typing.Any]:
     """Encode a numpy bool, integer or float scalar as its value and dtype.
 
     The value is a JSON bool, integer or float. JSON stores integers exactly, and
@@ -95,7 +95,7 @@ def _encode_numeric_scalar(value: np.generic) -> typing.Dict[str, typing.Any]:
     return {_NPSCALAR: payload, "dtype": dtype.str}
 
 
-def _encode_array(value: np.ndarray) -> typing.Dict[str, typing.Any]:
+def _encode_array(value: np.ndarray) -> dict[str, typing.Any]:
     """Encode an array as its nested values plus the dtype string.
 
     Text stores the strings, datetime64 and timedelta64 store their int64 ticks

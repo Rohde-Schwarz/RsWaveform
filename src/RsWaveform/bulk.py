@@ -30,7 +30,7 @@ if typing.TYPE_CHECKING:
     from . import RsWaveform
 
 Job = typing.TypeVar("Job")
-Failure = typing.Tuple[int, Exception]
+Failure = tuple[int, Exception]
 
 
 class _WaveformItemData(typing.TypedDict):
@@ -55,10 +55,10 @@ class WaveformItem(_WaveformItemData, total=False):
 WriteItem = typing.Union[WaveformItem, "RsWaveform", ParentStorage]
 """A :class:`WaveformItem` or a waveform instance (RsWaveform or ParentStorage)."""
 
-WriteItems = typing.Union[
-    typing.Iterable[typing.Tuple[typing.Union[str, Path], WriteItem]],
-    typing.Mapping[typing.Union[str, Path], WriteItem],
-]
+WriteItems = (
+    typing.Iterable[tuple[str | Path, WriteItem]]
+    | typing.Mapping[str | Path, WriteItem]
+)
 """Pairs of ``(path, item)``, or a mapping from path to item."""
 
 
@@ -66,11 +66,11 @@ def write_many(
     items: WriteItems,
     *,
     workers: int = 1,
-    target_format: typing.Optional[str] = None,
-    scale: typing.Optional[float] = None,
-    gain: typing.Optional[float] = None,
+    target_format: str | None = None,
+    scale: float | None = None,
+    gain: float | None = None,
     rounding: str = "half_away",
-) -> typing.List[Path]:
+) -> list[Path]:
     """Write waveforms to files, one file per target, in any format.
 
     Each item is either a :class:`WaveformItem` (one segment with its meta data)
@@ -128,16 +128,16 @@ def write_many(
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
-    return typing.cast(typing.List[Path], values)
+    return typing.cast(list[Path], values)
 
 
 def read_many(
-    paths: typing.Iterable[typing.Union[str, Path]],
+    paths: typing.Iterable[str | Path],
     *,
     workers: int = 1,
-    target_format: typing.Optional[str] = None,
+    target_format: str | None = None,
     **load_options: typing.Any,
-) -> typing.List[ParentStorage]:
+) -> list[ParentStorage]:
     """Load waveform files of any format, one loader per file.
 
     Args:
@@ -174,7 +174,7 @@ def read_many(
     if failures:
         errors = [(index, listed[index], error) for index, error in failures]
         raise ReadManyError(errors, len(listed), values)
-    return typing.cast(typing.List[ParentStorage], values)
+    return typing.cast(list[ParentStorage], values)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -183,14 +183,14 @@ class _WriteOptions:
 
     code: float  # wv factor from resolve_wv_scale; unused by other formats
     scale: float  # full scale or ScalingFactor for iqw and iq.tar
-    gain: typing.Optional[float]
+    gain: float | None
     rounding: str
 
 
 def _write_options(
-    names: typing.List[str],
-    scale: typing.Optional[float],
-    gain: typing.Optional[float],
+    names: list[str],
+    scale: float | None,
+    gain: float | None,
     rounding: str,
 ) -> _WriteOptions:
     """Validate the options for the formats of one call and warn about ignored ones."""
@@ -239,7 +239,7 @@ def _save_staged(
         saver.save(str(staged), parent, options.scale, gain=options.gain)
 
 
-def _pairs_of(items: typing.Any) -> typing.List[typing.Tuple[typing.Any, typing.Any]]:
+def _pairs_of(items: typing.Any) -> list[tuple[typing.Any, typing.Any]]:
     """Return the ``(path, item)`` pairs of a call, checking their shape first."""
     if isinstance(items, Mapping):
         return list(items.items())
@@ -267,9 +267,9 @@ def _target_of(path: typing.Any) -> Path:
     return Path(path)
 
 
-def _check_duplicates(targets: typing.List[Path]) -> None:
+def _check_duplicates(targets: list[Path]) -> None:
     """Reject two items that name the same file, before any file is written."""
-    seen: typing.Set[str] = set()
+    seen: set[str] = set()
     for target in targets:
         key = os.path.normcase(os.path.abspath(target))
         if key in seen:
@@ -278,12 +278,12 @@ def _check_duplicates(targets: typing.List[Path]) -> None:
 
 
 def _check_iqw_segments(
-    targets: typing.List[Path],
-    names: typing.List[str],
-    parents: typing.List[ParentStorage],
+    targets: list[Path],
+    names: list[str],
+    parents: list[ParentStorage],
 ) -> None:
     """Reject a multi-segment waveform for an iqw target before any file is written."""
-    for target, name, parent in zip(targets, names, parents):
+    for target, name, parent in zip(targets, names, parents, strict=True):
         if name != "iqw":
             continue
         try:
@@ -361,9 +361,7 @@ def _save_wv(
         saver._write_mwv(str(staged), parent, options.code, options.rounding)
 
 
-def _format_names(
-    targets: typing.List[Path], target_format: typing.Optional[str]
-) -> typing.List[str]:
+def _format_names(targets: list[Path], target_format: str | None) -> list[str]:
     """Return the format name of each target; raise before any file is touched."""
     from .conversion import detect_format  # lazy: see _registry
 
@@ -377,7 +375,7 @@ def _format_names(
     return names
 
 
-def _registry() -> typing.Dict[str, typing.Tuple[typing.Any, typing.Any]]:
+def _registry() -> dict[str, tuple[typing.Any, typing.Any]]:
     """Return the format registry of :func:`RsWaveform.convert`.
 
     The import is deferred: the conversion module loads the format packages, and
@@ -398,7 +396,7 @@ def _run_many(
     jobs: typing.Iterable[Job],
     run: typing.Callable[[Job], typing.Any],
     workers: int,
-) -> typing.Tuple[typing.List[typing.Any], typing.List[Failure]]:
+) -> tuple[list[typing.Any], list[Failure]]:
     """Run ``run`` on every job, serially or on a thread pool.
 
     Every job is attempted, also after a failure. The result of job ``i`` is at
@@ -424,7 +422,7 @@ def _run_many(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             outcomes = list(pool.map(partial(_attempt, run), job_list))
     values = [value for value, _ in outcomes]
-    failures: typing.List[Failure] = [
+    failures: list[Failure] = [
         (index, error) for index, (_, error) in enumerate(outcomes) if error is not None
     ]
     return values, failures
@@ -432,7 +430,7 @@ def _run_many(
 
 def _attempt(
     run: typing.Callable[[Job], typing.Any], job: Job
-) -> typing.Tuple[typing.Any, typing.Optional[Exception]]:
+) -> tuple[typing.Any, Exception | None]:
     """Run one job and return its value, or the error it raised."""
     try:
         return run(job), None

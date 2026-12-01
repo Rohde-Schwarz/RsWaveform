@@ -219,7 +219,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _extract_meta(tags: dict, strict: bool = False) -> dict:
-        meta: typing.Dict[str, typing.Any] = {}
+        meta: dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
             if isinstance(value, bytes):
                 value = value.decode()
@@ -250,7 +250,7 @@ class Load(LoadInterface):
     def _members(tar) -> list:
         """List the archive members, refusing archives with too many of them."""
         members = []
-        names: typing.Set[str] = set()
+        names: set[str] = set()
         try:
             for member in tar:
                 members.append(member)
@@ -268,7 +268,7 @@ class Load(LoadInterface):
         return members
 
     @staticmethod
-    def _archive_size(tar) -> typing.Optional[int]:
+    def _archive_size(tar) -> int | None:
         stream = tar.fileobj
         try:
             position = stream.tell()
@@ -279,7 +279,7 @@ class Load(LoadInterface):
             return None
 
     @classmethod
-    def _open_checked(cls, tar, member, limit: typing.Optional[int] = None):
+    def _open_checked(cls, tar, member, limit: int | None = None):
         """Open a member after checking type, size limit and archive bounds.
 
         Sparse members would expand to their announced size in memory, and a
@@ -324,7 +324,7 @@ class Load(LoadInterface):
     # -- sample decoding ---------------------------------------------------------
 
     @staticmethod
-    def _sample_layout(meta: dict) -> typing.Tuple[str, int, str]:
+    def _sample_layout(meta: dict) -> tuple[str, int, str]:
         """Return the wire dtype, the bit depth and the format of the samples."""
         data_type = str(meta.get("datatype", "float32")).strip().lower()
         fmt = str(meta.get("format", "complex")).strip().lower()
@@ -342,7 +342,7 @@ class Load(LoadInterface):
         channels: int,
         dtype: typing.Any = np.complex64,
         legacy_block_layout: bool = False,
-    ) -> typing.List[np.ndarray]:
+    ) -> list[np.ndarray]:
         wire, bits, fmt = Load._sample_layout(meta)
         raw = np.frombuffer(content, dtype=wire)
         per_sample = 1 if fmt == "real" else 2

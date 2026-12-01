@@ -183,7 +183,7 @@ def test_load_in_chunks_calls_overridden_extract_iq_chunks():
 
     class ChunkLoad(wv.Load):
         @staticmethod
-        def _extract_iq_chunks(tags, nr_samples, samples_offset):  # type: ignore
+        def _extract_iq_chunks(tags, nr_samples, samples_offset):
             seen["bytes"] = len(tags["waveform"])
             return np.full(nr_samples, 7 + 0j, dtype=np.complex64)
 
@@ -261,7 +261,7 @@ def test_legacy_prepare_data_override_rejects_non_default_rounding():
 
     class LegacySave(WvSave):
         @staticmethod
-        def _prepare_data(data, scale=32768):  # type: ignore[override]
+        def _prepare_data(data, scale=32768):  # ty: ignore[incompatible-method-override]
             return WvSave._prepare_data(data, scale)
 
     parent = RsWaveform.ParentStorage()

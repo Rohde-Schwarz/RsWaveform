@@ -47,7 +47,7 @@ def _decode_text(value: bytes) -> str:
         return value.decode("latin-1")
 
 
-def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
+def _to_int(value: str | bytes, name: str = "tag") -> int:
     text = value.decode(errors="replace") if isinstance(value, bytes) else value
     try:
         return int(text)
@@ -62,7 +62,7 @@ def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
         raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
 
 
-def _to_count(value: typing.Union[str, bytes], name: str) -> int:
+def _to_count(value: str | bytes, name: str) -> int:
     """Parse a count or length tag; negative values are a parse error."""
     number = _to_int(value, name)
     if number < 0:
@@ -294,7 +294,7 @@ class Load(LoadInterface):
             return self._extract_iq(hook_tags)
         return decode_int16_iq(raw)
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from wv file."""
         with read_file_handle(file) as fp:
             tag_list, _, _, _, header = self._read_header(fp)
@@ -346,7 +346,7 @@ class Load(LoadInterface):
     # -- removed 0.5.x helpers, kept as deprecated shims ---------------------------
 
     @staticmethod
-    def _read_chunks(stream: typing.IO, separators: list) -> typing.Tuple[bytes, bytes]:
+    def _read_chunks(stream: typing.IO, separators: list) -> tuple[bytes, bytes]:
         """Split the stream at the first separator (0.5.x helper)."""
         _deprecated("_read_chunks")
         regex = ("(" + "|".join(separators) + ")").encode("utf-8")
@@ -366,7 +366,7 @@ class Load(LoadInterface):
         _deprecated("_create_regex_pattern")
         tok_regex = "|".join(
             rf"(?P<{pair[0].lower().replace(' ', '_').replace('.', '')}"
-            rf"{'_%s' % pair[1].replace(' ', '') if pair[1] != '' else ''}>"
+            rf"{'_' + pair[1].replace(' ', '') if pair[1] != '' else ''}>"
             rf"(?<={{{pair[0]}{pair[1]}:)\s{{0,1}}({pair[2]})(?=}}))"
             for pair in Load._get_regex_tokens()
         )
@@ -457,7 +457,7 @@ class Load(LoadInterface):
         return {}
 
     @staticmethod
-    def _waveform_from(tag_list: typing.List[Tag], content: typing.Any) -> dict:
+    def _waveform_from(tag_list: list[Tag], content: typing.Any) -> dict:
         """Return the payload bytes and encryption flag of the waveform tag."""
         for tag in tag_list:
             if tag.name in _WAVEFORM_TAGS:
@@ -637,7 +637,7 @@ def _decode_encrypted(tags: dict) -> bytes:
 
 def _read_exact(fp: typing.IO, size: int) -> bytes:
     """Read ``size`` bytes, retrying short reads; stop early only at end of file."""
-    parts: typing.List[bytes] = []
+    parts: list[bytes] = []
     remaining = size
     while remaining > 0:
         chunk = fp.read(remaining)

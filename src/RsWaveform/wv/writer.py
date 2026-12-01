@@ -54,7 +54,7 @@ class WvWriter:
         self,
         file: str | Path | typing.IO,
         *,
-        samples: typing.Optional[int] = None,
+        samples: int | None = None,
         scale: float | None = None,
         gain: float | None = None,
         rounding: str = "half_away",
@@ -84,8 +84,8 @@ class WvWriter:
         self._scale = code
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
-        self._target: typing.Optional[Path] = None
-        self._temp: typing.Optional[Path] = None
+        self._target: Path | None = None
+        self._temp: Path | None = None
         self._seekable = self._owns or self._can_seek(typing.cast(typing.IO, file))
         if samples is None and not self._seekable:
             raise ValueError("a non-seekable target needs 'samples' up front")
