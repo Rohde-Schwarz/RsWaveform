@@ -263,9 +263,7 @@ class Load(LoadInterface):
 
     @classmethod
     def _read_xml(cls, tar) -> bytes:
-        xml_members = [
-            m for m in cls._members(tar) if m.name.lower().endswith(".xml")
-        ]
+        xml_members = [m for m in cls._members(tar) if m.name.lower().endswith(".xml")]
         if not xml_members:
             raise IqTarParseError("the iq.tar archive contains no XML file")
         with cls._open_checked(tar, xml_members[0], _MAX_XML_BYTES) as handle:

@@ -205,9 +205,7 @@ def _doctype_variants():
         "doctype-only": doctype_only.encode(),
         "doctype-after-4096-bytes": late.encode(),
         "lowercase": bomb.replace("DOCTYPE", "doctype").encode(),
-        "utf16-late-doctype": (
-            prolog.format(enc="UTF-16") + late
-        ).encode("utf-16"),
+        "utf16-late-doctype": (prolog.format(enc="UTF-16") + late).encode("utf-16"),
     }
 
 
@@ -264,9 +262,7 @@ def _tar_without_xml(raw: bytes) -> io.BytesIO:
 
 _BAD_ARCHIVES = {
     "truncated-binary": lambda: make_tar(bytes(6), 2, xml=_xml()),
-    "channel-layout-mismatch": lambda: make_tar(
-        bytes(8), 2, xml=_xml(channels=3)
-    ),
+    "channel-layout-mismatch": lambda: make_tar(bytes(8), 2, xml=_xml(channels=3)),
     "unsupported-datatype": lambda: make_tar(bytes(8), 2, xml=_xml(dtype="int24")),
     "unsupported-format": lambda: make_tar(bytes(8), 2, xml=_xml(fmt="quaternion")),
     "unsupported-scaling-unit": lambda: make_tar(
@@ -274,7 +270,9 @@ _BAD_ARCHIVES = {
     ),
     "no-xml": lambda: _tar_without_xml(bytes(8)),
     "no-datafilename": lambda: make_tar(
-        bytes(8), 2, xml=_xml().replace("<DataFilename>d.complex.1ch.int16</DataFilename>", "")
+        bytes(8),
+        2,
+        xml=_xml().replace("<DataFilename>d.complex.1ch.int16</DataFilename>", ""),
     ),
 }
 
@@ -288,7 +286,7 @@ def test_crafted_archives_raise_iqtar_parse_error(case):
 
 
 def test_missing_mandatory_element_warns_and_strict_raises():
-    xml = _xml().replace("<Clock unit=\"Hz\">1000</Clock>\n", "")
+    xml = _xml().replace('<Clock unit="Hz">1000</Clock>\n', "")
     with pytest.warns(IqTarSpecWarning, match="Clock"):
         RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
     with pytest.raises(IqTarParseError, match="Clock"):

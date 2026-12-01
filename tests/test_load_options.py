@@ -55,5 +55,7 @@ def test_frombytes_forwards_options(reference_npz_file_name):
 
 
 def test_subclasses_accept_load_options(reference_iqtar_file_name):
-    wf = RsWaveform.IqTar(file=reference_iqtar_file_name, load_options={"strict": False})
+    wf = RsWaveform.IqTar(
+        file=reference_iqtar_file_name, load_options={"strict": False}
+    )
     assert len(wf.data[0]) > 0

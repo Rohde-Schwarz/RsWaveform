@@ -75,7 +75,9 @@ def test_mutated_wv_never_crashes_unexpectedly(seed, make_seed):
 
 @pytest.mark.parametrize("count", ["99999999999", "30000"])
 def test_huge_segment_count_never_exhausts_memory(count):
-    data = _mwv_seed().replace(b"MWV_SEGMENT_COUNT: 2", f"MWV_SEGMENT_COUNT: {count}".encode())
+    data = _mwv_seed().replace(
+        b"MWV_SEGMENT_COUNT: 2", f"MWV_SEGMENT_COUNT: {count}".encode()
+    )
     with pytest.raises(ValueError):
         RsWaveform.RsWaveform().frombytes(data)
 

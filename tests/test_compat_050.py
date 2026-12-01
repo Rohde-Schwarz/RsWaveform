@@ -120,19 +120,19 @@ def _mwv_comment_content() -> bytes:
     )
 
 
-@pytest.mark.parametrize(
-    "name, call",
-    [
-        ("_read_chunks", lambda: wv.Load._read_chunks(io.BytesIO(b"ab{WAVEFORM-1:#}"), ["{WAVEFORM"])),
-        ("_create_regex_pattern", lambda: wv.Load._create_regex_pattern()),
-        ("_get_regex_mwv_comment_tokens", lambda: wv.Load._get_regex_mwv_comment_tokens(2)),
-        ("_create_regex_mwv_comment_pattern", lambda: wv.Load._create_regex_mwv_comment_pattern(2)),
-        ("_extract_mwv_comments", lambda: wv.Load._extract_mwv_comments(2, {}, _mwv_comment_content())),
-    ],
-)  # fmt: skip
-def test_removed_050_helpers_are_deprecated_shims(name, call):
+_SHIM_ARGS: dict = {
+    "_read_chunks": lambda: (io.BytesIO(b"ab{WAVEFORM-1:#}"), ["{WAVEFORM"]),
+    "_create_regex_pattern": lambda: (),
+    "_get_regex_mwv_comment_tokens": lambda: (2,),
+    "_create_regex_mwv_comment_pattern": lambda: (2,),
+    "_extract_mwv_comments": lambda: (2, {}, _mwv_comment_content()),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_SHIM_ARGS))
+def test_removed_050_helpers_are_deprecated_shims(name):
     with pytest.warns(DeprecationWarning, match=name):
-        result = call()
+        result = getattr(wv.Load, name)(*_SHIM_ARGS[name]())
     assert result is not None
 
 
@@ -163,7 +163,7 @@ def test_load_in_chunks_calls_overridden_extract_iq_chunks():
 
     class ChunkLoad(wv.Load):
         @staticmethod
-        def _extract_iq_chunks(tags, nr_samples, samples_offset):  # type: ignore[override]
+        def _extract_iq_chunks(tags, nr_samples, samples_offset):  # type: ignore
             seen["bytes"] = len(tags["waveform"])
             return np.full(nr_samples, 7 + 0j, dtype=np.complex64)
 
