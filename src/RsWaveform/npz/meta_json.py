@@ -14,11 +14,14 @@ _BYTES = "__bytes__"
 _TUPLE = "__tuple__"
 _NDARRAY = "__ndarray__"
 _DICT = "__dict__"
-_MARKERS = frozenset({_DATETIME, _BYTES, _TUPLE, _NDARRAY, _DICT})
+_COMPLEX = "__complex__"  # Python complex, as [real, imag]
+_SCALAR = "__scalar__"  # numpy scalar, as a one-value array with its dtype
+_MARKERS = frozenset({_DATETIME, _BYTES, _TUPLE, _NDARRAY, _DICT, _COMPLEX, _SCALAR})
 _NUMERIC_KINDS = "biuf"  # bool, signed and unsigned integer, float
 _COMPLEX_KIND = "c"
 _TEXT_KINDS = "US"  # unicode and bytes strings
 _TIME_KINDS = "Mm"  # datetime64 and timedelta64, stored as int64 ticks
+_SCALAR_KINDS = _COMPLEX_KIND + _TIME_KINDS  # numpy scalars that keep their type
 _MAX_ITEMSIZE = 16
 _MAX_STRING_ITEMSIZE = 4096  # 1024 unicode characters or 4096 bytes per element
 _MAX_ARRAY_BYTES = 1 << 24  # decoded size of one text array, 16 MiB
@@ -57,8 +60,12 @@ def _encode(value: typing.Any) -> typing.Any:
         return {_DATETIME: value.isoformat()}
     if isinstance(value, np.ndarray):
         return _encode_array(value)
-    if isinstance(value, np.generic):
+    if isinstance(value, np.generic):  # before complex: np.complex128 subclasses it
+        if value.dtype.kind in _SCALAR_KINDS:
+            return {_SCALAR: _encode_array(np.asarray(value))}
         return _encode(value.item())
+    if isinstance(value, complex):
+        return {_COMPLEX: [value.real, value.imag]}
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     raise TypeError(f"meta value of type {type(value).__name__} is not storable")
@@ -96,10 +103,40 @@ def _decode(value: typing.Any) -> typing.Any:
             return base64.b64decode(value[_BYTES])
         if _DATETIME in value:
             return datetime.fromisoformat(value[_DATETIME])
+        if _COMPLEX in value:
+            return _decode_complex(value[_COMPLEX])
+        if _SCALAR in value:
+            return _decode_scalar(value[_SCALAR])
         if _NDARRAY in value:
             return _decode_array(value)
         return {key: _decode(item) for key, item in value.items()}
     return value
+
+
+def _decode_complex(payload: typing.Any) -> complex:
+    """Rebuild a Python complex from its ``[real, imag]`` pair."""
+    if not isinstance(payload, list) or len(payload) != 2:
+        raise ValueError("npz meta complex value needs a [real, imag] pair")
+    if not all(_is_real_number(part) for part in payload):
+        raise ValueError("npz meta complex value holds a non-number")
+    return complex(float(payload[0]), float(payload[1]))
+
+
+def _is_real_number(value: typing.Any) -> bool:
+    """Return True for JSON integers and floats, which bool is not."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _decode_scalar(payload: typing.Any) -> np.generic:
+    """Rebuild a complex or time numpy scalar with the dtype it was saved with."""
+    if not isinstance(payload, dict) or _NDARRAY not in payload:
+        raise ValueError("npz meta scalar needs an encoded value and dtype")
+    if _ndarray_dtype(payload).kind not in _SCALAR_KINDS:
+        raise ValueError("npz meta scalar must be complex or a time value")
+    array = _decode_array(payload)
+    if array.shape != ():
+        raise ValueError("npz meta scalar must hold exactly one value")
+    return typing.cast(np.generic, array[()])
 
 
 def _decode_array(value: dict) -> np.ndarray:

@@ -379,3 +379,30 @@ def test_load_meta_refuses_pickled_file_by_default(reference_npz_file_name):
 def test_load_in_chunks_refuses_pickled_file_by_default(reference_npz_file_name):
     with pytest.raises(ValueError, match="allow_pickle=True"):
         Load().load_in_chunks(reference_npz_file_name, 1, 0)
+
+
+def test_scalar_meta_round_trips_through_a_file_without_pickle(tmp_path):
+    meta = Meta(no_defaults=True)
+    meta["clock"] = 1e6
+    meta["phase"] = 0.5 - 0.25j
+    meta["gain_c64"] = np.complex64(0.25 + 0.5j)
+    meta["mark"] = np.datetime64("2024-01-02T03:04:05.000000001", "ns")
+    meta["span"] = np.timedelta64(-7, "ms")
+    meta["gap"] = np.timedelta64("NaT", "s")
+    storage = Storage()
+    storage.data = np.array([1 + 1j], dtype=np.complex64)
+    storage.meta = meta
+    parent = ParentStorage()
+    parent.storages = [storage]
+    path = str(tmp_path / "scalars.npz")
+    Save().save(path, parent)
+
+    loaded = Load().load(path).storages[0].meta
+    assert type(loaded["phase"]) is complex
+    assert type(loaded["gain_c64"]) is np.complex64
+    assert loaded["gain_c64"] == meta["gain_c64"]
+    assert loaded["mark"].dtype == np.dtype("M8[ns]")
+    assert loaded["mark"] == meta["mark"]
+    assert loaded["span"].dtype == np.dtype("m8[ms]")
+    assert loaded["span"] == meta["span"]
+    assert np.isnat(loaded["gap"]) and loaded["gap"].dtype == np.dtype("m8[s]")
