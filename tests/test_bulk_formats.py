@@ -40,9 +40,11 @@ def _load(path):
 
 
 def _assert_round_trip(path, expected):
-    # wv quantizes to int16; npz stores float16 by default; iqw and iq.tar are exact
-    atol = 2e-3 if _suffix(path.name) == ".npz" else 2**-15
-    np.testing.assert_allclose(_load(path).data, expected, atol=atol)
+    # npz keeps complex64 exactly; wv quantizes to int16, iqw and iq.tar store float32
+    if _suffix(path.name) == ".npz":
+        np.testing.assert_array_equal(_load(path).data, expected)
+    else:
+        np.testing.assert_allclose(_load(path).data, expected, atol=2**-15)
 
 
 @pytest.mark.parametrize("suffix", list(LOADERS))

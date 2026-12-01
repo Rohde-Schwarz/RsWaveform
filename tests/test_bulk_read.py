@@ -34,7 +34,7 @@ def test_read_many_returns_loaded_storages_in_input_order(tmp_path):
     results = RsWaveform.read_many(list(reversed(paths)))
     assert all(isinstance(result, ParentStorage) for result in results)
     for result, index in zip(results, [3, 2, 1, 0]):
-        np.testing.assert_allclose(result.storages[0].data, _iq(index), atol=2e-3)
+        np.testing.assert_allclose(result.storages[0].data, _iq(index), atol=2**-15)
 
 
 def test_read_many_threads_keep_the_order(tmp_path):

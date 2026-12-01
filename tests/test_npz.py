@@ -57,7 +57,123 @@ def test_saved_file_loads_without_opt_in(reference, meta, tmp_path):
     Save().save(path, _parent(reference, meta))
     loaded = Load().load(path)
     assert loaded.storages[0].meta == meta
-    assert np.allclose(loaded.storages[0].data, reference, atol=1e-3)
+    np.testing.assert_array_equal(loaded.storages[0].data, reference)
+
+
+def _random_samples(dtype, seed: int = 7) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    values = rng.standard_normal(64) + 1j * rng.standard_normal(64)
+    return values.astype(dtype)
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_default_round_trip_is_bit_exact(tmp_path, meta, dtype):
+    samples = _random_samples(dtype)
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(samples, meta))
+    loaded = Load().load(path).storages[0].data
+    assert loaded.dtype == dtype
+    np.testing.assert_array_equal(loaded, samples)
+
+
+def test_default_save_stores_one_complex_array_in_format_3(tmp_path, reference, meta):
+    path = tmp_path / "x.npz"
+    Save().save(str(path), _parent(reference, meta))
+    with np.load(path, allow_pickle=False) as content:
+        assert str(content["format"]) == "rswaveform-npz-3"
+        assert content["iq_0"].dtype == np.complex128
+        assert "i_0" not in content.files and "q_0" not in content.files
+
+
+def test_real_input_is_stored_as_complex64(tmp_path, meta):
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(np.array([0.5, -0.25]), meta))
+    loaded = Load().load(path).storages[0].data
+    assert loaded.dtype == np.complex64
+    np.testing.assert_array_equal(loaded, np.array([0.5, -0.25]))
+
+
+def test_explicit_complex_dtype_casts_the_samples(tmp_path, reference, meta):
+    path = tmp_path / "x.npz"
+    saver = Save()
+    saver.dtype = np.complex64
+    saver.save(str(path), _parent(reference, meta))
+    with np.load(path, allow_pickle=False) as content:
+        assert content["iq_0"].dtype == np.complex64
+    assert Load().load(str(path)).storages[0].data.dtype == np.complex64
+
+
+def test_explicit_float_dtype_still_writes_split_layout_format_2(
+    tmp_path, reference, meta
+):
+    path = tmp_path / "x.npz"
+    saver = Save()
+    saver.dtype = np.float16
+    saver.save(str(path), _parent(reference, meta))
+    with np.load(path, allow_pickle=False) as content:
+        assert str(content["format"]) == "rswaveform-npz-2"
+        assert "iq_0" not in content.files
+        assert content["i_0"].dtype == np.float16
+
+
+@pytest.mark.parametrize("dtype", [np.int16, np.bool_, object])
+def test_unsupported_save_dtype_is_rejected(dtype):
+    with pytest.raises(ValueError, match="dtype"):
+        Save().dtype = dtype
+
+
+@pytest.mark.parametrize(
+    ("dtype", "expected"),
+    [
+        (np.float16, np.complex64),
+        (np.float32, np.complex64),
+        (np.float64, np.complex128),
+    ],
+)
+def test_split_layout_file_loads_with_stored_precision(
+    tmp_path, reference, meta, dtype, expected
+):
+    path = str(tmp_path / "x.npz")
+    saver = Save()
+    saver.dtype = dtype
+    saver.save(path, _parent(reference, meta))
+    assert Load().load(path).storages[0].data.dtype == expected
+
+
+def test_format_2_file_written_before_loads_without_opt_in(tmp_path):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([0.25, 0.5], dtype=np.float32),
+        q_0=np.array([-0.75, 1.0], dtype=np.float32),
+        meta_0=np.array("{}"),
+    )
+    loaded = Load().load(path).storages[0].data
+    assert loaded.dtype == np.complex64
+    np.testing.assert_array_equal(loaded, np.array([0.25 - 0.75j, 0.5 + 1j]))
+
+
+def test_explicit_loader_dtype_is_honored(tmp_path, reference, meta):
+    path = str(tmp_path / "x.npz")
+    Save().save(path, _parent(reference, meta))
+    loader = Load()
+    loader.dtype = np.complex64
+    assert loader.load(path).storages[0].data.dtype == np.complex64
+
+
+def test_complex_layout_entry_must_hold_complex_values(tmp_path):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-3"),
+        count=np.array(1),
+        iq_0=np.array([1.0, 2.0]),
+        meta_0=np.array("{}"),
+    )
+    with pytest.raises(ValueError, match="complex"):
+        Load().load(path)
 
 
 def test_meta_with_bytes_tuples_and_datetime_round_trips(reference, tmp_path):
