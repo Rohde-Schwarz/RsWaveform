@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import typing
 from datetime import datetime
 
@@ -22,6 +23,15 @@ if typing.TYPE_CHECKING:
     from pathlib import Path
 
 _WRITE_BLOCK = 1 << 26  # 64 MiB per write call keeps single writes below 2 GiB
+_UNSAFE_TEXT = re.compile(r"[\x00-\x1f}]")
+
+
+def _text(name: str, value: typing.Any) -> str:
+    """Return a text tag value; `}` and control characters would end the tag."""
+    text = str(value)
+    if _UNSAFE_TEXT.search(text):
+        raise ValueError(f"{name} must not contain '}}' or control characters")
+    return text
 
 
 class Save(SaveInterface):
@@ -155,17 +165,19 @@ class Save(SaveInterface):
         type_data = data.meta.get("type", META_DEFAULTS["type"])
         if isinstance(type_data, tuple):
             type_data = type_data[0]
-        line = f"{{TYPE:{type_data}}}"
+        line = f"{{TYPE:{_text('type', type_data)}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
     def _write_copyright(file: typing.IO, data: Storage):
-        line = f"{{COPYRIGHT:{data.meta.get('copyright', META_DEFAULTS['copyright'])}}}"
+        copyright_text = _text("copyright", data.meta.get("copyright", META_DEFAULTS["copyright"]))
+        line = f"{{COPYRIGHT:{copyright_text}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
-        line = f"{{COMMENT:{data.meta.get('comment', META_DEFAULTS['comment'])}}}"
+        comment = _text("comment", data.meta.get("comment", META_DEFAULTS["comment"]))
+        line = f"{{COMMENT:{comment}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -369,7 +381,8 @@ class Save(SaveInterface):
     @staticmethod
     def _write_mwv_segment_comment(file: typing.IO, datas: typing.List[Storage]):
         for index, data in enumerate(datas):
-            line = f"{{MWV_SEGMENT{index}_COMMENT:{data.meta.get('comment')}}}"
+            comment = _text("segment comment", data.meta.get("comment"))
+            line = f"{{MWV_SEGMENT{index}_COMMENT:{comment}}}"
             file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -377,7 +390,7 @@ class Save(SaveInterface):
         file_names = []
         for data in datas:
             if "filename" in data.meta:
-                file_names.append(str(data.meta.get("filename", "")))
+                file_names.append(_text("filename", data.meta.get("filename", "")))
         if file_names:
             line = f"{{MWV_SEGMENT_FILES:{','.join(file_names)}}}"
             file.write(line.encode("utf-8"))
