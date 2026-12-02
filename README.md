@@ -292,6 +292,8 @@ $ tox -e test
 
 This will run all the tests for the package and report any issues or failures. Make sure that you have installed the necessary dependencies before running the tests.
 
+Code checks: `tox -e format` formats the code, `tox -e check` lints it, `tox -e types` runs ty, `tox -e security` runs bandit and pip-audit, and `tox -e sbom` writes the SBOM.
+
 ## Contributing
 
 - Author: Carsten Sauerbrey (<carsten.sauerbrey@rohde-schwarz.com>)
