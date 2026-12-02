@@ -21,8 +21,8 @@ from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
 from ..storage import Storage
-from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.clock import require_clock
+from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle
 from ..utility.samples import require_one_dimensional
 from .utility.array_to_bytes import pack_bool_array_to_bytes
@@ -220,9 +220,7 @@ class Save(SaveInterface):
             )
 
             self._write_mwv_clock(header, datas.storages)
-            self._write_mwv_segment_level_offs(
-                header, datas.storages, level_shift_db
-            )
+            self._write_mwv_segment_level_offs(header, datas.storages, level_shift_db)
             self._write_mwv_segment_comment(header, datas.storages)
             self._write_mwv_segment_files(header, datas.storages)
             head = header.getvalue()
@@ -289,7 +287,9 @@ class Save(SaveInterface):
         return rms, peak
 
     @staticmethod
-    def _write_level_offset(file: typing.IO, data: Storage, level_shift_db: float = 0.0):
+    def _write_level_offset(
+        file: typing.IO, data: Storage, level_shift_db: float = 0.0
+    ):
         def invert_values(value: typing.Any) -> typing.Any:
             if not np.isfinite(value):
                 return 0.0

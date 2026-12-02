@@ -329,7 +329,7 @@ _HUGE = "1" + "0" * 400  # a JSON integer that no float can hold
         '{"a": {"__ndarray__": [true], "dtype": "<i4"}}',
         '{"a": {"__ndarray__": [1], "dtype": "|b1"}}',
         '{"a": {"__ndarray__": [true, 2], "dtype": "<f8"}}',
-        '{"a": {"__complex__": [' + _HUGE + ', 0]}}',
+        '{"a": {"__complex__": [' + _HUGE + ", 0]}}",
         '{"a": {"__ndarray__": {"real": [' + _HUGE + '], "imag": [0]}, '
         '"dtype": "<c16"}}',
         '{"a": {"__ndarray__": {"real": [true], "imag": [0]}, "dtype": "<c16"}}',
