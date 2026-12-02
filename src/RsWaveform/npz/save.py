@@ -33,7 +33,7 @@ class Save(SaveInterface, NpzInterface):
         datas: ParentStorage,
         scale: float = 1.0,
         *,
-        gain: typing.Optional[float] = None,
+        gain: float | None = None,
     ) -> None:
         """Save waveform data to file.
 

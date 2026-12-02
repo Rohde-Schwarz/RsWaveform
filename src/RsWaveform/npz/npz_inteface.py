@@ -38,7 +38,7 @@ class NpzInterface:
         self._dtype = checked_dtype(value)
 
 
-def checked_dtype(value: typing.Optional[npt.DTypeLike]) -> typing.Optional[np.dtype]:
+def checked_dtype(value: npt.DTypeLike | None) -> np.dtype | None:
     """Return ``value`` as a numpy dtype that npz accepts, or None.
 
     Raises:

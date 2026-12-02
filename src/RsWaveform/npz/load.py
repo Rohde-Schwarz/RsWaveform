@@ -32,7 +32,7 @@ class Load(LoadInterface, NpzInterface):
         file: str | typing.IO | Path,
         allow_pickle: bool = False,
         *,
-        dtype: typing.Optional[npt.DTypeLike] = None,
+        dtype: npt.DTypeLike | None = None,
     ) -> ParentStorage:
         """Load waveform data from npz file.
 
