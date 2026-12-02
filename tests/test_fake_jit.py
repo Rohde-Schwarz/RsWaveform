@@ -5,7 +5,7 @@ from RsWaveform.utility.fake_jit import jit
 
 def test_jit_with_func():
     try:
-        import numba  # noqa F401
+        import numba  # noqa: F401
     except ImportError:
         pass
     else:
