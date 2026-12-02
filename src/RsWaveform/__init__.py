@@ -37,7 +37,7 @@ from .utility.dsp import (
     convert_to_db,
     normalize,
 )
-from .utility.integer_indexedproperty import IntegerIndexedProperty
+from .utility.indexed_access import IndexedAccessor
 from .wv.writer import WvWriter
 
 if typing.TYPE_CHECKING:
@@ -201,8 +201,8 @@ class RsWaveform:
         """Set the waveform filename."""
         self._parent_storage.filename = file_name
 
-    @IntegerIndexedProperty
-    def meta(self, index: int = 0) -> Meta:
+    @IndexedAccessor
+    def meta(self, index: int) -> Meta:
         """Get the waveform storage metadata."""
         return self._parent_storage.storages[index].meta
 
@@ -211,8 +211,13 @@ class RsWaveform:
         """Set the waveform storage metadata."""
         self._parent_storage.storages[index].meta = meta
 
-    @IntegerIndexedProperty
-    def data(self, index: int = 0) -> np.ndarray:
+    @meta.length
+    def _meta_length(self) -> int:
+        """Get the number of storages."""
+        return len(self._parent_storage.storages)
+
+    @IndexedAccessor
+    def data(self, index: int) -> np.ndarray:
         """Get the waveform IQ data."""
         return self._parent_storage.storages[index].data
 
@@ -220,6 +225,11 @@ class RsWaveform:
     def data_setter(self, index: int, data: np.ndarray) -> None:
         """Set the waveform storage IQ data."""
         self._parent_storage.storages[index].data = data
+
+    @data.length
+    def _data_length(self) -> int:
+        """Get the number of storages."""
+        return len(self._parent_storage.storages)
 
     @property
     def parent_storage(self) -> ParentStorage:
@@ -302,6 +312,25 @@ class IqTar(RsWaveform):
         """
         full_scale = 1.0 if scale is None else scale
         self.saver.save(file, self._parent_storage, full_scale, **options)
+
+
+def __getattr__(name: str) -> typing.Any:
+    """Return the deprecated ``IntegerIndexedProperty`` alias; other names raise.
+
+    The alias is not in ``__all__``. It emits a ``DeprecationWarning`` on each
+    access and is removed in 1.0.
+    """
+    if name == "IntegerIndexedProperty":
+        warnings.warn(
+            "RsWaveform.IntegerIndexedProperty is deprecated and will be removed in "
+            "1.0; use RsWaveform.utility.indexed_access.IndexedAccessor instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        from .utility.integer_indexedproperty import IntegerIndexedProperty
+
+        return IntegerIndexedProperty
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [

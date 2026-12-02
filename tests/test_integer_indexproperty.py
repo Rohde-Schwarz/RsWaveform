@@ -1,5 +1,6 @@
 import pytest
 
+import RsWaveform
 from RsWaveform.utility.integer_indexedproperty import IntegerIndexedProperty
 
 
@@ -14,6 +15,33 @@ class DummyClass:
     @content.setter
     def content_setter(self, index: int, value: int) -> None:
         self._list[index] = value
+
+
+def test_alias_emits_deprecation_warning():
+    with pytest.warns(DeprecationWarning, match="IntegerIndexedProperty"):
+        IntegerIndexedProperty(lambda self, index: index)
+
+
+def test_package_root_attribute_returns_alias_and_warns():
+    with pytest.warns(DeprecationWarning, match="IntegerIndexedProperty") as record:
+        alias = RsWaveform.IntegerIndexedProperty
+    assert alias is IntegerIndexedProperty
+    assert record[0].filename == __file__
+
+
+def test_package_root_from_import_returns_alias_and_warns():
+    with pytest.warns(DeprecationWarning, match="IntegerIndexedProperty"):
+        from RsWaveform import IntegerIndexedProperty as root_alias
+    assert root_alias is IntegerIndexedProperty
+
+
+def test_package_root_alias_is_not_in_all():
+    assert "IntegerIndexedProperty" not in RsWaveform.__all__
+
+
+def test_package_root_unknown_attribute_still_raises():
+    with pytest.raises(AttributeError):
+        _ = RsWaveform.does_not_exist
 
 
 def test_moduserindex_valid_integer():
@@ -37,3 +65,30 @@ def test_invalid_non_integer():
 
     with pytest.raises(ValueError, match="Just integer as keys allowed."):
         prop.content[1.5] = 5
+
+
+class Unsized:
+    """Third-party style class: setter, no length."""
+
+    def __init__(self):
+        self._list = [1, 2, 3]
+
+    @IntegerIndexedProperty
+    def content(self, index: int) -> int:
+        return self._list[index]
+
+    @content.setter
+    def content_setter(self, index: int, value: int) -> None:
+        self._list[index] = value
+
+
+def test_third_party_class_without_length_reads_writes_and_has_no_len():
+    unsized = Unsized()
+    unsized.content[1] = 20
+    assert unsized.content[1] == 20
+    with pytest.raises(TypeError):
+        len(unsized.content)
+    with pytest.raises(ValueError, match="Just integer"):
+        unsized.content["1"]
+    with pytest.raises(IndexError):
+        unsized.content[10]
