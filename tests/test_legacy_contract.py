@@ -26,6 +26,7 @@ from RsWaveform.wv.save import Save
 from ._wvhelp import make_wv_from_codes
 
 CODES = np.arange(8, dtype="<i2").reshape(-1, 2)
+RAW = CODES.astype("<i2").tobytes()
 EXPECTED = (CODES[:, 0] + 1j * CODES[:, 1]) / 32767
 CLOCK = 1e6
 FIXED_DATE = datetime(2026, 1, 1, 12, 0, 0)
@@ -58,12 +59,49 @@ class ThirdPartyLoad(Load):
         return Load._extract_iq(tags, dtype) * 0.5
 
 
+class TagsOnlyLoad(Load):
+    """Load class whose ``_extract_iq`` takes the tags only, as 0.6 code may."""
+
+    def _extract_iq(self, tags: dict) -> np.ndarray:  # ty: ignore[incompatible-method-override]
+        return Load._extract_iq(tags) * 0.5
+
+
+class RecordingLoad(Load):
+    """Load class that keeps the payload it receives in ``_extract_iq``."""
+
+    seen: bytes = b""
+
+    def _extract_iq(self, tags: dict) -> np.ndarray:  # ty: ignore[incompatible-method-override]
+        self.seen = bytes(tags["waveform"])
+        return Load._extract_iq(tags)
+
+
 class ThirdPartySave(Save):
     """Save class written against 0.6: ``_prepare_data`` has no rounding parameter."""
 
     @staticmethod
     def _prepare_data(data: Storage, scale: float = FULL_SCALE) -> np.ndarray:  # ty: ignore[incompatible-method-override]
         return Save._prepare_data(data, scale)
+
+
+class KwargsSave(Save):
+    """Save class whose ``_prepare_data`` forwards any keyword, including rounding."""
+
+    @staticmethod
+    def _prepare_data(  # ty: ignore[incompatible-method-override]
+        data: Storage, scale: float = FULL_SCALE, **kwargs
+    ) -> np.ndarray:
+        return Save._prepare_data(data, scale, **kwargs)
+
+
+class RoundingSave(Save):
+    """Save class whose ``_prepare_data`` names the rounding parameter."""
+
+    @staticmethod
+    def _prepare_data(
+        data: Storage, scale: float = FULL_SCALE, rounding: str = "half_away"
+    ) -> np.ndarray:
+        return Save._prepare_data(data, scale, rounding)
 
 
 class ZeroingSave(Save):
@@ -100,12 +138,19 @@ def _encrypted_wv(codes: np.ndarray) -> bytes:
     return header + f"{{WWAVEFORM-{len(masked) + 1}: #".encode() + masked + b"}"
 
 
-def _saved_bytes(save_cls) -> bytes:
+def _waveform(save_cls=Save) -> RsWaveform.RsWaveform:
+    """Return an RsWaveform holding EXPECTED with a fixed clock and date."""
     wf = RsWaveform.RsWaveform(save=save_cls)
     wf.data[0] = EXPECTED
     wf.meta[0]["clock"] = CLOCK
     wf.meta[0]["date"] = FIXED_DATE
-    return wf.tobytes()
+    return wf
+
+
+def _saved_bytes(save_cls, **options) -> bytes:
+    buffer = io.BytesIO()
+    _waveform(save_cls).save(buffer, **options)
+    return buffer.getvalue()
 
 
 @pytest.fixture
@@ -145,6 +190,25 @@ def test_load_subclass_override_receives_the_requested_dtype():
     assert wf.data[0].dtype == np.complex128
 
 
+def test_tags_only_override_is_called_at_the_default_dtype():
+    wf = RsWaveform.RsWaveform(load=TagsOnlyLoad)
+    wf.frombytes(make_wv_from_codes(CODES))
+    np.testing.assert_allclose(wf.data[0], 0.5 * EXPECTED, atol=1e-6)
+
+
+def test_tags_only_override_rejects_a_requested_dtype():
+    wf = RsWaveform.RsWaveform(load=TagsOnlyLoad)
+    with pytest.raises(TypeError, match="dtype"):
+        wf.frombytes(make_wv_from_codes(CODES), dtype=np.complex128)
+
+
+def test_overridden_load_hook_gets_the_payload_before_decryption(codec_entry_point):
+    loader = RecordingLoad()
+    loader.load(io.BytesIO(_encrypted_wv(CODES)))
+    assert loader.seen == _mask(RAW)
+    assert loader.seen != RAW
+
+
 # Legacy wv.Save subclass hooks
 
 
@@ -153,48 +217,58 @@ def test_save_subclass_with_legacy_prepare_signature_matches_stock_bytes():
 
 
 def test_save_subclass_prepare_output_replaces_the_payload():
-    wf = RsWaveform.RsWaveform(save=ZeroingSave)
-    wf.data[0] = EXPECTED
-    wf.meta[0]["clock"] = CLOCK
+    wf = _waveform(ZeroingSave)
     loaded = RsWaveform.RsWaveform()
     loaded.frombytes(wf.tobytes())
     np.testing.assert_array_equal(loaded.data[0], np.zeros_like(EXPECTED))
 
 
 def test_save_subclass_without_rounding_parameter_rejects_other_rounding():
-    wf = RsWaveform.RsWaveform(save=ThirdPartySave)
-    wf.data[0] = EXPECTED
-    wf.meta[0]["clock"] = CLOCK
     with pytest.raises(TypeError, match="rounding"):
-        wf.save(io.BytesIO(), rounding="half_even")
+        _waveform(ThirdPartySave).save(io.BytesIO(), rounding="half_even")
+
+
+def test_save_subclass_with_kwargs_accepts_a_non_default_rounding():
+    assert _saved_bytes(KwargsSave, rounding="half_even") == _saved_bytes(
+        Save, rounding="half_even"
+    )
+
+
+def test_save_subclass_with_explicit_rounding_accepts_a_non_default_rounding():
+    assert _saved_bytes(RoundingSave, rounding="half_even") == _saved_bytes(
+        Save, rounding="half_even"
+    )
 
 
 def test_save_subclass_can_mark_its_payload_encrypted_in_prepare_data():
-    wf = RsWaveform.RsWaveform(save=EncryptingSave)
-    wf.data[0] = EXPECTED
-    wf.meta[0]["clock"] = CLOCK
-    assert b"{WWAVEFORM-" in wf.tobytes()
+    assert b"{WWAVEFORM-" in _waveform(EncryptingSave).tobytes()
 
 
-def test_save_subclass_encrypted_payload_round_trips_through_the_codec(
-    codec_entry_point,
-):
-    wf = RsWaveform.RsWaveform(save=EncryptingSave)
-    wf.data[0] = EXPECTED
-    wf.meta[0]["clock"] = CLOCK
+def test_overridden_save_hook_skips_the_core_codec(codec_entry_point):
+    saved = _waveform(EncryptingSave).tobytes()
+    assert _mask(RAW) in saved  # masked exactly once, by the subclass
+    assert RAW not in saved  # the core did not encode the payload again
     loaded = RsWaveform.RsWaveform()
-    loaded.frombytes(wf.tobytes())
+    loaded.frombytes(saved)
     np.testing.assert_allclose(loaded.data[0], EXPECTED, atol=1e-6)
 
 
 # RsWaveform subclass
 
 
-def test_rswaveform_subclass_accepts_load_save_and_file_keywords(plain_wv_file):
+def test_rswaveform_subclass_accepts_load_and_file_keywords(plain_wv_file):
+    wf = ThirdPartyWaveform(load=ThirdPartyLoad, file=str(plain_wv_file))
+    np.testing.assert_allclose(wf.data[0], 0.5 * EXPECTED, atol=1e-6)
+
+
+def test_rswaveform_subclass_saves_through_its_save_keyword(plain_wv_file, tmp_path):
     wf = ThirdPartyWaveform(
         load=ThirdPartyLoad, save=ThirdPartySave, file=str(plain_wv_file)
     )
-    np.testing.assert_allclose(wf.data[0], 0.5 * EXPECTED, atol=1e-6)
+    out = tmp_path / "saved.wv"
+    wf.save(str(out))
+    reloaded = RsWaveform.RsWaveform(file=str(out))
+    np.testing.assert_allclose(reloaded.data[0], wf.data[0], atol=1e-4)
 
 
 def test_rswaveform_subclass_saves_through_its_save_class(tmp_path):
@@ -211,6 +285,7 @@ def test_rswaveform_subclass_saves_through_its_save_class(tmp_path):
 
 
 def test_codec_entry_point_group_name_is_frozen():
+    """The entry-point group name is public API; renaming it breaks plugins."""
     assert codecs.ENTRY_POINT_GROUP == "rswaveform.codecs"
 
 
@@ -227,9 +302,7 @@ def test_encrypted_file_loads_through_the_entry_point_codec(codec_entry_point):
 def test_default_save_encrypts_a_flagged_payload_and_the_file_reloads(
     codec_entry_point,
 ):
-    wf = RsWaveform.RsWaveform()
-    wf.data[0] = EXPECTED
-    wf.meta[0]["clock"] = CLOCK
+    wf = _waveform()
     wf.meta[0]["encryption_flag"] = True
     saved = wf.tobytes()
     assert b"{WWAVEFORM-" in saved
