@@ -94,7 +94,7 @@ def test_mwv_segments_keep_their_order_and_mode_tags(tmp_path):
     wf = RsWaveform.RsWaveform()
     wf.parent_storage.storages = []
     for level in (0.1, 0.9):
-        storage = RsWaveform.storage.Storage()  # ty: ignore[possibly-missing-submodule]
+        storage = RsWaveform.storage.Storage()
         storage.data = np.full(8, level + 0j, dtype=np.complex64)
         storage.meta["clock"] = 1e6
         wf.parent_storage.add_storage(storage)

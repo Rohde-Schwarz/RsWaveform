@@ -1,20 +1,29 @@
-"""A IndexedProperty that check for integer keys."""
+"""Deprecated alias of ``IndexedAccessor``, kept for backward compatibility."""
 
-from indexedproperty import IndexedProperty
+import typing
+import warnings
+
+from .indexed_access import IndexedAccessor
 
 
-class IntegerIndexedProperty(IndexedProperty):
-    """A IndexedProperty that check for integer keys."""
+class IntegerIndexedProperty(IndexedAccessor):
+    """Deprecated alias of ``IndexedAccessor``; use that class instead.
 
-    class _Trampoline(IndexedProperty._Trampoline):
-        def moduserindex(self, index=0):
-            """Modify user index."""
-            if not isinstance(index, int):
-                raise ValueError("Just integer as keys allowed.")
-            return super().moduserindex(index)
+    Creating an instance emits a ``DeprecationWarning``. The class will be removed
+    in 1.0.
+    """
 
-        def modindex(self, index=0):
-            """Modify index."""
-            if not isinstance(index, int):
-                raise ValueError("Just integer as keys allowed.")
-            return super().modindex(index)
+    def __init__(
+        self,
+        getter: typing.Callable[[typing.Any, int], typing.Any],
+        setter: typing.Callable[..., typing.Any] | None = None,
+        length: typing.Callable[..., int] | None = None,
+    ) -> None:
+        """Warn that the alias is deprecated and create the accessor."""
+        warnings.warn(
+            "IntegerIndexedProperty is deprecated and will be removed in 1.0; "
+            "use IndexedAccessor from RsWaveform.utility.indexed_access instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        super().__init__(getter, setter, length)

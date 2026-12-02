@@ -2,6 +2,27 @@
 
 ### Unreleased
 
+#### Added
+
+- `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
+  slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
+  item deletion raise `TypeError`.
+
+#### Changed
+
+- The `indexedproperty` dependency is dropped. `wf.data` and `wf.meta` use the new
+  `RsWaveform.utility.indexed_access.IndexedAccessor`. Out-of-range keys still raise
+  `IndexError`, with a message that includes the index and the number of items.
+
+#### Deprecated
+
+- `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` is replaced by
+  `IndexedAccessor`. Creating an `IntegerIndexedProperty`, or reading the name from the
+  package root, emits a `DeprecationWarning`. The name is not in `__all__`. It is removed in
+  1.0.
+- `bool` keys on `wf.data` and `wf.meta` still select storage 1 or 0 as in 0.5.x, and now
+  emit a `DeprecationWarning`. In 1.0 they raise `ValueError`; use an int.
+
 #### Fixed
 
 - Loading an encrypted `.wv` through a `wv.Load` subclass that overrides `_extract_iq` no
