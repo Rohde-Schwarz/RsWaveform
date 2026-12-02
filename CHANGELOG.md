@@ -171,6 +171,7 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 
 #### Added
 
+- Tested on Python 3.10 to 3.15.
 - Typed errors: `WvParseError`, `IqTarParseError` (both `ValueError`), warnings
   `WvSpecWarning` and `IqTarSpecWarning`; `strict=True` turns warnings into errors.
 - `meta["unknown_tags"]` keeps unknown wv tags as `(name, raw bytes)`.
