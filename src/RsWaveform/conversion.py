@@ -39,9 +39,9 @@ def convert(
 ) -> None:
     """Convert a waveform file to another format.
 
-    Sample values are carried over unchanged (full scale +-1.0 for wv). Formats
-    without metadata (iqw) get the 1 GHz default clock when the target needs one;
-    pass ``clock=...`` to set it. The wv and iq.tar savers warn about the default.
+    Sample values are carried over unchanged (full scale +-1.0 for wv). iqw files
+    store no clock: converting one to wv or iq.tar needs ``clock=...``, otherwise
+    ``ValueError`` is raised and no target file is written.
 
     Args:
         source: Input file.

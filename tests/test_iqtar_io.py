@@ -299,6 +299,25 @@ def test_element_order_deviation_warns_and_strict_raises():
         wf.load(make_tar(raw, 1, xml=xml), strict=True)
 
 
+def test_legacy_writer_element_order_is_accepted_silently():
+    legacy = XML.replace(
+        "<Name>test</Name>", "<Name>Python iq.tar Writer (iqdata.py)</Name>"
+    ).replace(
+        "</RS_IQ_TAR_FileFormat>",
+        "<DateTime>2023-03-01T10:19:37</DateTime>\n<Comment>old</Comment>\n"
+        "</RS_IQ_TAR_FileFormat>",
+    )
+    xml = legacy.format(
+        samples=1, fmt="complex", dtype="int16", scaling=1, channels=1,
+        binary="d.complex.1ch.int16",
+    )  # fmt: skip
+    raw = np.zeros(2, dtype="<i2").tobytes()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", IqTarSpecWarning)
+        RsWaveform.IqTar(file=make_tar(raw, 1, xml=xml))
+        RsWaveform.IqTar().load(make_tar(raw, 1, xml=xml), strict=True)
+
+
 def test_chunks_read_only_the_requested_window(reference_iqtar_file_name_huge):
     wf = RsWaveform.IqTar(
         file=reference_iqtar_file_name_huge, nr_samples=3, samples_offset=2
