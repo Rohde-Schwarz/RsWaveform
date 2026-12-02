@@ -30,7 +30,7 @@ def source(tmp_path):
 
 @pytest.fixture
 def failing_iqw_saver(monkeypatch):
-    formats = dict(conversion._FORMATS)
+    formats: dict[str, tuple[type, type]] = dict(conversion._FORMATS)
     formats["iqw"] = (iqw.Load, _PartialSaver)
     monkeypatch.setattr(conversion, "_FORMATS", formats)
 
