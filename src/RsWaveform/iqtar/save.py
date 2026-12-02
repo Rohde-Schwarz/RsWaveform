@@ -60,6 +60,19 @@ def _scaling_factor_text(scale: float) -> str:
     return repr(number)
 
 
+def _archive_mtime(moment: datetime) -> int:
+    """Return whole seconds since 1970 for the tar header, never negative.
+
+    Platforms such as Windows refuse to convert dates before 1970 to a
+    timestamp; those dates are stored as 0.
+    """
+    try:
+        seconds = moment.timestamp()
+    except (OSError, OverflowError, ValueError):
+        return 0
+    return max(0, int(seconds))
+
+
 def _writer_name(meta: typing.Any) -> str:
     from .. import __version__
 
@@ -230,10 +243,10 @@ class Save(SaveInterface):
         )
         xml = self._build_xml(data, data_type, binary_name, factor)
         date = data.storages[0].meta.get("date")
-        mtime = (date if isinstance(date, datetime) else data.timestamp).timestamp()
+        mtime = _archive_mtime(date if isinstance(date, datetime) else data.timestamp)
         with write_file_handle_tar(file) as tar:
             for name, payload in ((binary_name, binary), (xml_name, xml)):
                 info = tarfile.TarInfo(name)
                 info.size = len(payload)
-                info.mtime = int(mtime)
+                info.mtime = mtime
                 tar.addfile(info, io.BytesIO(payload))
