@@ -5,16 +5,22 @@ Values are shared, not copied, so mutable values such as ``marker`` and
 ``unknown_tags`` are the same objects on both sides.
 
 Each mapping raises ``ValueError`` instead of overwriting a key that already exists.
+``meta_to_legacy`` accepts ``WvsMeta`` values too: their ``mwv_*`` keys pass through
+unchanged.
 """
 
 from typing import Any, Literal, cast, overload
 
 from ..meta import Meta
-from .meta_types import IqTarMeta, IqwMeta, NpzMeta, WaveformMeta, WvMeta
+from .meta_types import IqTarMeta, IqwMeta, NpzMeta, WaveformMeta, WvMeta, WvsMeta
 
 
 @overload
 def meta_from_legacy(meta: Meta, fmt: Literal["wv"]) -> WvMeta: ...
+
+
+@overload
+def meta_from_legacy(meta: Meta, fmt: Literal["wvs"]) -> WvsMeta: ...
 
 
 @overload
@@ -32,15 +38,16 @@ def meta_from_legacy(meta: Meta, fmt: Literal["npz"]) -> NpzMeta: ...
 def meta_from_legacy(meta: Meta, fmt: str) -> WaveformMeta:
     """Return the typed metadata of a legacy ``Meta`` for the format ``fmt``.
 
+    ``fmt`` is ``wv`` for one wv segment and ``wvs`` for a multi-segment wv file.
     Every key is kept except the renamed ones. The renames depend on the format:
-    for ``iqtar``, ``scalingfactor`` becomes ``full_scale_volts``; for ``wv``, ``rms``
-    and ``peak`` become ``level_offs``, but only when both are present. ``iqw`` and
-    ``npz`` have no renames.
+    for ``iqtar``, ``scalingfactor`` becomes ``full_scale_volts``; for ``wv`` and
+    ``wvs``, ``rms`` and ``peak`` become ``level_offs``, but only when both are
+    present. ``iqw`` and ``npz`` have no renames.
     """
     typed: dict[str, Any] = dict(meta.items())
     if fmt == "iqtar":
         _rename(typed, "scalingfactor", "full_scale_volts")
-    elif fmt == "wv":
+    elif fmt in ("wv", "wvs"):
         _pack_level_offs(typed)
     return cast(WaveformMeta, typed)
 

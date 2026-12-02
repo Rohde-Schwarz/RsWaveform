@@ -21,11 +21,13 @@ from RsWaveform.meta import Meta
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 from RsWaveform.model.meta_types import (
     CommonMeta,
+    DefaultedMeta,
     IqTarMeta,
     IqwMeta,
     NpzMeta,
     WaveformMeta,
     WvMeta,
+    WvsMeta,
 )
 
 _HERE = os.path.realpath(os.path.dirname(__file__))
@@ -104,6 +106,23 @@ def test_round_trip_restores_meta_of_every_storage(path, load, fmt, warning):
     assert parent.storages
     for storage in parent.storages:
         assert meta_to_legacy(meta_from_legacy(storage.meta, fmt)) == storage.meta
+
+
+TYPED_BY_FORMAT = {"wv": WvMeta, "iqtar": IqTarMeta, "iqw": IqwMeta, "npz": NpzMeta}
+
+
+@pytest.mark.parametrize(("path", "load", "fmt", "warning"), ROUND_TRIP_CASES)
+def test_every_loaded_key_is_named_by_the_typed_model(path, load, fmt, warning):
+    # Audit check: a key that a loader stores must be named by the format's TypedDict.
+    with _expected_warning(warning):
+        parent = load(path)
+    multi_segment = fmt == "wv" and parent.number_of_storages() > 1
+    typed_fmt = "wvs" if multi_segment else fmt
+    typed = WvsMeta if multi_segment else TYPED_BY_FORMAT[fmt]
+    named = set(typing.get_type_hints(typed))
+    for storage in parent.storages:
+        unnamed = set(meta_from_legacy(storage.meta, typed_fmt)) - named
+        assert not unnamed, f"keys not named by {typed.__name__}: {sorted(unnamed)}"
 
 
 def test_wv_meta_replaces_rms_and_peak_with_level_offs():
@@ -317,51 +336,74 @@ def test_meta_to_legacy_maps_only_the_keys_that_are_present(meta, expected):
     assert dict(meta_to_legacy(meta).items()) == expected
 
 
+_DEFAULTED_KEYS = {
+    "comment",
+    "date",
+    "type",
+    "copyright",
+    "clock",
+    "samples",
+    "reflevel",
+    "control_length",
+    "control_list",
+    "marker",
+    "center_frequency",
+}
+
+
 @pytest.mark.parametrize(
     ("typed", "keys"),
     [
         pytest.param(CommonMeta, {"comment", "date"}, id="common"),
+        pytest.param(DefaultedMeta, _DEFAULTED_KEYS, id="defaulted"),
         pytest.param(
             WvMeta,
-            {
-                "comment",
-                "date",
-                "type",
-                "copyright",
-                "clock",
-                "samples",
-                "reflevel",
-                "control_length",
-                "control_list",
-                "marker",
+            _DEFAULTED_KEYS
+            | {
                 "encryption_flag",
                 "level_offs",
-                "mwv_segment_clock_mode",
-                "mwv_segment_level_mode",
+                "vector_max",
+                "marker_mode_1",
+                "marker_mode_2",
+                "marker_mode_3",
+                "marker_mode_4",
+                "scalingfactor",
                 "unknown_tags",
             },
             id="wv",
         ),
         pytest.param(
-            IqTarMeta,
-            {
-                "comment",
-                "date",
-                "copyright",
-                "clock",
-                "samples",
-                "center_frequency",
-                "full_scale_volts",
-                "datatype",
-                "format",
-                "name",
+            WvsMeta,
+            _DEFAULTED_KEYS
+            | {
+                "encryption_flag",
+                "level_offs",
+                "vector_max",
+                "marker_mode_1",
+                "marker_mode_2",
+                "marker_mode_3",
+                "marker_mode_4",
+                "scalingfactor",
+                "unknown_tags",
+                "mwv_segment_clock_mode",
+                "mwv_segment_level_mode",
             },
+            id="wvs",
+        ),
+        pytest.param(
+            IqTarMeta,
+            _DEFAULTED_KEYS
+            | {"full_scale_volts", "rms", "peak", "datatype", "format", "name"},
             id="iqtar",
         ),
-        pytest.param(IqwMeta, {"comment", "date", "clock", "samples"}, id="iqw"),
+        pytest.param(
+            IqwMeta,
+            _DEFAULTED_KEYS | {"scalingfactor", "rms", "peak"},
+            id="iqw",
+        ),
         pytest.param(
             NpzMeta,
-            {"comment", "date", "copyright", "clock", "samples"},
+            _DEFAULTED_KEYS | {"scalingfactor", "rms", "peak"},
             id="npz",
         ),
     ],
