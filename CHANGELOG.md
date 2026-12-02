@@ -42,6 +42,9 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   `ScalingFactor` 1 by default, because the samples already contain the factor. Before,
   a load and save round trip applied the factor again. Pass `scale` to write a factor
   without changing the samples.
+- wv samples are decoded at float32 precision in `load`, `load_in_chunks` and `frombytes`.
+  0.5.x decoded them through float16, which quantized them (0.19995117 where 0.6.0 reads
+  0.20001832). Expect differences in the last digits of loaded samples.
 - Multi-segment wv payloads are written in the order of `MWV_SEGMENT_START`; 0.5.x
   wrote them reversed. Files differ byte for byte.
 - `load_in_chunks` clamps `samples` and `offset` to the file instead of raising; negative
