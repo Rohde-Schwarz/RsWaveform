@@ -202,15 +202,41 @@ def _decode_array(value: dict) -> np.ndarray:
         _check_text_items(items, dtype)
         return np.array(items, dtype=dtype)
     if dtype.kind in _TIME_KINDS:
-        return np.array(items, dtype=np.int64).astype(dtype)
-    return np.array(items, dtype=dtype)
+        _check_leaves(items, "i", dtype)
+        return _convert(lambda: np.array(items, dtype=np.int64).astype(dtype), dtype)
+    _check_leaves(items, dtype.kind, dtype)
+    return _convert(lambda: np.array(items, dtype=dtype), dtype)
+
+
+def _check_leaves(items: typing.Any, kind: str, dtype: np.dtype) -> None:
+    """Refuse JSON values of another type than the dtype kind needs.
+
+    numpy converts ``1.9`` to the integer 1 and ``true`` to 1 without a word, so
+    the JSON type is checked before the conversion.
+    """
+    for leaf in _leaves(items):
+        if not _fits_numeric_kind(leaf, kind):
+            raise ValueError(
+                f"npz meta array of dtype {dtype.str} holds a "
+                f"{type(leaf).__name__} value"
+            )
+
+
+def _convert(make: typing.Callable[[], np.ndarray], dtype: np.dtype) -> np.ndarray:
+    """Build the array; a value out of the range of the dtype is a ValueError."""
+    try:
+        return make()
+    except OverflowError as exc:
+        raise ValueError(f"npz meta values are out of range for {dtype.str}") from exc
 
 
 def _complex_array(payload: typing.Any, dtype: np.dtype) -> np.ndarray:
     if not isinstance(payload, dict) or set(payload) != {"real", "imag"}:
         raise ValueError("npz meta complex array needs 'real' and 'imag' lists")
-    real = np.array(payload["real"], dtype=np.float64)
-    imag = np.array(payload["imag"], dtype=np.float64)
+    _check_leaves(payload["real"], "f", dtype)
+    _check_leaves(payload["imag"], "f", dtype)
+    real = _convert(lambda: np.array(payload["real"], dtype=np.float64), dtype)
+    imag = _convert(lambda: np.array(payload["imag"], dtype=np.float64), dtype)
     if real.shape != imag.shape:
         raise ValueError("npz meta complex array has real and imag of other shapes")
     out = np.empty(real.shape, dtype=np.complex128)
@@ -280,7 +306,7 @@ def loads(text: str) -> dict:
     """
     try:
         decoded = _decode(json.loads(text))
-    except (AttributeError, TypeError, RecursionError) as exc:
+    except (AttributeError, TypeError, OverflowError, RecursionError) as exc:
         raise ValueError(f"malformed npz meta data: {exc}") from exc
     if not isinstance(decoded, dict):
         raise ValueError("npz meta data must be a JSON object")
