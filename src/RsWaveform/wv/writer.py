@@ -11,9 +11,14 @@ from pathlib import Path
 import numpy as np
 
 from ..errors import EncryptionNotSupportedError
-from ..formats.int16_iq import encode_int16_iq, resolve_wv_scale
+from ..formats.int16_iq import (
+    encode_int16_iq,
+    gain_level_shift_db,
+    resolve_wv_scale,
+)
 from ..parent_storage import ParentStorage
 from ..storage import Storage
+from ..utility.samples import require_one_dimensional
 from .save import Save
 
 _RESERVE_EXTRA = 128
@@ -82,6 +87,7 @@ class WvWriter:
         self._parent = ParentStorage()
         self._declared = samples
         self._scale = code
+        self._level_shift = gain_level_shift_db(gain)
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
         self._target: Path | None = None
@@ -146,6 +152,7 @@ class WvWriter:
         if self._closed:
             raise ValueError("writer is closed")
         samples = np.asarray(chunk)
+        require_one_dimensional(samples)
         if samples.size == 0:
             return
         if self._declared is not None and self._count + samples.size > self._declared:
@@ -176,8 +183,11 @@ class WvWriter:
                 meta = self._storage.meta
                 if not self._level_known():
                     rms = math.sqrt(self._power / self._count) if self._count else 0.0
-                    meta["peak"] = -20 * math.log10(self._peak) if self._peak else 0.0
-                    meta["rms"] = -20 * math.log10(rms) if rms else 0.0
+                    shift = self._level_shift
+                    meta["peak"] = (
+                        -(20 * math.log10(self._peak) + shift) if self._peak else 0.0
+                    )
+                    meta["rms"] = -(20 * math.log10(rms) + shift) if rms else 0.0
                 end = self._fp.tell()
                 self._fp.seek(self._origin)
                 self._fp.write(self._build(self._count, self._count * 4))

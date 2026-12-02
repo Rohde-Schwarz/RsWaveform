@@ -112,10 +112,27 @@ class Load(LoadInterface):
         return parent_storage
 
     def load_in_chunks(
-        self, file: str | typing.IO | Path, samples: int, offset: int
+        self,
+        file: str | typing.IO | Path,
+        samples: int,
+        offset: int,
+        *,
+        strict: bool = False,
     ) -> ParentStorage:
-        """Load chunk iq tar data from file."""
-        parent_storage = self._read_in_chunks(file, samples, offset)
+        """Load chunk iq tar data from file.
+
+        Args:
+            file: Path or binary stream.
+            samples: Number of samples to read.
+            offset: Index of the first sample to read.
+            strict: Raise ``IqTarParseError`` on spec deviations instead of warning.
+
+        Raises:
+            ValueError: If ``samples`` or ``offset`` is negative.
+        """
+        if samples < 0 or offset < 0:
+            raise ValueError("samples and offset must not be negative")
+        parent_storage = self._read_in_chunks(file, samples, offset, strict)
         if isinstance(file, str):
             parent_storage.filename = file
         return parent_storage
@@ -373,13 +390,6 @@ class Load(LoadInterface):
             result.append(out)
         return result
 
-    @staticmethod
-    def _scale_data(data: np.ndarray, meta: dict) -> np.ndarray:
-        scaling_factor = meta.get("scalingfactor", 1)
-        if scaling_factor != 1:
-            data = float(scaling_factor) * data
-        return data
-
     def _read(
         self,
         file: str | typing.IO | Path,
@@ -433,10 +443,13 @@ class Load(LoadInterface):
         file: str | typing.IO | Path,
         nr_samples: int,
         samples_offset: int,
+        strict: bool = False,
     ) -> ParentStorage:
         with read_file_handle_tar(file) as tar:
-            tags = self._split_data_via_tags(self._read_xml(tar))
-            meta = self._extract_meta(tags)
+            tags = self._split_data_via_tags(self._read_xml(tar), strict)
+            meta = self._extract_meta(tags, strict)
+            if meta.get("scalingfactor") == 0:
+                _report("iq.tar ScalingFactor must not be zero", strict)
             if meta.pop("numberofchannels", 1) > 1:
                 raise ValueError("Reading in chunks only supported for single channel!")
             binary_file_name = meta.pop("datafilename", None)

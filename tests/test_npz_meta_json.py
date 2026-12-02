@@ -312,3 +312,36 @@ def test_wide_float_scalar_is_refused_when_saving():
 def test_malformed_numeric_scalar_meta_raises_value_error(text):
     with pytest.raises(ValueError):
         meta_json.loads('{"a": ' + text + "}")
+
+
+_HUGE = "1" + "0" * 400  # a JSON integer that no float can hold
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"a": {"__ndarray__": [' + _HUGE + '], "dtype": "<f8"}}',
+        '{"a": {"__ndarray__": [' + _HUGE + '], "dtype": "<i8"}}',
+        '{"a": {"__ndarray__": [300], "dtype": "|u1"}}',
+        '{"a": {"__ndarray__": [-1], "dtype": "|u1"}}',
+        '{"a": {"__ndarray__": [1.9], "dtype": "<i8"}}',
+        '{"a": {"__ndarray__": [[1], [2.5]], "dtype": "<i4"}}',
+        '{"a": {"__ndarray__": [true], "dtype": "<i4"}}',
+        '{"a": {"__ndarray__": [1], "dtype": "|b1"}}',
+        '{"a": {"__ndarray__": [true, 2], "dtype": "<f8"}}',
+        '{"a": {"__complex__": [' + _HUGE + ", 0]}}",
+        '{"a": {"__ndarray__": {"real": [' + _HUGE + '], "imag": [0]}, '
+        '"dtype": "<c16"}}',
+        '{"a": {"__ndarray__": {"real": [true], "imag": [0]}, "dtype": "<c16"}}',
+    ],
+)
+def test_malformed_numeric_array_meta_raises_value_error(text):
+    with pytest.raises(ValueError):
+        meta_json.loads(text)
+
+
+def test_integer_array_payload_round_trips_exactly():
+    values = np.array([0, 7, 255], dtype=np.uint8)
+    restored = meta_json.loads(meta_json.dumps({"a": values}))["a"]
+    assert restored.dtype == np.uint8
+    np.testing.assert_array_equal(restored, values)

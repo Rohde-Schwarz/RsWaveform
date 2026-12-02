@@ -7,8 +7,8 @@ or from the ``target_format`` argument. The savers come from the same registry.
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
-import tempfile
 import typing
 import warnings
 from collections.abc import Mapping
@@ -20,11 +20,13 @@ from pathlib import Path
 import numpy as np
 
 from .errors import ReadManyError, WriteManyError
-from .formats.int16_iq import resolve_wv_scale
+from .formats.int16_iq import gain_level_shift_db, resolve_wv_scale
 from .iqw.save import check_single_segment
 from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
 from .storage import Storage
+from .utility.file_handling import replace_with_staged
+from .utility.samples import require_one_dimensional
 
 if typing.TYPE_CHECKING:
     from . import RsWaveform
@@ -87,8 +89,8 @@ def write_many(
         target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item. If
             omitted, each file's format comes from its suffix.
         scale: Per format: the deprecated full scale for wv, the full-scale voltage
-            (``ScalingFactor``) for iq.tar. iqw and npz store neither and ignore it
-            with a warning.
+            (``ScalingFactor``, positive and finite) for iq.tar. iqw and npz store
+            neither and ignore it with a warning.
         gain: Factor in (0, 1] for wv (see :meth:`wv.Save.save`). iqw, iq.tar and npz
             store no gain and ignore it with a warning.
         rounding: Tie handling of wv samples. Other formats ignore it with a
@@ -103,8 +105,10 @@ def write_many(
             a pair is not ``(path, item)``, an item is neither a ``WaveformItem``
             nor a waveform instance (or has unknown or missing keys), two items name
             the same path, ``gain`` (wv) is outside (0, 1] or given with ``scale``,
-            or an iqw target gets a waveform with more than one segment. Nothing is
-            written in these cases.
+            ``scale`` for an iq.tar target is not positive and finite, or an iqw
+            target gets a waveform with more than one segment. These cases are
+            checked before the first file is written, so nothing is written in them.
+            Errors found while writing a file are reported as ``WriteManyError``.
         WriteManyError: One or more items could not be written. Every item is still
             processed and the successful files stay written. A failed target gets no
             partial file and keeps the content it had before, if any. ``errors``
@@ -196,6 +200,8 @@ def _write_options(
     """Validate the options for the formats of one call and warn about ignored ones."""
     code = resolve_wv_scale(scale, gain) if "wv" in names else 1.0
     full_scale = 1.0 if scale is None else float(scale)
+    if "iqtar" in names and not (math.isfinite(full_scale) and full_scale > 0):
+        raise ValueError("iq.tar scale must be a positive, finite number")
     if "npz" in names:
         warn_gain_and_scale_ignored("npz", full_scale, gain)
     if rounding != "half_away" and any(name != "wv" for name in names):
@@ -210,19 +216,13 @@ def _write_options(
 def _save_target(
     name: str, target: Path, parent: ParentStorage, options: _WriteOptions
 ) -> None:
-    """Write one file through a temporary directory, then move it into place.
+    """Write one file through a staged copy, then move it into place.
 
-    The temporary directory sits next to the target, on the same file system, so
-    ``os.replace`` stays atomic. It keeps the target's file name, because some savers
-    derive names inside the file from it. The directory is removed on success and on
-    failure, so the target keeps its old content or does not exist.
+    See :func:`~RsWaveform.utility.file_handling.replace_with_staged`.
     """
-    with tempfile.TemporaryDirectory(
-        dir=target.parent, prefix=".rswaveform-", ignore_cleanup_errors=True
-    ) as stage:
-        staged = Path(stage) / target.name
-        _save_staged(name, staged, parent, options)
-        os.replace(staged, target)
+    replace_with_staged(
+        target, lambda staged: _save_staged(name, staged, parent, options)
+    )
 
 
 def _save_staged(
@@ -314,6 +314,8 @@ def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
         )
     if parent.number_of_storages() == 0:
         raise ValueError("waveform instance has no segment to write")
+    for segment in parent.storages:
+        require_one_dimensional(segment.data)
     return parent
 
 
@@ -334,6 +336,7 @@ def _parent_of_item(
         raise ValueError(
             f"WaveformItem 'data' must be a numpy array, got {_describe(samples)}"
         )
+    require_one_dimensional(samples)
     meta = item.get("meta", {})
     if not isinstance(meta, Mapping):
         raise ValueError(
@@ -355,10 +358,11 @@ def _save_wv(
     The wv saver's ``save`` takes the scale that the options already resolved, so
     the single-segment and multi-segment writers are called directly with it.
     """
+    shift = gain_level_shift_db(options.gain)
     if parent.number_of_storages() == 1:
-        saver._write(str(staged), parent, options.code, options.rounding)
+        saver._write(str(staged), parent, options.code, options.rounding, shift)
     else:
-        saver._write_mwv(str(staged), parent, options.code, options.rounding)
+        saver._write_mwv(str(staged), parent, options.code, options.rounding, shift)
 
 
 def _format_names(targets: list[Path], target_format: str | None) -> list[str]:
