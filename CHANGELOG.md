@@ -45,6 +45,9 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
 - wv samples are decoded at float32 precision in `load`, `load_in_chunks` and `frombytes`.
   0.5.x decoded them through float16, which quantized them (0.19995117 where 0.6.0 reads
   0.20001832). Expect differences in the last digits of loaded samples.
+- Samples outside [-1, 1] are clipped to the int16 codes when saved: values above +1.0
+  store 32767 and values below -1.0 store -32768. Loading does not clip to +-1.0, so code
+  -32768 loads as -1.0000305 (32768 / 32767).
 - Multi-segment wv payloads are written in the order of `MWV_SEGMENT_START`; 0.5.x
   wrote them reversed. Files differ byte for byte.
 - `load_in_chunks` clamps `samples` and `offset` to the file instead of raising; negative
