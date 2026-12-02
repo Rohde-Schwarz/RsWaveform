@@ -25,6 +25,36 @@ file only adds what is specific to agents.
 - Run `tox -e lint` and `tox -e test` before every commit, `tox -e format` if lint
   reports formatting.
 
+## Reviewing
+
+Review a pull request against its issue or description, not against its own code. The
+checklist in CONTRIBUTING.md applies; in addition:
+
+- **Verify before reporting.** Reproduce each finding with a snippet or test you ran.
+  Drop findings you could not confirm. Report file, line, evidence and a fix.
+- **Classify** each finding: showstopper (data corruption, security hole, cannot
+  release), blocker (wrong behavior in a supported use case), major (breaking change
+  without CHANGELOG entry or deprecation, missing test for new behavior, wrong docs on
+  the PyPI page), minor (style, naming, wording).
+- **Check these risks in every change to a format package:**
+  - Byte identity: files saved before and after the change match, or the difference
+    is intended and listed under "Breaking changes".
+  - Sample scaling and clipping (wv full scale 32767, `gain`, iq.tar `ScalingFactor`),
+    clock handling (default 1 GHz with warning, invalid clocks raise), segment and
+    channel order, metadata round trip.
+  - Files written by 0.5.x still load; files written now load in 0.5.x where the
+    format allows it.
+  - Untrusted input: size and count limits, no pickle by default, no extraction to
+    disk, malformed files raise the documented parse error.
+  - Failed saves leave no partial file; shared state (codec registry, bulk thread
+    pool) stays thread-safe.
+- **Check the tests:** they would fail without the change, test behavior from the
+  spec, and are deterministic.
+- **Run the README examples** touched by the change against `tests/data`.
+- For large pull requests, review in parallel units (one agent per format package or
+  per few hundred changed lines) and let a final pass deduplicate and re-verify the
+  findings.
+
 ## Repository hygiene
 
 - This repository is public. Do not commit or post (in code, docs, commit messages or
