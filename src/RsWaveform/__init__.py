@@ -145,7 +145,7 @@ class RsWaveform(object):
     ) -> None:
         """Load a chunk of a waveform file with a set loader class.
 
-        ``options`` are forwarded to the loader.
+        ``options`` (for example ``strict=True``) are forwarded to the loader.
         """
         self._parent_storage = self.loader.load_in_chunks(
             file, nr_samples, samples_offset, **options

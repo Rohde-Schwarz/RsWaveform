@@ -248,10 +248,19 @@ class Load(LoadInterface):
         file: typing.Union[str, typing.IO, Path],
         samples: int,
         offset: int,
+        *,
+        strict: bool = False,
     ) -> ParentStorage:
         """Load chunk waveform data from file.
 
         ``samples`` and ``offset`` larger than the file are clamped to its end.
+        The header tags read before the waveform are checked as in ``load``.
+
+        Args:
+            file: Path or binary stream.
+            samples: Number of samples to read.
+            offset: Index of the first sample to read.
+            strict: Raise ``WvParseError`` on spec deviations instead of warning.
         """
         if samples < 0 or offset < 0:
             raise ValueError("samples and offset must not be negative")
@@ -280,6 +289,7 @@ class Load(LoadInterface):
                 if len(raw) < samples * 4:
                     raw += _read_exact(fp, samples * 4 - len(raw))
         tags = self._tags_from(tag_list, header)
+        self._validate_header(tag_list, tags, strict)
         mwv_segment_count = _to_count(
             tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
         )
