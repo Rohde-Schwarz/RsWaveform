@@ -8,9 +8,10 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
 
 - Python 3.9 is no longer supported.
 - The default full scale of `save()` is 32767 instead of 32768, so every default wv save
-  writes different sample codes. For the 0.5.x bytes, use `save(..., scale=32768,
+  writes different sample codes. For the 0.5.x sample codes, use `save(..., scale=32768,
   rounding="half_even")`; `scale` is deprecated (see Deprecated). This recipe reproduces
-  the 0.5.x bytes from the original float input (`codes / 32768`). Re-saving data loaded
+  the 0.5.x sample codes from the original float input (`codes / 32768`). The whole file
+  can differ, because LEVEL OFFS, padding and DATE are not reproduced. Re-saving data loaded
   from a 0.5.x file shifts the codes by 1 LSB, because the loader already applies the
   32767 full scale. `Iqw` and `IqTar` write the samples unchanged.
 - npz files are written as plain arrays and JSON meta data. 0.5.x and older versions
@@ -22,9 +23,6 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   so npz files are larger than before. Files in the earlier split layout (`i_<n>`/`q_<n>`,
   `rswaveform-npz-2`) and 0.5.x files still load, with their stored precision. To write the
   float16 layout again, set `dtype=np.float16` on the saver; it writes `rswaveform-npz-2`.
-- npz meta data loads numpy bool, integer and float scalars as numpy scalars of their saved
-  dtype, such as `np.float32`, not as Python values. If your code expects Python types,
-  convert them with `float()`, `int()` or `bool()`.
 - Bulk: `write_many` and `read_many` select the format with `target_format=`, as
   `convert` does. `write_many` takes `(path, item)` pairs or a mapping from path to item,
   where an item is a `WaveformItem` (`{"data": samples, "meta": {...}}`) or a waveform
@@ -63,7 +61,7 @@ Read this list before upgrading from 0.5.x. Each item names the workaround.
   Filter them with `warnings.filterwarnings("ignore", category=RsWaveform.WvSpecWarning)`,
   or pass `strict=True` to raise instead.
 - `save()` of the base class with an `Iqw` or `IqTar` saver no longer divides the samples
-  by the wv full scale of 32767. iqw stores neither `gain` nor `scale`, so values other
+  by the int16 full scale (32768 in 0.5.x). iqw stores neither `gain` nor `scale`, so values other
   than 1 are ignored with a `UserWarning`. iq.tar ignores `gain` the same way and writes
   `scale` as its full-scale voltage.
 - iqw holds one segment. Saving a waveform with more than one segment to `.iqw` (`Iqw.save`,
@@ -123,12 +121,15 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - wv samples use the specified full scale: +-1.0 maps to +-32767. 0.5.x loaded with
   32767 but saved with 32768, so loading and saving a file changed up to 53,247 of
   the 65,536 sample codes by up to 8 LSB. `save(..., scale=32768)` together with
-  `rounding="half_even"` reproduces the 0.5.x bytes; `scale` is deprecated, see
+  `rounding="half_even"` reproduces the 0.5.x sample codes; `scale` is deprecated, see
   Deprecated.
 - Level calculations (`calculate_peak`, `calculate_rms`, `LEVEL OFFS`) no longer round
   through float16.
 - npz no longer rounds samples through float16 by default. complex64 and complex128
-  samples round-trip bit-exactly (see Breaking changes for the file layout).
+  samples round-trip bit-exactly (see Breaking changes for the file layout). Files saved
+  from complex128 load as complex128.
+- npz meta data restores numpy bool, integer and float scalars with their saved dtype,
+  as 0.5.x pickles did.
 - Multi-segment waveforms keep their segment order on save (0.5.x reversed the data).
 - The writer honors `meta["date"]`, `meta["rms"]`/`meta["peak"]` and a
   `level_offs`/`level offs` entry (#15, #22, #48), never writes `inf`, and pads with a
@@ -217,7 +218,7 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 
 - The `scale` argument of wv `save()`, `WvWriter`, `write_many` and `convert` emits a
   `DeprecationWarning`. Use `gain`, or omit both for full scale. `scale=32768` with
-  `rounding="half_even"` still reproduces the 0.5.x bytes. It will be removed in 1.0.
+  `rounding="half_even"` still reproduces the 0.5.x sample codes. It will be removed in 1.0.
 - `RsWaveform.utility.fake_jit` (numba is no longer used) and the private
   `wv.Load._extract_pairs`, `_fix_to_double`, `_extract_iq_chunks`, `_read_chunks`,
   `_create_regex_pattern`, `_get_regex_mwv_comment_tokens`,
@@ -233,8 +234,9 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   and remove it on success and on failure. The file is then moved into place.
 - Unknown or deviating tags warn instead of being silently dropped or truncated;
   comments are no longer cut at punctuation.
+- `calculate_par` and `convert_to_db` return float64 values.
 - `RsWaveform(...)` warns with a `UserWarning` for unknown metadata keywords. They are
-  still stored as given, so check the spelling.
+  still stored as given, so check the spelling. 0.5.x raised `TypeError` for them.
 - `register_codec` needs `replace=True` to override a built-in or plugin codec, and two
   plugins that claim the same tag warn. A codec that fails while decoding raises
   `WvParseError` that names the cause.

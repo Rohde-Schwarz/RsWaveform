@@ -103,7 +103,7 @@ converts these keys to the waveform file's `MARKER LIST 1` tags.
 
 Full scale is +-1.0 = +-32767 (the wv specification). To write smaller codes, pass `gain` in (0, 1], for example `save(..., gain=0.5)`; passing `gain` together with `scale` raises `ValueError`. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
 
-The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces 0.5.x bytes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.
+The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces the 0.5.x sample codes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.
 
 ### Streaming, bulk writing and conversion
 
