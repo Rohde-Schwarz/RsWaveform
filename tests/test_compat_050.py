@@ -104,7 +104,7 @@ def test_fake_jit_import_keeps_working():
 
 
 def test_legacy_subclass_hooks_still_drive_load_and_save():
-    """rsg-waveform 0.2 overrides these private hooks; they must keep working."""
+    """Downstream 0.2 subclasses override these private hooks; keep them working."""
     from RsWaveform.wv.load import Load as WvLoad
     from RsWaveform.wv.save import Save as WvSave
 
@@ -112,7 +112,8 @@ def test_legacy_subclass_hooks_still_drive_load_and_save():
         @staticmethod
         def _prepare_data(data, scale=32768):  # ty: ignore[incompatible-method-override]
             prepared = WvSave._prepare_data(data, scale)
-            data.meta["encryption_flag"] = True  # set while preparing, as rsg does
+            # set while preparing, as downstream 0.2 code does
+            data.meta["encryption_flag"] = True
             return (prepared ^ 0x1111).astype(np.int16)
 
     class LegacyLoad(WvLoad):
