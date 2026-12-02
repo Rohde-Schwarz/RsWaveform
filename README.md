@@ -283,4 +283,4 @@ RsWaveform.calculate_par(data)
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](https://github.com/Rohde-Schwarz/RsWaveform/blob/main/CONTRIBUTING.md) for the development setup, tests, rules and the pull request flow.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, tests, rules and the pull request flow.
