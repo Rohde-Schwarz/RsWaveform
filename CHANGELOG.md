@@ -1,6 +1,6 @@
 ## Changelog
 
-### 0.6.0 (unreleased)
+### 0.6.0 (2026-12-02)
 
 #### Breaking changes and behavior changes
 
