@@ -63,6 +63,11 @@ Use tox; the env names are the CI job names. Packages come from pypi.org unless
   cannot show, not what the next line does.
 - Tests: pytest, one behavior per test, deterministic (pin dates and seeds; two saves
   in one test must not depend on the wall clock). New behavior needs a test.
+- Tests come from the spec, not from the implementation. Let an independent test
+  writer (a separate agent or person that has not read the new code) write behavior
+  tests from the requirement, the file format specification and the public API.
+  Tests derived from the code tend to mirror its logic, including its bugs: they
+  raise coverage but do not check that the behavior is right.
 
 ## Changes and pull requests
 
