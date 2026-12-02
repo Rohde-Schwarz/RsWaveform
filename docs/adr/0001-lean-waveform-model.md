@@ -1,0 +1,263 @@
+---
+orphan: true
+---
+
+# 0001: Lean waveform model
+
+- Status: Proposed
+- Date: 2026-12-02
+- Scope: RsWaveform 0.7.0, 0.8.0 and 1.0.0
+
+## Context and problem
+
+RsWaveform 0.6.0 has one in-memory model. A `ParentStorage` holds one `Storage` per
+segment or channel. Each `Storage` has `data` (complex samples) and `meta` (a `Meta`
+object over the format's tags). Load and save logic lives in the format packages `wv`,
+`iqw`, `iqtar` and `npz`, reached through `Load` and `Save` classes.
+
+The model has these problems:
+
+1. It has no type for a single waveform, a multi-segment file or a multi-channel file.
+   Callers must know by convention whether the parts are sequential segments or
+   parallel channels.
+2. `Meta` is one loosely typed view over all format tags. Type checkers cannot tell
+   which keys belong to which format.
+3. `load` returns the same type for every file and every calling class.
+4. Amplitude scaling differs by format (`scale` and `gain` for wv, `ScalingFactor` for
+   iq.tar). The `scale` argument of `save()` has a different meaning per format.
+5. The extension points are the legacy subclass hooks `wv.Load._extract_iq` and
+   `wv.Save._prepare_data`, plus private helpers. Third-party subclasses depend on them.
+6. Payload codecs (for example for encrypted `WWAVEFORM` tags) plug in through the
+   `rswaveform.codecs` entry-point group. They work on bytes and tag mappings.
+
+A typed model beside the legacy classes would add a second decode and encode path per
+format, and both paths would have to stay byte-identical. This ADR fixes the model and
+its migration path, so the typed API can arrive without changing existing behavior.
+
+## Decision drivers
+
+- **Byte identity.** New code writes the same bytes as 0.5.x and 0.6.0 for every
+  reference file and golden. `tests/test_compat_050.py` and the goldens are not changed
+  to make a test pass.
+- **Compatibility.** Existing code, subclasses, codecs and 0.6.0 pickles keep working
+  through 1.x. Breaking changes are announced one release ahead.
+- **One decode and encode path per format**, and a typed API that `ty` can check, on
+  Python 3.10 and newer (`typing.Self` is not available on 3.10).
+- **Small, revertible changes.** Each change merges on its own and leaves `main`
+  releasable.
+- **Untrusted input and public history.** Parsers keep their size limits, pickle is not
+  used by default, and no internal hosts or downstream package names appear in code,
+  docs, commits or pull requests.
+
+## Decision
+
+### The lean model
+
+Three mutable dataclasses in a new `RsWaveform.model` package:
+
+```python
+@dataclass
+class Waveform:              # one segment, the common case
+    iq: np.ndarray           # 1-D complex
+    clock: float             # sample rate, finite and > 0
+    meta: WaveformMeta = field(default_factory=dict)
+
+class MultiSegmentWaveform(_WaveformCollection): ...  # sequential segments
+class MultiChannelWaveform(_WaveformCollection): ...   # parallel channels
+```
+
+- `_WaveformCollection` holds the shared logic: `parts()`, `split()`, sequence access,
+  the metadata merge and the `join()` classmethod.
+- Segments and channels are separate types because their rules differ. Segment lengths
+  and clocks may differ. Channels must share length and clock. `join()` validates these
+  rules per type and raises `ValueError` on a mismatch.
+- `split()` moves container metadata into each part. A key already set on a part wins.
+- The field is named `iq`. The legacy adapters keep `data`.
+
+| Format  | `Waveform` | `MultiSegmentWaveform` | `MultiChannelWaveform` |
+|---------|------------|------------------------|------------------------|
+| wv      | yes        | yes                    | no                     |
+| iqw     | yes        | no                     | no                     |
+| iq.tar  | yes        | no                     | yes                    |
+| npz     | yes        | yes                    | yes                    |
+
+Saving a type that a format does not accept raises `TypeError`, naming the accepted types.
+
+### The `WaveformLike` protocol
+
+```python
+class WaveformLike(Protocol):
+    def parts(self) -> Sequence[Waveform]: ...   # Waveform returns (self,)
+    def save(self, target, **options) -> None: ...
+```
+
+`load` is not a protocol member. Each class declares its own classmethod, so the return
+type is the receiving class.
+
+### Typed loading
+
+- `Waveform.load`, `MultiSegmentWaveform.load` and `MultiChannelWaveform.load` are
+  concrete classmethods typed with `typing_extensions.Self`. The called class decides
+  the return type.
+- `Waveform.load` on a multi-part file raises `RsWaveformError` with a hint to use
+  `MultiSegmentWaveform.load`. `MultiSegmentWaveform.load` wraps a single-segment file.
+- `RsWaveform.load(path)` returns `WaveformLike` and returns what the file contains.
+- `load` accepts `offset` and `count`. Metadata-only loading stays in the legacy API
+  in 0.7.
+- `.wv` keeps `gain` in (0, 1]. The file-level `full_scale_volts` maps to the iq.tar
+  `ScalingFactor` only. `.wv` gets no volts mapping in 0.7.
+
+### Metadata split
+
+- One `TypedDict` per format: `WvMeta`, `IqTarMeta`, `IqwMeta` and `NpzMeta`. Each
+  inherits `CommonMeta` (`comment`, `date`) and allows unknown keys (`extra_items=Any`).
+  `WaveformMeta` is the union of the four.
+- File-level keys (`comment`, `copyright`, `date`, `type`) live on the container. For a
+  single segment they live on `Waveform.meta`.
+- `meta_to_legacy` and `meta_from_legacy` map between these types and the legacy `Meta`
+  classes. The round trip is lossless for every reference file, including
+  `unknown_tags` and the `mwv_segment_*` keys. At runtime the metadata is a plain
+  `dict`; the types are hints only.
+
+### Format adapters and one path
+
+- A private `_registry.py` holds one `FormatAdapter` per format, next to `_FORMATS` in
+  `conversion.py`. An adapter exposes `decode`, `encode`, `read_meta` and the accepted
+  types. An unknown format raises the same error as the `_FORMATS` lookup.
+- Decode and encode exist only in the adapters (`wv/_model.py`, `iqw/_model.py`,
+  `iqtar/_model.py`, `npz/_model.py`).
+- The legacy `Load` and `Save` classes call their adapter. Load wraps the decoded model
+  in a zero-copy `ParentStorage` and `Storage` view. Save maps the storages to the model
+  and encodes them. Legacy options pass through, and the old code is removed format by
+  format.
+- Payload codecs stay a wv concern. The dataclasses hold decoded `iq` only, and the
+  codec protocol does not change.
+
+Codec lookup today, which stays unchanged: explicit registrations and the built-in codec
+are checked first. If discovery has not run yet, the entry point whose name equals the
+tag is loaded alone. Otherwise all entry points in the group are loaded and keyed by
+their `tags`. An entry point whose name differs from the tag is found by full discovery.
+
+### Legacy hook contract
+
+These hooks stay supported through 1.x. Their current behavior is the contract.
+
+- `wv.Load._extract_iq(tags, dtype)` is a staticmethod. When a subclass overrides it,
+  the core skips the codec on a `WWAVEFORM` payload, so the override must decrypt. The
+  core logs this at debug level only.
+- `wv.Save._prepare_data(data, scale, rounding)` is a staticmethod. The core passes
+  `rounding` only when it is not `"half_away"`; an override without that parameter
+  raises `TypeError` for other modes. When a subclass overrides it, the core does not
+  encrypt, so the override must encrypt.
+- `iqw.Save._prepare_data(iq_samples)` is honored when a subclass overrides it.
+  `iqw.Load._extract_iq(content)` is an instance method.
+- The legacy classes bind the hooks and pass them into the adapter (`decode(...,
+  extract_iq=...)`, `encode(..., prepare_data=...)`). An overriding subclass controls the
+  payload as before, and the hooks add no second path.
+
+Not part of the contract: the private `wv.Load` helpers in the 0.6.0 changelog, such as
+`_extract_iq_chunks`. They already emit a `DeprecationWarning` and are removed in 1.0.
+
+No warning for the hooks in 0.7 or 0.8. A deprecation warning may ship in a later 1.x
+minor release, after downstream plugins have moved to the codec-only path, as a
+separate change.
+
+### Shim scope and warning policy
+
+Moved to `RsWaveform.legacy`: `RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`,
+`Meta` (with `meta_base`, `meta_wv` and `meta_iqtar`), `LoadInterface`, `SaveInterface`,
+`IndexedAccessor` and `IntegerIndexedProperty`.
+
+Alias modules keep the old import paths working: `RsWaveform.storage`,
+`parent_storage`, `meta` (with submodules), `load_interface`, `save_interface` and
+`utility.integer_indexedproperty`. Each resolves names through a module `__getattr__`
+to the same class object. The `wv`, `iqw`, `iqtar` and `npz` packages, `bulk`,
+`conversion`, `codecs`, `errors` and `utility.dsp` do not move.
+
+Warnings by release:
+
+- **0.7:** `PendingDeprecationWarning`, once per name per process, with `stacklevel`
+  pointing at the caller. The message names `RsWaveform.legacy.<name>` and the new API.
+  Importing `RsWaveform` stays silent. Library code imports only from
+  `RsWaveform.legacy`, so warnings-as-errors in the tests catch self-made warnings.
+- **0.8:** `DeprecationWarning`.
+- **1.0:** root names and alias modules are removed. `RsWaveform.Storage` raises
+  `AttributeError` with a hint to `RsWaveform.legacy`.
+- **1.x:** `RsWaveform.legacy` is frozen and removed in 2.0.
+
+### Pickle policy
+
+- Moved classes get `__module__ = "RsWaveform.legacy.<module>"`. Pickles written by
+  0.6.0 resolve through the alias modules, which stay in 1.0 for unpickling only.
+  Committed 0.6.0 pickle fixtures must load and compare equal.
+- A pickle written by 0.7 does not load on 0.6. `MIGRATION.md` states this.
+- The new model adds no pickle path.
+
+### Provisional status
+
+Until the public load and save change lands, the new modules are internal: not in the
+root `__all__`, not documented for users, and changeable without a deprecation cycle.
+From that change on, the names exported in 0.7.0 are public.
+
+## Considered alternatives
+
+1. **Typed properties on `Storage`.** Rejected. One class would still mix segments with
+   channels and keep the untyped `Meta`. Legacy `scale` semantics would leak into the
+   model.
+2. **One multi-part type for segments and channels.** Rejected. Time semantics, `join()`
+   rules and format support differ.
+3. **A second decode and encode path for the model.** Rejected. Two byte-identical
+   paths double the test and review load. Adapters replace the duplicate code.
+4. **Codecs inside the model**, for example as a field on `Waveform`. Rejected. Codecs
+   work on bytes and tag mappings, and their protocol is frozen for downstream plugins.
+5. **`load` in `WaveformLike`.** Rejected. The return type depends on the receiving
+   class, so concrete classmethods keep it exact.
+6. **Frozen dataclasses.** Rejected. Migrating code modifies legacy `Storage` objects in
+   place.
+7. **Remove the subclass hooks in 0.7.** Rejected. Third-party subclasses depend on
+   them. Any deprecation comes after the codec-only path is proven.
+8. **`DeprecationWarning` from 0.7.** Rejected. Users would see warnings in the release
+   that introduces the new API. `PendingDeprecationWarning` gives one release cycle first.
+9. **One metadata `TypedDict` for all formats.** Rejected. Format-specific keys would
+   mix, and type checkers could not tell which keys a format accepts.
+
+## Consequences
+
+Positive:
+
+- Typed return values for the common cases, checked by `ty`. A file whose structure does
+  not match the called class raises a clear error.
+- One decode and encode path per format, pinned by byte-identity tests.
+- Each format reroutes in its own pull request, so one revert undoes one format.
+
+Negative:
+
+- Adapters exist beside the legacy code until each reroute lands. The legacy classes and
+  alias modules are maintained until 2.0, and the hook contract limits refactoring of
+  the `wv` and `iqw` classes until then.
+- Pickles written by 0.7 do not load on 0.6. `PendingDeprecationWarning` is hidden by
+  default, so the migration notice reaches users from 0.8.
+- `typing_extensions` (`>=4.13`) becomes a runtime dependency.
+
+## Rollout order
+
+1. **Housekeeping on `main`.** The `indexedproperty` dependency and the false decryption
+   warning are already handled, as the unreleased changelog records. Pin the legacy
+   subclass contract with tests.
+2. **Model on the side, not exported.** Add the metadata types, `Waveform`, the
+   collections, the protocol, the registry, the adapters and the legacy view builder.
+   Reroute each format in its own pull request. Move the legacy classes to
+   `RsWaveform.legacy` silently.
+3. **0.7.0.** Add public `load` and `save`, root exports, bulk support for model types,
+   `PendingDeprecationWarning` shims, equivalence tests, a benchmark check against 0.6.0
+   (within 5 percent) and the docs.
+4. **0.8.0.** Raise the shim warnings to `DeprecationWarning`.
+5. **1.0.0.** Remove the root names and alias modules (keep the unpickling aliases),
+   remove the items the 0.6.0 changelog marks for 1.0, add the public format registry,
+   and freeze the API with a written deprecation policy.
+6. **A later 1.x minor release.** Warn on subclass hooks once downstream plugins run on
+   the codec-only path.
+7. **2.0.** Remove `RsWaveform.legacy`.
+
+Each pull request runs the standard checks. Pull requests that touch codecs or the
+legacy classes also run the downstream plugin checks. Maintainers cut releases on request.
