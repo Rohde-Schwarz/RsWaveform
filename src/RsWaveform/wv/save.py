@@ -21,7 +21,7 @@ from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
 from ..storage import Storage
-from ..utility.clock import require_clock
+from ..utility.clock import require_clock, warn_default_clock
 from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle
 from ..utility.samples import require_one_dimensional
@@ -179,6 +179,7 @@ class Save(SaveInterface):
             self._write_control_list(header, storage)
             self._write_marker(header, storage)
             head = header.getvalue()
+        warn_default_clock([storage.meta.get("clock")])
         with write_file_handle(file) as fp:
             fp.write(head)
             self._write_empty_tag(fp, len(head), len(view), encrypted)
@@ -224,6 +225,7 @@ class Save(SaveInterface):
             self._write_mwv_segment_comment(header, datas.storages)
             self._write_mwv_segment_files(header, datas.storages)
             head = header.getvalue()
+        warn_default_clock(segment.meta.get("clock") for segment in datas.storages)
         with write_file_handle(file) as fp:
             fp.write(head)
             self._write_empty_tag(fp, len(head), len(view), encrypted)

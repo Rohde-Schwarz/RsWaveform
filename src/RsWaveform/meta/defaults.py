@@ -5,7 +5,7 @@ class DefaultClock(float):
     """The clock that new meta data hold before anyone sets one.
 
     It reads as 1e9 like any float, so loaded and new objects keep their value.
-    Savers treat it as a missing clock, because no one chose it.
+    Savers write the value and warn once per save, because no one chose it.
     """
 
 

@@ -1,4 +1,4 @@
-"""The clock is a mandatory finite number above zero for wv and iq.tar saves."""
+"""An explicit clock must be a finite number above zero; a missing clock raises."""
 
 from __future__ import annotations
 
@@ -11,26 +11,22 @@ from RsWaveform import RsWaveform, iqtar, wv
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
 
-_DEFAULT = object()
-
 
 def _samples() -> np.ndarray:
     return np.array([0.1 + 0.2j, -0.3j], dtype=np.complex64)
 
 
-def _parent(clock=_DEFAULT) -> ParentStorage:
-    """One segment; without ``clock`` it keeps the meta default of a new Storage."""
+def _parent(clock) -> ParentStorage:
     storage = Storage()
     storage.data = _samples()
-    if clock is not _DEFAULT:
-        storage.meta["clock"] = clock
+    storage.meta["clock"] = clock
     parent = ParentStorage()
     parent.storages = [storage]
     return parent
 
 
 def _parent_without_clock_key() -> ParentStorage:
-    parent = _parent()
+    parent = _parent(1e6)
     del parent.storages[0].meta["clock"]
     return parent
 
@@ -63,13 +59,6 @@ def test_wv_save_accepts_numpy_and_integer_clocks():
         assert b"{CLOCK:" in buf.getvalue()
 
 
-def test_wv_save_refuses_the_default_clock_without_writing():
-    buf = io.BytesIO()
-    with pytest.raises(ValueError, match="Clock"):
-        wv.Save().save(buf, _parent())
-    assert buf.getvalue() == b""
-
-
 def test_wv_save_refuses_a_missing_clock_key_without_writing():
     buf = io.BytesIO()
     with pytest.raises(ValueError, match="Clock"):
@@ -95,13 +84,6 @@ def test_new_objects_still_carry_the_one_gigahertz_default_for_reading():
     assert RsWaveform().meta[0].clock == 1e9
 
 
-def test_instance_with_only_the_default_clock_is_refused_by_the_wv_saver():
-    instance = RsWaveform()
-    instance.data[0] = _samples()
-    with pytest.raises(ValueError, match="Clock"):
-        instance.save(io.BytesIO())
-
-
 def test_instance_with_an_explicit_one_gigahertz_clock_is_saved():
     instance = RsWaveform()
     instance.data[0] = _samples()
@@ -109,13 +91,6 @@ def test_instance_with_an_explicit_one_gigahertz_clock_is_saved():
     buf = io.BytesIO()
     instance.save(buf)
     assert b"{CLOCK:1000000000.0}" in buf.getvalue()
-
-
-def test_iqtar_save_refuses_the_default_clock_without_writing():
-    buf = io.BytesIO()
-    with pytest.raises(ValueError, match="Clock"):
-        iqtar.Save().save(buf, _parent())
-    assert buf.getvalue() == b""
 
 
 def test_iqtar_save_refuses_a_missing_clock_key_without_writing():

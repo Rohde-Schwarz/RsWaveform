@@ -21,7 +21,7 @@ from ..meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface, warn_gain_ignored
 from ..storage import Storage
-from ..utility.clock import require_clock
+from ..utility.clock import require_clock, warn_default_clock
 from ..utility.file_handling import write_file_handle_tar
 
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
@@ -242,6 +242,7 @@ class Save(SaveInterface):
             data, _FLOAT_TYPES[data_type], legacy_block_layout
         )
         xml = self._build_xml(data, data_type, binary_name, factor)
+        warn_default_clock([data.storages[0].meta.get("clock")])
         date = data.storages[0].meta.get("date")
         mtime = _archive_mtime(date if isinstance(date, datetime) else data.timestamp)
         with write_file_handle_tar(file) as tar:

@@ -7,6 +7,11 @@
 Read this list before upgrading from 0.5.x. Each item names the workaround.
 
 - Python 3.9 is no longer supported.
+- Saving without a clock still writes the 1 GHz default, as 0.5.x did, but now emits a
+  `UserWarning` once per save call (`no clock set; writing the default 1 GHz clock`). Set
+  `meta["clock"]` to write the clock you mean. Invalid clock values raise `ValueError` and
+  write no file: a value that is not a finite number above zero (strings included), and a
+  `clock` key that was deleted or set to `None`.
 - The default full scale of `save()` is 32767 instead of 32768, so every default wv save
   writes different sample codes. For the 0.5.x sample codes, use `save(..., scale=32768,
   rounding="half_even")`; `scale` is deprecated (see Deprecated). This recipe reproduces
