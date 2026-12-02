@@ -32,12 +32,8 @@ user documentation and the PyPI page; this file covers how to change the code.
 
 ## Commands
 
-Use tox; the env names are the CI job names. On the R&S network set the internal
-mirror first (never use public registries there):
-
-```powershell
-$env:PIP_INDEX_URL = "https://pypi.packages.rsint.net/api/pypi/rs_pypi_virtual/simple"
-```
+Use tox; the env names are the CI job names. Packages come from pypi.org unless
+`PIP_INDEX_URL` points to another index.
 
 - `tox -e format`: autoformat (ruff format, import order).
 - `tox -e lint`: ruff check plus ty type check. Must pass before every commit.
