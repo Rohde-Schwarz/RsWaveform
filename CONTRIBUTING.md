@@ -31,7 +31,8 @@ Maintainers and code owners:
 
 ## Development setup and checks
 
-Install tox (`pip install tox`). CI runs the same tox envs:
+Install tox (`pip install tox`, optionally `tox-uv` for faster environments). CI runs
+the same tox envs:
 
 - `tox -e format`: autoformat (ruff format, import order). `tox -e format-check` only checks.
 - `tox -e lint`: `tox -e check` (ruff) plus `tox -e types` (ty). CI runs
@@ -40,9 +41,6 @@ Install tox (`pip install tox`). CI runs the same tox envs:
   Single test: `tox -e test -- tests/test_wv.py -k name`.
 - `tox -e security`: bandit and pip-audit. `tox -e sbom`: CycloneDX SBOM.
 - `tox -e docs`: Sphinx build with warnings as errors.
-
-Packages come from pypi.org unless `PIP_INDEX_URL` points to another index. tox-uv is
-not supported, because `install_command` uses pip.
 
 ## Rules
 
