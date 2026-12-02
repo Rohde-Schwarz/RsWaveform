@@ -337,7 +337,7 @@ class Load(LoadInterface):
         parent_storage.storages[0].data = np.array([])
         return parent_storage
 
-    # -- legacy template hooks (kept for subclasses such as rsg-waveform) ---------
+    # -- legacy template hooks (kept for downstream subclasses) -----------------
 
     @staticmethod
     def _extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray:
