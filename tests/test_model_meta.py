@@ -114,16 +114,17 @@ def test_wv_meta_replaces_rms_and_peak_with_level_offs():
     assert "peak" not in result
 
 
-@pytest.mark.parametrize(
-    ("legacy", "expected"),
-    [
-        pytest.param({"rms": 0.5}, (0.5, None), id="rms-only"),
-        pytest.param({"peak": 1.0}, (None, 1.0), id="peak-only"),
-    ],
-)
-def test_wv_missing_rms_or_peak_counts_as_none_in_level_offs(legacy, expected):
-    result = meta_from_legacy(Meta(no_defaults=True, **legacy), "wv")
-    assert result["level_offs"] == expected
+@pytest.mark.parametrize("key", ["rms", "peak"])
+def test_wv_partial_level_passes_through_unchanged(key):
+    result = meta_from_legacy(Meta(no_defaults=True, **{key: 0.5}), "wv")
+    assert result == {key: 0.5}
+
+
+@pytest.mark.parametrize("key", ["rms", "peak"])
+def test_wv_partial_level_round_trips_without_extra_key(key):
+    legacy = Meta(no_defaults=True, **{key: 0.5})
+    assert meta_to_legacy(meta_from_legacy(legacy, "wv")) == legacy
+    assert dict(meta_to_legacy(meta_from_legacy(legacy, "wv")).items()) == {key: 0.5}
 
 
 def test_iqtar_renames_scalingfactor_to_full_scale_volts_with_same_value():
@@ -176,23 +177,39 @@ def test_mwv_segment_modes_pass_through_in_both_directions(fmt):
     assert back["mwv_segment_level_mode"] == "HIGHEST"
 
 
-def test_wv_file_round_trip_keeps_unknown_tag_and_segment_clock_mode(tmp_path):
+def _wv_meta_with_extra_tags(tmp_path, extra_tags: bytes):
+    """Load dummy.wv with ``extra_tags`` inserted after the TYPE tag."""
     with open(_data("dummy.wv"), "rb") as file:
         raw = file.read()
     type_tag = b"{TYPE:SMU-WV}"
     assert raw.startswith(type_tag)
-    extra_tags = b"{FOO:42}{MWV_SEGMENT_CLOCK_MODE:HIGHEST}"
     path = tmp_path / "extra_tags.wv"
     path.write_bytes(raw.replace(type_tag, type_tag + extra_tags, 1))
+    return wv.Load().load(str(path)).storages[0].meta
 
-    meta = wv.Load().load(str(path)).storages[0].meta
+
+def test_wv_file_round_trip_keeps_unknown_tag(tmp_path):
+    meta = _wv_meta_with_extra_tags(tmp_path, b"{FOO:42}")
     assert ("FOO", b"42") in meta["unknown_tags"]
-    assert meta["mwv_segment_clock_mode"] == "HIGHEST"
-
     back = meta_to_legacy(meta_from_legacy(meta, "wv"))
     assert back == meta
     assert back["unknown_tags"] == meta["unknown_tags"]
+
+
+def test_wv_file_round_trip_keeps_segment_clock_mode(tmp_path):
+    meta = _wv_meta_with_extra_tags(tmp_path, b"{MWV_SEGMENT_CLOCK_MODE:HIGHEST}")
+    assert meta["mwv_segment_clock_mode"] == "HIGHEST"
+    back = meta_to_legacy(meta_from_legacy(meta, "wv"))
+    assert back == meta
     assert back["mwv_segment_clock_mode"] == "HIGHEST"
+
+
+def test_wv_file_round_trip_keeps_segment_level_mode(tmp_path):
+    meta = _wv_meta_with_extra_tags(tmp_path, b"{MWV_SEGMENT_LEVEL_MODE:HIGHEST}")
+    assert meta["mwv_segment_level_mode"] == "HIGHEST"
+    back = meta_to_legacy(meta_from_legacy(meta, "wv"))
+    assert back == meta
+    assert back["mwv_segment_level_mode"] == "HIGHEST"
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
@@ -385,3 +402,52 @@ def test_importing_the_root_package_does_not_import_model():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_renamed_key_collision_with_rename_target_raises_for_iqtar():
+    legacy = Meta(no_defaults=True, scalingfactor=2.5, full_scale_volts=1.0)
+    with pytest.raises(ValueError, match="'full_scale_volts'"):
+        meta_from_legacy(legacy, "iqtar")
+
+
+def test_level_offs_collision_on_the_way_in_raises_for_wv():
+    legacy = Meta(no_defaults=True, rms=0.5, peak=1.0, level_offs=(0.0, 0.0))
+    with pytest.raises(ValueError, match="'level_offs'"):
+        meta_from_legacy(legacy, "wv")
+
+
+def test_full_scale_volts_collision_on_the_way_out_raises():
+    typed: IqTarMeta = {"full_scale_volts": 2.5, "scalingfactor": 1.0}
+    with pytest.raises(ValueError, match="'scalingfactor'"):
+        meta_to_legacy(typed)
+
+
+def test_rms_collision_on_the_way_out_raises():
+    typed: WvMeta = {"level_offs": (0.5, 1.0), "rms": 0.2}
+    with pytest.raises(ValueError, match="'rms'"):
+        meta_to_legacy(typed)
+
+
+def test_peak_collision_on_the_way_out_raises():
+    typed: WvMeta = {"level_offs": (0.5, 1.0), "peak": 0.2}
+    with pytest.raises(ValueError, match="'peak'"):
+        meta_to_legacy(typed)
+
+
+def test_renames_differ_by_format_on_the_way_in_only():
+    legacy = Meta(no_defaults=True, scalingfactor=2.5)
+    assert meta_from_legacy(legacy, "npz") == {"scalingfactor": 2.5}
+    typed: NpzMeta = {"full_scale_volts": 2.5}
+    assert dict(meta_to_legacy(typed).items()) == {"scalingfactor": 2.5}
+
+
+def test_mutable_values_are_shared_by_reference():
+    marker = {"marker_list_1": [[0, 1]]}
+    unknown = [("FOO", b"42")]
+    legacy = Meta(no_defaults=True, marker=marker, unknown_tags=unknown)
+    typed = meta_from_legacy(legacy, "wv")
+    assert typed["marker"] is marker
+    assert typed["unknown_tags"] is unknown
+    back = meta_to_legacy(typed)
+    assert back["marker"] is marker
+    assert back["unknown_tags"] is unknown

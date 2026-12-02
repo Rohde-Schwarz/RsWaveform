@@ -2,7 +2,7 @@
 
 The types are hints for type checkers. At runtime the metadata is a plain dict. Every
 format accepts keys that its type does not name (``extra_items``), so unknown keys
-survive a round trip.
+survive a round trip. The types follow what the loaders and the legacy defaults store.
 """
 
 import datetime
@@ -16,16 +16,16 @@ class CommonMeta(TypedDict, total=False, extra_items=Any):
     """Metadata shared by all formats."""
 
     comment: str
-    date: datetime.datetime
+    date: datetime.datetime | None
 
 
 class WvMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of a wv file."""
 
-    type: str
+    type: str | tuple[str, int]
     copyright: str
     clock: float
-    samples: int
+    samples: int | float
     reflevel: float | None
     control_length: int | None
     control_list: np.ndarray | list[list[int]] | None
@@ -42,7 +42,7 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
 
     copyright: str
     clock: float
-    samples: int
+    samples: int | float
     center_frequency: float
     full_scale_volts: float | None
     datatype: str
@@ -54,7 +54,7 @@ class IqwMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of an iqw file."""
 
     clock: float
-    samples: int
+    samples: int | float
 
 
 class NpzMeta(CommonMeta, total=False, extra_items=Any):
@@ -62,7 +62,7 @@ class NpzMeta(CommonMeta, total=False, extra_items=Any):
 
     copyright: str
     clock: float
-    samples: int
+    samples: int | float
 
 
 WaveformMeta = WvMeta | IqTarMeta | IqwMeta | NpzMeta

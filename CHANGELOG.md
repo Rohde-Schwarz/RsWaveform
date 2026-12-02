@@ -4,8 +4,8 @@
 
 #### Added
 
-- Provisional internal typed metadata model in `RsWaveform.model`, not exported yet. It
-  adds `typing_extensions` as a runtime dependency.
+- Provisional internal typed metadata model in `RsWaveform.model`, not exported yet. Adds
+  `typing_extensions>=4.13` as a runtime dependency.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
