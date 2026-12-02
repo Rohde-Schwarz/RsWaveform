@@ -18,6 +18,7 @@ from ..save_interface import SaveInterface
 from ..storage import Storage
 from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle
+from ..utility.samples import require_one_dimensional
 from .utility.array_to_bytes import pack_bool_array_to_bytes
 
 if typing.TYPE_CHECKING:
@@ -158,6 +159,7 @@ class Save(SaveInterface):
         rounding: str = "half_away",
     ):
         storage = data.storages[0]
+        require_one_dimensional(storage.data)
         payload, encrypted = self._prepare(storage, scale, rounding)
         view = _payload_view(payload)
         with io.BytesIO() as header:
@@ -177,6 +179,8 @@ class Save(SaveInterface):
         scale: float = FULL_SCALE,
         rounding: str = "half_away",
     ):
+        for segment in datas.storages:
+            require_one_dimensional(segment.data)
         tmp_storage = Storage()
         tmp_storage.data = np.concatenate([np.asarray(d.data) for d in datas.storages])
         # first storage used as reference

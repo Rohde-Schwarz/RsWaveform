@@ -25,6 +25,7 @@ from .iqw.save import check_single_segment
 from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
 from .storage import Storage
+from .utility.samples import require_one_dimensional
 
 if typing.TYPE_CHECKING:
     from . import RsWaveform
@@ -314,6 +315,8 @@ def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
         )
     if parent.number_of_storages() == 0:
         raise ValueError("waveform instance has no segment to write")
+    for segment in parent.storages:
+        require_one_dimensional(segment.data)
     return parent
 
 
@@ -334,6 +337,7 @@ def _parent_of_item(
         raise ValueError(
             f"WaveformItem 'data' must be a numpy array, got {_describe(samples)}"
         )
+    require_one_dimensional(samples)
     meta = item.get("meta", {})
     if not isinstance(meta, Mapping):
         raise ValueError(

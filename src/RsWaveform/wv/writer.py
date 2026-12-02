@@ -14,6 +14,7 @@ from ..errors import EncryptionNotSupportedError
 from ..formats.int16_iq import encode_int16_iq, resolve_wv_scale
 from ..parent_storage import ParentStorage
 from ..storage import Storage
+from ..utility.samples import require_one_dimensional
 from .save import Save
 
 _RESERVE_EXTRA = 128
@@ -146,6 +147,7 @@ class WvWriter:
         if self._closed:
             raise ValueError("writer is closed")
         samples = np.asarray(chunk)
+        require_one_dimensional(samples)
         if samples.size == 0:
             return
         if self._declared is not None and self._count + samples.size > self._declared:
