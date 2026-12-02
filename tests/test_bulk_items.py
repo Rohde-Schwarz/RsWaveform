@@ -151,7 +151,7 @@ def test_read_many_output_writes_back_in_any_format(tmp_path, suffixes):
     )
     parents = RsWaveform.read_many(sources)
     targets = [tmp_path / f"out{i}.npz" for i in range(len(sources))]
-    RsWaveform.write_many(zip(targets, parents))
+    RsWaveform.write_many(zip(targets, parents, strict=True))
     for index, target in enumerate(targets):
         loaded = npz.Load().load(str(target)).storages[0].data
         np.testing.assert_allclose(loaded, originals[index], atol=2**-15)
@@ -184,7 +184,7 @@ def test_round_trip_of_a_multi_segment_file_keeps_its_segments(tmp_path):
 def test_old_tuple_forms_are_rejected_before_writing(tmp_path, bad):
     items = [(tmp_path / "ok.wv", _item())]
     bad_pair = (tmp_path / bad[0],) + tuple(bad[1:])
-    items.append(bad_pair)  # type: ignore[arg-type]
+    items.append(bad_pair)
     with pytest.raises(ValueError, match="pair"):
         RsWaveform.write_many(items)
     assert list(tmp_path.iterdir()) == []
@@ -195,7 +195,7 @@ def test_common_meta_keywords_are_gone(tmp_path, keyword):
     with pytest.raises(TypeError, match=keyword):
         RsWaveform.write_many(
             [(tmp_path / "a.npz", _item())],
-            **{keyword: "x"},  # type: ignore[arg-type]
+            **{keyword: "x"},  # ty: ignore[invalid-argument-type]
         )
     assert list(tmp_path.iterdir()) == []
 

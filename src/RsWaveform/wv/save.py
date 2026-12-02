@@ -74,7 +74,7 @@ class Save(SaveInterface):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float | None = None,
         *,
@@ -108,7 +108,7 @@ class Save(SaveInterface):
 
     def _prepare(
         self, storage: Storage, scale: float, rounding: str
-    ) -> typing.Tuple[typing.Any, bool]:
+    ) -> tuple[typing.Any, bool]:
         """Quantize a storage; honors legacy ``_prepare_data`` overrides.
 
         Returns the int16 data and whether the payload is encrypted. The flag is
@@ -162,7 +162,7 @@ class Save(SaveInterface):
 
     def _write(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         data: ParentStorage,
         scale: float = FULL_SCALE,
         rounding: str = "half_away",
@@ -187,7 +187,7 @@ class Save(SaveInterface):
 
     def _write_mwv(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = FULL_SCALE,
         rounding: str = "half_away",
@@ -238,7 +238,7 @@ class Save(SaveInterface):
         rounding: str = "half_away",
     ) -> np.ndarray:
         """Quantize the samples to interleaved little-endian int16."""
-        return encode_int16_iq(data.data, scale, rounding)  # type: ignore[arg-type]
+        return encode_int16_iq(data.data, scale, rounding)  # ty: ignore[invalid-argument-type]
 
     @staticmethod
     def _write_type(file: typing.IO, data: Storage):
@@ -264,7 +264,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_date(
-        file: typing.IO, data: ParentStorage, storage: typing.Optional[Storage] = None
+        file: typing.IO, data: ParentStorage, storage: Storage | None = None
     ):
         date = None
         if storage is not None:
@@ -275,7 +275,7 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _level_offs_from_meta(meta: typing.Any) -> typing.Tuple[typing.Any, typing.Any]:
+    def _level_offs_from_meta(meta: typing.Any) -> tuple[typing.Any, typing.Any]:
         """Return (rms, peak) from ``rms``/``peak`` or a ``level_offs`` entry."""
         rms, peak = meta.get("rms"), meta.get("peak")
         explicit = meta.get("level_offs", meta.get("level offs"))
@@ -402,7 +402,7 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_mwv_segment_length(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_segment_length(file: typing.IO, datas: list[Storage]):
         segment_length = []
         for data in datas:
             segment_length.append(str(len(data.data)))
@@ -410,7 +410,7 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_mwv_segment_start(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_segment_start(file: typing.IO, datas: list[Storage]):
         segment_start = []
         start_segment = 0
         for data in datas:
@@ -420,7 +420,7 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_mwv_clock(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_clock(file: typing.IO, datas: list[Storage]):
         max_clock: float = 0.0
         all_clocks = []
         for data in datas:
@@ -435,7 +435,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_mwv_segment_level_offs(
-        file: typing.IO, datas: typing.List[Storage], level_shift_db: float = 0.0
+        file: typing.IO, datas: list[Storage], level_shift_db: float = 0.0
     ):
         level_offs = []
         for data in datas:
@@ -463,14 +463,14 @@ class Save(SaveInterface):
         file.write(line.encode())
 
     @staticmethod
-    def _write_mwv_segment_comment(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_segment_comment(file: typing.IO, datas: list[Storage]):
         for index, data in enumerate(datas):
             comment = _text("segment comment", data.meta.get("comment"))
             line = f"{{MWV_SEGMENT{index}_COMMENT:{comment}}}"
             file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_mwv_segment_files(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_segment_files(file: typing.IO, datas: list[Storage]):
         file_names = []
         for data in datas:
             if "filename" in data.meta:

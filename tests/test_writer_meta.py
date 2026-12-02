@@ -86,7 +86,7 @@ def test_dateless_waveform_writes_its_timestamp_as_date():
 
 def test_waveform_payload_is_four_byte_aligned():
     out = _save(_wave())
-    start = re.search(rb"\{WAVEFORM-\d+:#", out).end()  # type: ignore[union-attr]
+    start = re.search(rb"\{WAVEFORM-\d+:#", out).end()  # ty: ignore[missing-union-attribute]
     assert start % 4 == 0
 
 
@@ -94,7 +94,7 @@ def test_mwv_segments_keep_their_order_and_mode_tags(tmp_path):
     wf = RsWaveform.RsWaveform()
     wf.parent_storage.storages = []
     for level in (0.1, 0.9):
-        storage = RsWaveform.storage.Storage()
+        storage = RsWaveform.storage.Storage()  # ty: ignore[possibly-missing-submodule]
         storage.data = np.full(8, level + 0j, dtype=np.complex64)
         storage.meta["clock"] = 1e6
         wf.parent_storage.add_storage(storage)

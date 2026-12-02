@@ -1,4 +1,5 @@
 import inspect
+import typing
 
 import pytest
 
@@ -86,7 +87,7 @@ def test_fill_partly_from_kwargs(meta_wrapper, defaults, kwargs):
 
 
 def test_meta():
-    defaults = META_WV_DEFAULTS.copy()
+    defaults: dict[str, typing.Any] = META_WV_DEFAULTS.copy()
     defaults.update(META_IQTAR_DEFAULTS)
     kwargs = {
         "clock": 2e9,
@@ -97,7 +98,7 @@ def test_meta():
         "scalingfactor": 2,
     }
     defaults.update(kwargs)
-    meta = Meta(**kwargs)  # type: ignore[arg-type]
+    meta = Meta(**kwargs)  # ty: ignore[invalid-argument-type]
     properties = inspect.getmembers(type(meta), lambda o: isinstance(o, property))
     for prop, _ in properties:
         reference = defaults[prop]

@@ -10,14 +10,14 @@ from RsWaveform.storage import Storage
 
 
 @pytest.fixture
-def reference() -> np.ndarray:  # type: ignore
+def reference() -> np.ndarray:
     return np.array([0.2, 0.6]) + 1j * np.array([0.4, 0.8])
 
 
 @pytest.fixture
 def meta() -> Meta:
     return Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "type": "SMU-WV",
             "copyright": "Rohde & Schwarz",
             "comment": "Test waveform file",

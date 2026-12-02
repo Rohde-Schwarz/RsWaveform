@@ -11,10 +11,10 @@ _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.flo
 
 def decode_float_iq(
     buffer: typing.Any,
-    wire_dtype: typing.Union[str, np.dtype] = "<f4",
-    dtype: typing.Union[type, str, np.dtype] = np.complex64,
+    wire_dtype: str | np.dtype = "<f4",
+    dtype: type | str | np.dtype = np.complex64,
     channels: int = 1,
-) -> typing.List[np.ndarray]:
+) -> list[np.ndarray]:
     """Decode interleaved I/Q floats; several channels are interleaved by time.
 
     Returns one complex array per channel.
@@ -39,9 +39,7 @@ def decode_float_iq(
     return result
 
 
-def encode_float_iq(
-    data: np.ndarray, wire_dtype: typing.Union[str, np.dtype] = "<f4"
-) -> np.ndarray:
+def encode_float_iq(data: np.ndarray, wire_dtype: str | np.dtype = "<f4") -> np.ndarray:
     """Encode complex samples to interleaved little-endian floats."""
     samples = np.ascontiguousarray(data)
     if samples.dtype != np.complex64:

@@ -1,7 +1,6 @@
 """Storage wrapper class for waveform data."""
 
 import abc
-import typing
 
 import numpy as np
 
@@ -34,7 +33,7 @@ def encode_datetime(obj):
     return obj
 
 
-class Storage(abc.ABC):
+class Storage(abc.ABC):  # noqa: B024 - base class kept abstract for API compatibility
     """Storage class implementation.
 
     Args:
@@ -49,7 +48,7 @@ class Storage(abc.ABC):
 
     def __init__(
         self,
-        serialized: typing.Optional[bytes] = None,
+        serialized: bytes | None = None,
         no_defaults: bool = False,
         allow_pickle: bool = False,
     ) -> None:
@@ -68,7 +67,7 @@ class Storage(abc.ABC):
     def serialize(self) -> bytes:
         """Serialize content from storage."""
         if msgpack_import:
-            content = pickle.dumps(self.__dict__, default=encode_datetime)
+            content = pickle.dumps(self.__dict__, default=encode_datetime)  # ty: ignore[unknown-argument]
         else:
             content = pickle.dumps(self.__dict__)
         return content
@@ -83,9 +82,9 @@ class Storage(abc.ABC):
             ValueError: If msgpack is missing and ``allow_pickle`` is False.
         """
         if msgpack_import:
-            content = pickle.loads(bins, object_hook=decode_datetime)
+            content = pickle.loads(bins, object_hook=decode_datetime)  # noqa: S301 - storage format, see docstring  # ty: ignore[unknown-argument]
         elif allow_pickle:
-            content = pickle.loads(bins)  # nosec B301
+            content = pickle.loads(bins)  # nosec B301  # noqa: S301 - opted in by caller
         else:
             raise ValueError(
                 "Cannot read the serialized data because the msgpack extra is not "

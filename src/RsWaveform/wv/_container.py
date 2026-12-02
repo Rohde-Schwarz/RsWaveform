@@ -30,7 +30,7 @@ class Tag(typing.NamedTuple):
     """
 
     name: str
-    value: typing.Optional[bytes]
+    value: bytes | None
     start: int
     end: int
     binary: bool
@@ -49,7 +49,7 @@ def _skip_blanks(buf: typing.Any, pos: int) -> int:
 def iter_tags(
     buf: typing.Any,
     stop_at_waveform: bool = False,
-    unparsed: typing.Optional[typing.List[int]] = None,
+    unparsed: list[int] | None = None,
 ) -> typing.Iterator[Tag]:
     """Yield the tags of ``buf`` in file order.
 
@@ -113,6 +113,6 @@ def iter_tags(
         pos = end + 1
 
 
-def parse(buf: typing.Any) -> typing.List[Tag]:
+def parse(buf: typing.Any) -> list[Tag]:
     """Return all tags of a complete wv buffer."""
     return list(iter_tags(buf))

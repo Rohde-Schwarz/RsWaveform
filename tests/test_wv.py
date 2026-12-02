@@ -45,7 +45,7 @@ def reference_huge() -> np.ndarray:
 @pytest.fixture
 def meta() -> Meta:
     return Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "type": "SMU-WV",
             "copyright": "Rohde & Schwarz",
             "comment": "Test waveform file",
@@ -66,7 +66,7 @@ def meta() -> Meta:
 @pytest.fixture
 def meta_mwv() -> Meta:
     return Meta(
-        **{  # type: ignore[arg-type]
+        **{
             "type": "SMU-MWV",
             "copyright": "Rohde&Schwarz",
             "comment": "Test waveform file",
@@ -422,5 +422,5 @@ def test_chunks_from_stream_with_short_reads(offset):
     from ._wvhelp import make_wv_from_codes
 
     stream = _Trickle(make_wv_from_codes(codes))
-    loaded = Load().load_in_chunks(stream, 5, offset)  # type: ignore[arg-type]
+    loaded = Load().load_in_chunks(stream, 5, offset)  # ty: ignore[invalid-argument-type]
     np.testing.assert_allclose(loaded.storages[0].data, expected[offset : offset + 5])

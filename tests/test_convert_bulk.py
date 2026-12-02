@@ -84,7 +84,7 @@ def test_write_many_threads_match_serial(tmp_path):
         workers=4,
     )
     date_tag = rb"\{DATE:[^}]*\}"
-    for left, right in zip(serial, threaded):
+    for left, right in zip(serial, threaded, strict=True):
         # only the DATE tag may differ between the runs; every other byte must match
         assert re.sub(date_tag, b"", left.read_bytes()) == re.sub(
             date_tag, b"", right.read_bytes()

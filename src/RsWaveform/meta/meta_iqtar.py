@@ -1,7 +1,6 @@
 """IQTAR meta data for Storage container."""
 
 import copy
-import typing
 
 from .defaults import META_IQTAR_DEFAULTS
 from .meta_base import MetaBase
@@ -20,7 +19,7 @@ class MetaIqtar(MetaBase):
         MetaBase.__init__(self, values)
 
     @property
-    def center_frequency(self) -> typing.Optional[str]:
+    def center_frequency(self) -> str | None:
         """Center frequency for IQTAR format."""
         return self._items.get("center_frequency")
 
@@ -29,7 +28,7 @@ class MetaIqtar(MetaBase):
         self._items["center_frequency"] = value
 
     @property
-    def scalingfactor(self) -> typing.Optional[float]:
+    def scalingfactor(self) -> float | None:
         """Scaling factor for IQTAR format."""
         return self._items.get("scalingfactor")
 

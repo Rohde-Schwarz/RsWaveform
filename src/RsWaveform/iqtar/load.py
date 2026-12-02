@@ -24,6 +24,11 @@ from ..storage import Storage
 from ..utility.file_handling import read_file_handle_tar
 from ..utility.meta_utils import map_meta_information_name
 
+try:  # optional hardening: pip install RsWaveform[iqtar-secure]
+    from defusedxml import ElementTree as _DEFUSED_ET
+except ImportError:  # pragma: no cover - depends on the environment
+    _DEFUSED_ET = None
+
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
@@ -85,11 +90,11 @@ class Load(LoadInterface):
 
     def load(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         *,
         strict: bool = False,
         legacy_block_layout: bool = False,
-        dtype: typing.Union[type, str, np.dtype] = np.complex64,
+        dtype: type | str | np.dtype = np.complex64,
     ) -> ParentStorage:
         """Load iq tar data from file.
 
@@ -108,7 +113,7 @@ class Load(LoadInterface):
 
     def load_in_chunks(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         samples: int,
         offset: int,
         *,
@@ -132,7 +137,7 @@ class Load(LoadInterface):
             parent_storage.filename = file
         return parent_storage
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from iqtar file."""
         with read_file_handle_tar(file) as tar:
             xml_content = self._read_xml(tar)
@@ -165,8 +170,12 @@ class Load(LoadInterface):
     def _parse_xml(content: bytes) -> ET.Element:
         _reject_declarations(content)
         try:
-            return ET.fromstring(content)
-        except ET.ParseError as exc:
+            if _DEFUSED_ET is not None:
+                return _DEFUSED_ET.fromstring(content)
+            # DOCTYPE/ENTITY are rejected above and Expat does not resolve external
+            # entities; defusedxml (extra iqtar-secure) adds further checks.
+            return ET.fromstring(content)  # nosec B314  # noqa: S314 - guarded above
+        except (ET.ParseError, ValueError) as exc:
             raise IqTarParseError(f"the iq.tar XML is not well-formed: {exc}") from exc
 
     def _split_data_via_tags(self, content: bytes, strict: bool = False) -> dict:
@@ -179,7 +188,7 @@ class Load(LoadInterface):
         for mandatory in _MANDATORY:
             if root.find(mandatory) is None:
                 _report(f"iq.tar XML element {mandatory} is missing", strict)
-        extracted: typing.Dict[str, typing.Any] = {}
+        extracted: dict[str, typing.Any] = {}
         for tags, unit in self._allowed_tags():
             xml_tag = root.find("/".join(tags))
             if xml_tag is None:
@@ -191,7 +200,7 @@ class Load(LoadInterface):
         return extracted
 
     @staticmethod
-    def _parse_datetime(value: str) -> typing.Optional[datetime]:
+    def _parse_datetime(value: str) -> datetime | None:
         text = value.strip()
         if text.endswith("Z"):
             text = text[:-1] + "+00:00"
@@ -227,7 +236,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _extract_meta(tags: dict, strict: bool = False) -> dict:
-        meta: typing.Dict[str, typing.Any] = {}
+        meta: dict[str, typing.Any] = {}
         for key, [value, unit] in tags.items():
             if isinstance(value, bytes):
                 value = value.decode()
@@ -258,7 +267,7 @@ class Load(LoadInterface):
     def _members(tar) -> list:
         """List the archive members, refusing archives with too many of them."""
         members = []
-        names: typing.Set[str] = set()
+        names: set[str] = set()
         try:
             for member in tar:
                 members.append(member)
@@ -276,7 +285,7 @@ class Load(LoadInterface):
         return members
 
     @staticmethod
-    def _archive_size(tar) -> typing.Optional[int]:
+    def _archive_size(tar) -> int | None:
         stream = tar.fileobj
         try:
             position = stream.tell()
@@ -287,7 +296,7 @@ class Load(LoadInterface):
             return None
 
     @classmethod
-    def _open_checked(cls, tar, member, limit: typing.Optional[int] = None):
+    def _open_checked(cls, tar, member, limit: int | None = None):
         """Open a member after checking type, size limit and archive bounds.
 
         Sparse members would expand to their announced size in memory, and a
@@ -332,7 +341,7 @@ class Load(LoadInterface):
     # -- sample decoding ---------------------------------------------------------
 
     @staticmethod
-    def _sample_layout(meta: dict) -> typing.Tuple[str, int, str]:
+    def _sample_layout(meta: dict) -> tuple[str, int, str]:
         """Return the wire dtype, the bit depth and the format of the samples."""
         data_type = str(meta.get("datatype", "float32")).strip().lower()
         fmt = str(meta.get("format", "complex")).strip().lower()
@@ -350,7 +359,7 @@ class Load(LoadInterface):
         channels: int,
         dtype: typing.Any = np.complex64,
         legacy_block_layout: bool = False,
-    ) -> typing.List[np.ndarray]:
+    ) -> list[np.ndarray]:
         wire, bits, fmt = Load._sample_layout(meta)
         raw = np.frombuffer(content, dtype=wire)
         per_sample = 1 if fmt == "real" else 2
@@ -383,7 +392,7 @@ class Load(LoadInterface):
 
     def _read(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         strict: bool = False,
         legacy_block_layout: bool = False,
         dtype: typing.Any = np.complex64,
@@ -431,7 +440,7 @@ class Load(LoadInterface):
 
     def _read_in_chunks(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         nr_samples: int,
         samples_offset: int,
         strict: bool = False,

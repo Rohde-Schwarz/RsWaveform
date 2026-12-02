@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import typing
 import warnings
 
 import numpy as np
@@ -44,8 +45,10 @@ def test_scale_warns_and_is_ignored():
 
 
 def test_gain_is_keyword_only():
+    # Typed as Any: the test calls with a deliberately invalid positional gain.
+    saver: typing.Any = npz.Save()
     with pytest.raises(TypeError):
-        npz.Save().save(io.BytesIO(), _parent(), 1.0, 0.5)  # type: ignore[misc]
+        saver.save(io.BytesIO(), _parent(), 1.0, 0.5)
 
 
 def test_default_save_does_not_warn():

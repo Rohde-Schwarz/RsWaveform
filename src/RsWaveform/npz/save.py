@@ -29,11 +29,11 @@ class Save(SaveInterface, NpzInterface):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = 1.0,
         *,
-        gain: typing.Optional[float] = None,
+        gain: float | None = None,
     ) -> None:
         """Save waveform data to file.
 
@@ -47,7 +47,7 @@ class Save(SaveInterface, NpzInterface):
         """
         warn_gain_and_scale_ignored("npz", scale, gain)
         split = self.dtype is not None and self.dtype.kind == "f"
-        arrays: typing.Dict[str, typing.Any] = {
+        arrays: dict[str, typing.Any] = {
             "format": np.array(FORMAT_ID_SPLIT if split else FORMAT_ID),
             "count": np.array(len(datas.storages)),
         }
@@ -58,14 +58,12 @@ class Save(SaveInterface, NpzInterface):
                 arrays[f"q_{index}"] = np.imag(samples).astype(self.dtype)
             else:
                 arrays[f"iq_{index}"] = _complex_samples(samples, self.dtype)
-            meta = storage.meta._items  # pylint: disable=W0212
+            meta = storage.meta._items
             arrays[f"meta_{index}"] = np.array(meta_json.dumps(meta))
-        np.savez_compressed(file, **arrays)  # type: ignore
+        np.savez_compressed(file, **arrays)
 
 
-def _complex_samples(
-    samples: np.ndarray, dtype: typing.Optional[np.dtype]
-) -> np.ndarray:
+def _complex_samples(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
     """Return the samples as one complex array, without rounding them.
 
     Args:

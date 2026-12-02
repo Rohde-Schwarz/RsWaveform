@@ -19,6 +19,8 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 requires-python = ">=3.10"
 dependencies = ["numpy", "indexedproperty"]
@@ -32,6 +34,7 @@ docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
 test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-mock"]
 jit = ["numba"]
 msgpack = ["msgpack", "msgpack-numpy"]
+iqtar-secure = ["defusedxml"]
 
 [build-system]
 requires = ["setuptools>=60", "wheel", "setuptools-scm>=8.0"]
@@ -40,12 +43,32 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools_scm]
 fallback_version = "0.0.0"
 
-[tool.black]
+[tool.ruff]
 line-length = 88
+target-version = "py310"
+src = ["src", "tests"]
 
-[tool.isort]
-profile = "black"
-src_paths = ["src", "tests"]
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "C90", "D", "S", "B", "UP", "PLE"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S311", "D"]
+
+[tool.ty.environment]
+python-version = "3.10"
+extra-paths = ["benchmarks", "tools"]
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["numba"]
 
 [tool.coverage.run]
 source = ["RsWaveform"]
@@ -53,6 +76,3 @@ relative_files = true
 
 [tool.coverage.paths]
 source = ["src", "*/site-packages"]
-
-[tool.mypy]
-ignore_missing_imports = true

@@ -47,7 +47,7 @@ def _decode_text(value: bytes) -> str:
         return value.decode("latin-1")
 
 
-def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
+def _to_int(value: str | bytes, name: str = "tag") -> int:
     text = value.decode(errors="replace") if isinstance(value, bytes) else value
     try:
         return int(text)
@@ -62,7 +62,7 @@ def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
         raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
 
 
-def _to_float(value: typing.Union[str, bytes], name: str) -> float:
+def _to_float(value: str | bytes, name: str) -> float:
     """Parse a numeric tag value; text that is not a number is a parse error."""
     text = value.decode(errors="replace") if isinstance(value, bytes) else value
     try:
@@ -81,7 +81,7 @@ def _list_entry(text: str, index: int, name: str) -> str:
     return entries[index]
 
 
-def _to_count(value: typing.Union[str, bytes], name: str) -> int:
+def _to_count(value: str | bytes, name: str) -> int:
     """Parse a count or length tag; negative values are a parse error."""
     number = _to_int(value, name)
     if number < 0:
@@ -94,10 +94,10 @@ class Load(LoadInterface):
 
     def load(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         *,
         strict: bool = False,
-        dtype: typing.Union[type, str, np.dtype] = np.complex64,
+        dtype: type | str | np.dtype = np.complex64,
     ) -> ParentStorage:
         """Load waveform data from file.
 
@@ -189,11 +189,11 @@ class Load(LoadInterface):
                 )
         if np.dtype(dtype) == np.dtype(np.complex64):
             return self._extract_iq(tags)
-        return self._extract_iq(tags, dtype=dtype)  # type: ignore[call-arg]
+        return self._extract_iq(tags, dtype=dtype)
 
     @staticmethod
-    def _parse(content: typing.Any, strict: bool) -> typing.List[Tag]:
-        unparsed: typing.List[int] = []
+    def _parse(content: typing.Any, strict: bool) -> list[Tag]:
+        unparsed: list[int] = []
         try:
             tag_list = list(iter_tags(content, unparsed=unparsed))
         except Truncated as exc:
@@ -205,7 +205,7 @@ class Load(LoadInterface):
         return tag_list
 
     @staticmethod
-    def _validate_header(tag_list: typing.List[Tag], tags: dict, strict: bool) -> None:
+    def _validate_header(tag_list: list[Tag], tags: dict, strict: bool) -> None:
         names = [tag.name for tag in tag_list]
         if names and names[0] != "TYPE":
             report("the TYPE tag must be the first tag of a wv file", strict, 4)
@@ -216,9 +216,7 @@ class Load(LoadInterface):
                 report(f"mandatory tag {mandatory} is missing", strict, 4)
 
     @classmethod
-    def _read_header(
-        cls, fp: typing.IO
-    ) -> typing.Tuple[typing.List[Tag], int, int, int, bytes]:
+    def _read_header(cls, fp: typing.IO) -> tuple[list[Tag], int, int, int, bytes]:
         """Read tags up to the waveform payload.
 
         Returns the tags, the absolute payload start, the payload length and the
@@ -245,7 +243,7 @@ class Load(LoadInterface):
 
     def load_in_chunks(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         samples: int,
         offset: int,
         *,
@@ -325,7 +323,7 @@ class Load(LoadInterface):
             return self._extract_iq(hook_tags)
         return decode_int16_iq(raw)
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from wv file."""
         with read_file_handle(file) as fp:
             tag_list, _, _, _, header = self._read_header(fp)
@@ -377,7 +375,7 @@ class Load(LoadInterface):
     # -- removed 0.5.x helpers, kept as deprecated shims ---------------------------
 
     @staticmethod
-    def _read_chunks(stream: typing.IO, separators: list) -> typing.Tuple[bytes, bytes]:
+    def _read_chunks(stream: typing.IO, separators: list) -> tuple[bytes, bytes]:
         """Split the stream at the first separator (0.5.x helper)."""
         _deprecated("_read_chunks")
         regex = ("(" + "|".join(separators) + ")").encode("utf-8")
@@ -397,7 +395,7 @@ class Load(LoadInterface):
         _deprecated("_create_regex_pattern")
         tok_regex = "|".join(
             rf"(?P<{pair[0].lower().replace(' ', '_').replace('.', '')}"
-            rf"{'_%s' % pair[1].replace(' ', '') if pair[1] != '' else ''}>"
+            rf"{'_' + pair[1].replace(' ', '') if pair[1] != '' else ''}>"
             rf"(?<={{{pair[0]}{pair[1]}:)\s{{0,1}}({pair[2]})(?=}}))"
             for pair in Load._get_regex_tokens()
         )
@@ -449,11 +447,11 @@ class Load(LoadInterface):
         return tags
 
     @staticmethod
-    def _tags_from(tag_list: typing.List[Tag], content: typing.Any) -> dict:
+    def _tags_from(tag_list: list[Tag], content: typing.Any) -> dict:
         """Build the legacy tag dictionary (lower-case keys, raw bytes values)."""
         known = {pair[0] + pair[1] for pair in Load._get_regex_tokens()}
-        extracted: typing.Dict[str, typing.Any] = {}
-        unknown: typing.List[typing.Tuple[str, bytes]] = []
+        extracted: dict[str, typing.Any] = {}
+        unknown: list[tuple[str, bytes]] = []
         for tag in tag_list:
             if tag.binary:
                 if tag.name not in _BINARY_NAMES:
@@ -475,7 +473,7 @@ class Load(LoadInterface):
 
     @staticmethod
     def _control_list_from(
-        tag_list: typing.List[Tag], content: bytes, samples: typing.Any
+        tag_list: list[Tag], content: bytes, samples: typing.Any
     ) -> dict:
         for tag in tag_list:
             if tag.binary and tag.name == "CONTROL LIST WIDTH4" and samples is not None:
@@ -488,7 +486,7 @@ class Load(LoadInterface):
         return {}
 
     @staticmethod
-    def _waveform_from(tag_list: typing.List[Tag], content: typing.Any) -> dict:
+    def _waveform_from(tag_list: list[Tag], content: typing.Any) -> dict:
         """Return the payload bytes and encryption flag of the waveform tag."""
         for tag in tag_list:
             if tag.name in _WAVEFORM_TAGS:
@@ -523,7 +521,7 @@ class Load(LoadInterface):
     @staticmethod
     def _extract_waveform(
         content: bytes, partial_read: bool = False
-    ) -> typing.Tuple[bytes, bool]:
+    ) -> tuple[bytes, bool]:
         for tag in iter_tags(content, stop_at_waveform=partial_read):
             if tag.name in _WAVEFORM_TAGS:
                 encrypted = Load._is_waveform_encrypted(tag.name.encode())
@@ -533,7 +531,7 @@ class Load(LoadInterface):
     @staticmethod
     def _extract_binary_tags(
         content: bytes, tag: str, partial_read: bool = False
-    ) -> typing.Optional[bytes]:
+    ) -> bytes | None:
         for found in iter_tags(content, stop_at_waveform=partial_read):
             if found.binary and found.name == tag.upper():
                 return bytes(content[found.start : found.end])
@@ -553,8 +551,8 @@ class Load(LoadInterface):
         return True
 
     @staticmethod
-    def _extract_meta(tags: dict, index: int = 0) -> dict:
-        meta: typing.Dict[str, typing.Any] = {}
+    def _extract_meta(tags: dict, index: int = 0) -> dict:  # noqa: C901 - one branch per WV tag
+        meta: dict[str, typing.Any] = {}
         marker = {}
         for key, value in tags.items():
             if key in ("unknown_tags",):
@@ -670,7 +668,7 @@ def _decode_encrypted(tags: dict) -> bytes:
 
 def _read_exact(fp: typing.IO, size: int) -> bytes:
     """Read ``size`` bytes, retrying short reads; stop early only at end of file."""
-    parts: typing.List[bytes] = []
+    parts: list[bytes] = []
     remaining = size
     while remaining > 0:
         chunk = fp.read(remaining)

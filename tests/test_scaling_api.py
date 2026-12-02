@@ -22,6 +22,7 @@ def _wv(samples: np.ndarray = SAMPLES) -> RsWaveform:
     wv = RsWaveform()
     wv.data[0] = samples
     wv.meta[0]["clock"] = 1e6
+    wv.meta[0]["date"] = datetime(2026, 1, 1, 12, 0, 0)
     return wv
 
 

@@ -40,7 +40,7 @@ class Save(SaveInterface):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = 1.0,
         *,
@@ -69,7 +69,7 @@ class Save(SaveInterface):
 
     def _write(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         data: ParentStorage,
     ):
         with write_file_handle(file) as fp:

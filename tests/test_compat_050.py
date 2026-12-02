@@ -110,14 +110,14 @@ def test_legacy_subclass_hooks_still_drive_load_and_save():
 
     class LegacySave(WvSave):
         @staticmethod
-        def _prepare_data(data, scale=32768):  # type: ignore[override]
+        def _prepare_data(data, scale=32768):  # ty: ignore[incompatible-method-override]
             prepared = WvSave._prepare_data(data, scale)
             data.meta["encryption_flag"] = True  # set while preparing, as rsg does
             return (prepared ^ 0x1111).astype(np.int16)
 
     class LegacyLoad(WvLoad):
         @staticmethod
-        def _extract_iq(tags):  # type: ignore[override]
+        def _extract_iq(tags):  # ty: ignore[incompatible-method-override]
             if tags.get("encryption_flag"):
                 raw = np.frombuffer(tags["waveform"], dtype=np.int16) ^ 0x1111
                 tags["waveform"] = raw.astype(np.int16).tobytes()
@@ -183,7 +183,7 @@ def test_load_in_chunks_calls_overridden_extract_iq_chunks():
 
     class ChunkLoad(wv.Load):
         @staticmethod
-        def _extract_iq_chunks(tags, nr_samples, samples_offset):  # type: ignore
+        def _extract_iq_chunks(tags, nr_samples, samples_offset):
             seen["bytes"] = len(tags["waveform"])
             return np.full(nr_samples, 7 + 0j, dtype=np.complex64)
 
@@ -195,7 +195,7 @@ def test_load_in_chunks_calls_overridden_extract_iq_chunks():
 def test_load_in_chunks_calls_overridden_extract_iq():
     class IqLoad(wv.Load):
         @staticmethod
-        def _extract_iq(tags, dtype=np.complex64):  # type: ignore[override]
+        def _extract_iq(tags, dtype=np.complex64):
             tags.pop("waveform")
             return np.full(5, 3 + 0j, dtype=np.complex64)
 
@@ -261,7 +261,7 @@ def test_legacy_prepare_data_override_rejects_non_default_rounding():
 
     class LegacySave(WvSave):
         @staticmethod
-        def _prepare_data(data, scale=32768):  # type: ignore[override]
+        def _prepare_data(data, scale=32768):  # ty: ignore[incompatible-method-override]
             return WvSave._prepare_data(data, scale)
 
     parent = RsWaveform.ParentStorage()

@@ -36,9 +36,9 @@ class Load(LoadInterface):
 
     def load(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         *,
-        dtype: typing.Union[type, str, np.dtype] = np.complex64,
+        dtype: type | str | np.dtype = np.complex64,
     ) -> ParentStorage:
         """Load iwq data from file."""
         parent_storage = ParentStorage(no_defaults=True)
@@ -50,7 +50,7 @@ class Load(LoadInterface):
         return parent_storage
 
     def load_in_chunks(
-        self, file: typing.Union[str, typing.IO, Path], samples: int, offset: int
+        self, file: str | typing.IO | Path, samples: int, offset: int
     ) -> ParentStorage:
         """Load chunk iwq data from file."""
         parent_storage = ParentStorage()
@@ -63,7 +63,7 @@ class Load(LoadInterface):
             parent_storage.filename = file
         return parent_storage
 
-    def load_meta(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from iqw file."""
         raise Exception("Iqw does not contain meta data!")
 

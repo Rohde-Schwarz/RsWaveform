@@ -87,7 +87,7 @@ class Save(SaveInterface):
 
     def save(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         datas: ParentStorage,
         scale: float = 1.0,
         *,
@@ -126,7 +126,7 @@ class Save(SaveInterface):
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
         comment = _xml_text(data.meta.get("comment", META_DEFAULTS["comment"]))
-        file.write(f"<Comment>{comment}</Comment>\n".encode("utf-8"))
+        file.write(f"<Comment>{comment}</Comment>\n".encode())
 
     @staticmethod
     def _write_samples(file: typing.IO, data: Storage):
@@ -147,11 +147,11 @@ class Save(SaveInterface):
                     f"<UserData><RohdeSchwarz>"
                     f"<SpectrumAnalyzer>"
                     f'<CenterFrequency unit="Hz">'
-                    f'{data.meta.get("center_frequency")}'
+                    f"{data.meta.get('center_frequency')}"
                     f"</CenterFrequency>"
                     f"</SpectrumAnalyzer>"
                     f"</RohdeSchwarz></UserData>\n"
-                ).encode("utf-8")
+                ).encode()
             )
 
     @staticmethod
@@ -161,20 +161,20 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_overhead(file: typing.IO, name: str = "RsWaveform"):
-        file.write('<?xml version="1.0" encoding="UTF-8"?>\n'.encode("utf-8"))
+        file.write(b'<?xml version="1.0" encoding="UTF-8"?>\n')
         file.write(
-            '<?xml-stylesheet type="text/xsl" '
-            'href="open_IqTar_xml_file_in_web_browser.xslt"?>\n'.encode("utf-8")
+            b'<?xml-stylesheet type="text/xsl" '
+            b'href="open_IqTar_xml_file_in_web_browser.xslt"?>\n'
         )
         file.write(
-            "<RS_IQ_TAR_FileFormat "
-            'fileFormatVersion="2" '
-            "xsi:noNamespaceSchemaLocation="
-            '"http://www.rohde-schwarz.com/file/RsIqTar.xsd" '
-            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-            "\n".encode("utf-8")
+            b"<RS_IQ_TAR_FileFormat "
+            b'fileFormatVersion="2" '
+            b"xsi:noNamespaceSchemaLocation="
+            b'"http://www.rohde-schwarz.com/file/RsIqTar.xsd" '
+            b'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+            b"\n"
         )
-        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode("utf-8"))
+        file.write(f"<Name>{_xml_text(name)}</Name>\n".encode())
 
     @staticmethod
     def _write_datafilename(file: typing.IO, filenameiqw):
@@ -195,13 +195,13 @@ class Save(SaveInterface):
             self._write_date(xml_file, data, first)
             self._write_samples(xml_file, first)
             self._write_clock(xml_file, first)
-            xml_file.write("<Format>complex</Format>\n".encode("utf-8"))
-            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode("utf-8"))
+            xml_file.write(b"<Format>complex</Format>\n")
+            xml_file.write(f"<DataType>{data_type}</DataType>\n".encode())
             self._write_scaling_factor(xml_file, factor)
             self._write_number_of_channels(xml_file, data)
             self._write_datafilename(xml_file, filename)
             self._write_center_frequency(xml_file, first)
-            xml_file.write("</RS_IQ_TAR_FileFormat>\n".encode("utf-8"))
+            xml_file.write(b"</RS_IQ_TAR_FileFormat>\n")
             return xml_file.getvalue()
 
     @staticmethod
@@ -223,7 +223,7 @@ class Save(SaveInterface):
 
     def _write(
         self,
-        file: typing.Union[str, typing.IO, Path],
+        file: str | typing.IO | Path,
         data: ParentStorage,
         legacy_block_layout: bool,
         factor: str,

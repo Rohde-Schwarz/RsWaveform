@@ -57,9 +57,9 @@ class WvWriter:
 
     def __init__(
         self,
-        file: typing.Union[str, Path, typing.IO],
+        file: str | Path | typing.IO,
         *,
-        samples: typing.Optional[int] = None,
+        samples: int | None = None,
         scale: float | None = None,
         gain: float | None = None,
         rounding: str = "half_away",
@@ -90,8 +90,8 @@ class WvWriter:
         self._level_shift = gain_level_shift_db(gain)
         self._rounding = rounding
         self._owns = not hasattr(file, "write")
-        self._target: typing.Optional[Path] = None
-        self._temp: typing.Optional[Path] = None
+        self._target: Path | None = None
+        self._temp: Path | None = None
         self._seekable = self._owns or self._can_seek(typing.cast(typing.IO, file))
         if samples is None and not self._seekable:
             raise ValueError("a non-seekable target needs 'samples' up front")
@@ -128,7 +128,7 @@ class WvWriter:
 
     def _header(self, samples: int, payload_bytes: int) -> bytes:
         storage = self._storage
-        storage.data = _Sized(samples)  # type: ignore[assignment]
+        storage.data = _Sized(samples)  # ty: ignore[invalid-assignment]
         with io.BytesIO() as header:
             Save._write_common_header(
                 header, self._parent, storage, level=self._level_known()
@@ -207,7 +207,7 @@ class WvWriter:
         else:
             typing.cast(Path, self._temp).unlink(missing_ok=True)
 
-    def __enter__(self) -> "WvWriter":
+    def __enter__(self) -> WvWriter:
         """Return the writer for use in a `with` block."""
         return self
 

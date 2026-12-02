@@ -17,7 +17,7 @@ import numpy as np
 import RsWaveform
 
 sys.path.insert(0, str(Path(__file__).parent))
-import scenarios  # noqa: E402
+import scenarios
 
 RESULTS = Path(__file__).parent / "results"
 
