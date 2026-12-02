@@ -182,9 +182,11 @@ class Load(LoadInterface):
             if extract is Load._extract_iq:
                 tags["waveform"] = _decode_encrypted(tags)
             else:
-                LOGGER.warning(
-                    "%s overrides _extract_iq, so the encrypted WWAVEFORM payload "
-                    "is not decrypted",
+                # The core cannot know whether the override decrypts, so this is
+                # informational only.
+                LOGGER.debug(
+                    "%s: _extract_iq is overridden; the override must decrypt the "
+                    "encrypted WWAVEFORM payload",
                     type(self).__name__,
                 )
         if np.dtype(dtype) == np.dtype(np.complex64):

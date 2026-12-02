@@ -1,5 +1,13 @@
 ## Changelog
 
+### Unreleased
+
+#### Fixed
+
+- Loading an encrypted `.wv` through a `wv.Load` subclass that overrides `_extract_iq` no
+  longer logs a warning that the payload is not decrypted. The core cannot tell whether the
+  override decrypts, so the message is now a debug record.
+
 ### 0.6.0 (2026-12-02)
 
 #### Breaking changes and behavior changes
