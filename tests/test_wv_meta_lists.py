@@ -1,4 +1,4 @@
-"""Damaged clock and level tags raise WvParseError, not IndexError or bare ValueError."""
+"""Damaged clock and level tags raise WvParseError, not IndexError or ValueError."""
 
 from __future__ import annotations
 

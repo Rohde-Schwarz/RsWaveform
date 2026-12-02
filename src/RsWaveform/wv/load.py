@@ -589,9 +589,9 @@ class Load(LoadInterface):
             elif key == "reflevel":
                 value = _to_float(value, key)
             elif key == "mwv_segment_level_offs":
-                offset = _list_entry(value, index * 2, key)
-                peak = _list_entry(value, index * 2 + 1, key)
-                value = (_to_float(offset, key), _to_float(peak, key))
+                offset_text = _list_entry(value, index * 2, key)
+                peak_text = _list_entry(value, index * 2 + 1, key)
+                value = (_to_float(offset_text, key), _to_float(peak_text, key))
             elif key == "mwv_segment_clock":
                 value = _to_float(_list_entry(value, index, key), key)
             elif key == "mwv_segment_length":

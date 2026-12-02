@@ -9,7 +9,7 @@ import RsWaveform
 from RsWaveform import conversion, iqw
 
 
-class _PartialSaver:
+class _PartialSaver(iqw.Save):
     """Writes a few bytes to the staged file, then fails like a full disk."""
 
     def save(self, file, datas, *args, **options):

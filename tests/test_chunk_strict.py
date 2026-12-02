@@ -37,7 +37,9 @@ def _without_clock_element(content: bytes) -> bytes:
     with tarfile.open(fileobj=io.BytesIO(content)) as src:
         with tarfile.open(fileobj=out, mode="w") as dst:
             for member in src.getmembers():
-                payload = src.extractfile(member).read()
+                handle = src.extractfile(member)
+                assert handle is not None
+                payload = handle.read()
                 if member.name.endswith(".xml"):
                     text = re.sub(r"<Clock[^>]*>[^<]*</Clock>\n?", "", payload.decode())
                     assert "<Clock" not in text

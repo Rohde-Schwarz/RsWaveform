@@ -1,4 +1,4 @@
-"""npz stores no gain: gain and scale warn and are ignored, as in convert and write_many."""
+"""npz stores no gain: gain and scale warn and are ignored, as in convert."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import warnings
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, convert, npz, write_many
+from RsWaveform import RsWaveform, WaveformItem, convert, npz, write_many
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
 
@@ -69,7 +69,7 @@ def test_convert_to_npz_warns_and_ignores_gain(tmp_path):
 
 
 def test_write_many_npz_warns_and_ignores_gain(tmp_path):
-    item = {"data": SAMPLES, "meta": {"clock": 1e6}}
+    item: WaveformItem = {"data": SAMPLES, "meta": {"clock": 1e6}}
     with pytest.warns(UserWarning, match="gain"):
         write_many([(tmp_path / "out.npz", item)], gain=0.5)
     np.testing.assert_array_equal(
