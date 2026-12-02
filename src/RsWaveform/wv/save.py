@@ -11,7 +11,12 @@ from datetime import datetime
 import numpy as np
 
 from ..codecs import get_codec
-from ..formats.int16_iq import FULL_SCALE, encode_int16_iq, resolve_wv_scale
+from ..formats.int16_iq import (
+    FULL_SCALE,
+    encode_int16_iq,
+    gain_level_shift_db,
+    resolve_wv_scale,
+)
 from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
@@ -95,10 +100,11 @@ class Save(SaveInterface):
                 ``gain`` are both given.
         """
         code = resolve_wv_scale(scale, gain)
+        shift = gain_level_shift_db(gain)
         if datas.number_of_storages() == 1:
-            self._write(file, datas, code, rounding)
+            self._write(file, datas, code, rounding, shift)
         else:
-            self._write_mwv(file, datas, code, rounding)
+            self._write_mwv(file, datas, code, rounding, shift)
 
     def _prepare(
         self, storage: Storage, scale: float, rounding: str
@@ -135,17 +141,19 @@ class Save(SaveInterface):
         storage: Storage,
         *,
         level: bool = True,
+        level_shift_db: float = 0.0,
     ):
         """Write the tags shared by Save and WvWriter, in file order.
 
         ``level=False`` leaves out LEVEL OFFS, for writers that compute the levels
-        after the payload is written.
+        after the payload is written. ``level_shift_db`` is the gain shift of the
+        computed levels (see :func:`~RsWaveform.formats.int16_iq.gain_level_shift_db`).
         """
         Save._write_type(file, storage)
         Save._write_copyright(file, storage)
         Save._write_comment(file, storage)
         if level:
-            Save._write_level_offset(file, storage)
+            Save._write_level_offset(file, storage, level_shift_db)
         Save._write_date(file, data, storage)
         Save._write_clock(file, storage)
         Save._write_samples(file, storage)
@@ -158,13 +166,16 @@ class Save(SaveInterface):
         data: ParentStorage,
         scale: float = FULL_SCALE,
         rounding: str = "half_away",
+        level_shift_db: float = 0.0,
     ):
         storage = data.storages[0]
         require_one_dimensional(storage.data)
         payload, encrypted = self._prepare(storage, scale, rounding)
         view = _payload_view(payload)
         with io.BytesIO() as header:
-            self._write_common_header(header, data, storage)
+            self._write_common_header(
+                header, data, storage, level_shift_db=level_shift_db
+            )
             self._write_control_list(header, storage)
             self._write_marker(header, storage)
             head = header.getvalue()
@@ -179,6 +190,7 @@ class Save(SaveInterface):
         datas: ParentStorage,
         scale: float = FULL_SCALE,
         rounding: str = "half_away",
+        level_shift_db: float = 0.0,
     ):
         for segment in datas.storages:
             require_one_dimensional(segment.data)
@@ -208,7 +220,9 @@ class Save(SaveInterface):
             )
 
             self._write_mwv_clock(header, datas.storages)
-            self._write_mwv_segment_level_offs(header, datas.storages)
+            self._write_mwv_segment_level_offs(
+                header, datas.storages, level_shift_db
+            )
             self._write_mwv_segment_comment(header, datas.storages)
             self._write_mwv_segment_files(header, datas.storages)
             head = header.getvalue()
@@ -275,7 +289,7 @@ class Save(SaveInterface):
         return rms, peak
 
     @staticmethod
-    def _write_level_offset(file: typing.IO, data: Storage):
+    def _write_level_offset(file: typing.IO, data: Storage, level_shift_db: float = 0.0):
         def invert_values(value: typing.Any) -> typing.Any:
             if not np.isfinite(value):
                 return 0.0
@@ -288,9 +302,9 @@ class Save(SaveInterface):
             rms = 0.0 if rms is None else rms
             peak = 0.0 if peak is None else peak
         if peak is None:
-            peak = invert_values(calculate_peak(data.data))
+            peak = invert_values(calculate_peak(data.data) + level_shift_db)
         if rms is None:
-            rms = invert_values(calculate_rms(data.data))
+            rms = invert_values(calculate_rms(data.data) + level_shift_db)
         line = f"{{LEVEL OFFS:{_finite_level(rms):.6f},{_finite_level(peak):.6f}}}"
         file.write(line.encode("utf-8"))
 
@@ -418,16 +432,18 @@ class Save(SaveInterface):
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_mwv_segment_level_offs(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_segment_level_offs(
+        file: typing.IO, datas: typing.List[Storage], level_shift_db: float = 0.0
+    ):
         level_offs = []
         for data in datas:
             rms, peak = Save._level_offs_from_meta(data.meta)
             if (rms is None or peak is None) and len(data.data):
                 if peak is None:
-                    peak = calculate_peak(data.data)
+                    peak = calculate_peak(data.data) + level_shift_db
                     peak = -peak if np.isfinite(peak) else 0.0
                 if rms is None:
-                    rms = calculate_rms(data.data)
+                    rms = calculate_rms(data.data) + level_shift_db
                     rms = -rms if np.isfinite(rms) else 0.0
             level_offs.append(str(_finite_level(rms)))
             level_offs.append(str(_finite_level(peak)))

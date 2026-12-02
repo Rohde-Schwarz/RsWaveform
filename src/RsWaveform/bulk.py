@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from .errors import ReadManyError, WriteManyError
-from .formats.int16_iq import resolve_wv_scale
+from .formats.int16_iq import gain_level_shift_db, resolve_wv_scale
 from .iqw.save import check_single_segment
 from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
@@ -359,10 +359,11 @@ def _save_wv(
     The wv saver's ``save`` takes the scale that the options already resolved, so
     the single-segment and multi-segment writers are called directly with it.
     """
+    shift = gain_level_shift_db(options.gain)
     if parent.number_of_storages() == 1:
-        saver._write(str(staged), parent, options.code, options.rounding)
+        saver._write(str(staged), parent, options.code, options.rounding, shift)
     else:
-        saver._write_mwv(str(staged), parent, options.code, options.rounding)
+        saver._write_mwv(str(staged), parent, options.code, options.rounding, shift)
 
 
 def _format_names(

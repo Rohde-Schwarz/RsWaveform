@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import typing
 import warnings
 
@@ -50,6 +51,18 @@ def resolve_wv_scale(scale: float | None, gain: float | None) -> float:
     if not 0 < gain <= 1:  # also rejects NaN
         raise ValueError(f"gain must satisfy 0 < gain <= 1, got {gain!r}")
     return FULL_SCALE * gain
+
+
+def gain_level_shift_db(gain: float | None) -> float:
+    """Return the dB change of the sample levels that ``gain`` causes (0 or below).
+
+    The file holds ``gain`` times the samples, so a level measured on the samples
+    is ``20*log10(gain)`` lower in the file. ``gain=None`` and 1 give 0.0.
+    Call :func:`resolve_wv_scale` first, so that ``gain`` is known to be valid.
+    """
+    if gain is None or gain == 1:
+        return 0.0
+    return 20 * math.log10(gain)
 
 
 def decode_int16_iq(
