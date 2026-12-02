@@ -35,4 +35,4 @@ file only adds what is specific to agents.
 - Never push to `main`, never merge your own pull request, never create tags or
   releases unless a maintainer explicitly asks.
 - Released CHANGELOG sections are history; add new entries only to the top
-  `(unreleased)` section.
+  `### X.Y.Z (unreleased)` section, and open one if the top section is dated.
