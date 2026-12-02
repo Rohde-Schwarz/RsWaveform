@@ -52,7 +52,7 @@ class Save(SaveInterface, NpzInterface):
                 arrays[f"q_{index}"] = np.imag(samples).astype(self.dtype)
             else:
                 arrays[f"iq_{index}"] = _complex_samples(samples, self.dtype)
-            meta = storage.meta._items  # pylint: disable=W0212
+            meta = storage.meta._items
             arrays[f"meta_{index}"] = np.array(meta_json.dumps(meta))
         np.savez_compressed(file, **arrays)
 
