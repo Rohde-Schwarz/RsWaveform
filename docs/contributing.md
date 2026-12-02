@@ -1,5 +1,2 @@
-## Contributing
-
-```{include} ../README.md
-:start-after: "## Contributing"
+```{include} ../CONTRIBUTING.md
 ```
