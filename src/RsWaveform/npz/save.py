@@ -7,7 +7,7 @@ import typing
 import numpy as np
 
 from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface
+from ..save_interface import SaveInterface, warn_gain_and_scale_ignored
 from . import meta_json
 from .npz_inteface import NpzInterface
 
@@ -31,7 +31,9 @@ class Save(SaveInterface, NpzInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = 1.0,
+        *,
+        gain: typing.Optional[float] = None,
     ) -> None:
         """Save waveform data to file.
 
@@ -39,7 +41,11 @@ class Save(SaveInterface, NpzInterface):
         (``meta_<n>``), so it loads without pickle. The samples of each storage are
         one complex array ``iq_<n>``, or ``i_<n>`` and ``q_<n>`` when the dtype is
         a real float (see :attr:`dtype`).
+
+        npz stores neither gain nor scale. A ``scale`` or ``gain`` other than 1
+        emits a ``UserWarning`` and the samples are written unchanged.
         """
+        warn_gain_and_scale_ignored("npz", scale, gain)
         split = self.dtype is not None and self.dtype.kind == "f"
         arrays: typing.Dict[str, typing.Any] = {
             "format": np.array(FORMAT_ID_SPLIT if split else FORMAT_ID),
