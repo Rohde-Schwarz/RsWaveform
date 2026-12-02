@@ -58,6 +58,7 @@ def test_unknown_suffix_and_format():
 def test_explicit_npz_target_keeps_the_requested_name(tmp_path):
     wf = RsWaveform.RsWaveform()
     wf.data[0] = _iq()
+    wf.meta[0]["clock"] = 1e6
     wf.save(str(tmp_path / "a.wv"))
 
     target = tmp_path / "out.dat"

@@ -21,6 +21,7 @@ from ..meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface, warn_gain_ignored
 from ..storage import Storage
+from ..utility.clock import require_clock
 from ..utility.file_handling import write_file_handle_tar
 
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
@@ -121,9 +122,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_clock(file: typing.IO, data: Storage):
-        clock = data.meta.get("clock")
-        if not clock:
-            raise ValueError("Clock is a mandatory parameter!")
+        clock = require_clock(data.meta.get("clock"))
         line = f'<Clock unit="Hz">{clock}</Clock>\n'
         file.write(line.encode("utf-8"))
 

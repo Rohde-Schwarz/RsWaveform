@@ -17,6 +17,7 @@ from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
 from ..storage import Storage
 from ..utility.dsp import calculate_peak, calculate_rms
+from ..utility.clock import require_clock
 from ..utility.file_handling import write_file_handle
 from ..utility.samples import require_one_dimensional
 from .utility.array_to_bytes import pack_bool_array_to_bytes
@@ -295,9 +296,7 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_clock(file: typing.IO, data: Storage):
-        clock = data.meta.get("clock")
-        if not clock:
-            raise ValueError("Clock is a mandatory parameter!")
+        clock = require_clock(data.meta.get("clock"))
         line = f"{{CLOCK:{clock}}}"
         file.write(line.encode("utf-8"))
 
@@ -409,9 +408,10 @@ class Save(SaveInterface):
         max_clock: float = 0.0
         all_clocks = []
         for data in datas:
-            if float(data.meta.get("clock", 0)) > max_clock:
-                max_clock = float(data.meta.get("clock", 0))
-            all_clocks.append(str(data.meta.get("clock")))
+            clock = require_clock(data.meta.get("clock"))
+            if float(clock) > max_clock:
+                max_clock = float(clock)
+            all_clocks.append(str(clock))
         line = f"{{CLOCK:{max_clock}}}"
         file.write(line.encode("utf-8"))
         line = f"{{MWV_SEGMENT_CLOCK:{','.join(all_clocks)}}}"
