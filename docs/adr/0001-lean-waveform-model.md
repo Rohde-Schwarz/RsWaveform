@@ -41,8 +41,10 @@ its migration path, so the typed API can arrive without changing existing behavi
   to make a test pass.
 - **Compatibility.** Existing code, subclasses, codecs and 0.6.0 pickles keep working
   through 1.x. Breaking changes are announced one release ahead.
-- **One decode and encode path per format**, and a typed API that `ty` can check, on
-  Python 3.10 and newer (`typing.Self` is not available on 3.10).
+- **One decode and encode path per format**, and a typed API that `ty` can check.
+- **Supported Python versions 3.10 to 3.15.** `requires-python` is `>=3.10`, the
+  classifiers list 3.10 to 3.15, and CI runs the test matrix on 3.10 to 3.15.
+  `typing.Self` is not available on 3.10.
 - **Small, revertible changes.** Each change merges on its own and leaves `main`
   releasable.
 - **Untrusted input and public history.** Parsers keep their size limits, pickle is not
@@ -110,7 +112,13 @@ type is the receiving class.
 ### Metadata split
 
 - One `TypedDict` per format: `WvMeta`, `IqTarMeta`, `IqwMeta` and `NpzMeta`. Each
-  inherits `CommonMeta` (`comment`, `date`) and allows unknown keys (`extra_items=Any`).
+  inherits `CommonMeta` (`comment`, `date`) and allows unknown keys through
+  `extra_items=Any`. Verified on Python 3.10.11 with `typing_extensions` 4.13.0 and
+  4.16.0: the class is created, `__extra_items__` is `Any`, and a dict literal with an
+  unknown key is accepted at runtime. `ty` 1.0.0 and the `ty` range pinned in `tox.ini`
+  accept the unknown key and still reject a wrong type for a declared key. Without
+  `extra_items`, `ty` rejects the unknown key. Not verified: other type checkers and
+  Python versions other than 3.10.
   `WaveformMeta` is the union of the four.
 - File-level keys (`comment`, `copyright`, `date`, `type`) live on the container. For a
   single segment they live on `Waveform.meta`.
@@ -137,26 +145,35 @@ Codec lookup today, which stays unchanged: explicit registrations and the built-
 are checked first. If discovery has not run yet, the entry point whose name equals the
 tag is loaded alone. Otherwise all entry points in the group are loaded and keyed by
 their `tags`. An entry point whose name differs from the tag is found by full discovery.
+If the named entry point fails to load, that step returns nothing and prints no message;
+full discovery runs next. Full discovery emits a `RuntimeWarning` for each entry point
+that fails to load, and `get_codec` raises `CodecNotFoundError` naming the failed entry
+points when no other entry point serves the tag.
 
 ### Legacy hook contract
 
 These hooks stay supported through 1.x. Their current behavior is the contract.
 
-- `wv.Load._extract_iq(tags, dtype)` is a staticmethod. When a subclass overrides it,
-  the core skips the codec on a `WWAVEFORM` payload, so the override must decrypt. The
-  core logs this at debug level only.
-- `wv.Save._prepare_data(data, scale, rounding)` is a staticmethod. The core passes
-  `rounding` only when it is not `"half_away"`; an override without that parameter
-  raises `TypeError` for other modes. When a subclass overrides it, the core does not
-  encrypt, so the override must encrypt.
+- `wv.Load._extract_iq(tags, dtype)` is a staticmethod. The core passes `dtype` only
+  when it is not `complex64` (`wv/load.py`, `_decode_waveform`). An override with the
+  signature `(tags)` therefore keeps working for the default dtype. When a subclass
+  overrides it, the core skips the codec on a `WWAVEFORM` payload, so the override must
+  decrypt. The core logs this at debug level only.
+- `wv.Save._prepare_data(data: Storage, scale, rounding="half_away")` is a staticmethod.
+  The first argument is the `Storage` to quantize. The core passes `rounding` only when
+  it is not `"half_away"`. For any other value, the core checks the override's signature
+  for a `rounding` parameter or `**kwargs`, and raises `TypeError` if neither exists.
+  When a subclass overrides it, the core does not encrypt, so the override must encrypt.
 - `iqw.Save._prepare_data(iq_samples)` is honored when a subclass overrides it.
   `iqw.Load._extract_iq(content)` is an instance method.
 - The legacy classes bind the hooks and pass them into the adapter (`decode(...,
   extract_iq=...)`, `encode(..., prepare_data=...)`). An overriding subclass controls the
   payload as before, and the hooks add no second path.
 
-Not part of the contract: the private `wv.Load` helpers in the 0.6.0 changelog, such as
-`_extract_iq_chunks`. They already emit a `DeprecationWarning` and are removed in 1.0.
+Not part of the contract: the private `wv.Load` helpers in the 0.6.0 changelog. The base
+`_extract_iq_chunks` emits a `DeprecationWarning` when it runs, and the helpers are
+removed in 1.0. `load_in_chunks` still calls an override of `_extract_iq_chunks`
+(`wv/load.py`), so until 1.0 it remains a de-facto hook.
 
 No warning for the hooks in 0.7 or 0.8. A deprecation warning may ship in a later 1.x
 minor release, after downstream plugins have moved to the codec-only path, as a
@@ -181,8 +198,10 @@ Warnings by release:
   Importing `RsWaveform` stays silent. Library code imports only from
   `RsWaveform.legacy`, so warnings-as-errors in the tests catch self-made warnings.
 - **0.8:** `DeprecationWarning`.
-- **1.0:** root names and alias modules are removed. `RsWaveform.Storage` raises
-  `AttributeError` with a hint to `RsWaveform.legacy`.
+- **1.0:** public alias imports are removed: the root names (`RsWaveform.Storage`, which
+  raises `AttributeError` with a hint to `RsWaveform.legacy`) and the old module paths
+  (`RsWaveform.storage`, and so on). The silent unpickling aliases stay (see the pickle
+  policy).
 - **1.x:** `RsWaveform.legacy` is frozen and removed in 2.0.
 
 ### Pickle policy
@@ -252,12 +271,12 @@ Negative:
    `PendingDeprecationWarning` shims, equivalence tests, a benchmark check against 0.6.0
    (within 5 percent) and the docs.
 4. **0.8.0.** Raise the shim warnings to `DeprecationWarning`.
-5. **1.0.0.** Remove the root names and alias modules (keep the unpickling aliases),
-   remove the items the 0.6.0 changelog marks for 1.0, add the public format registry,
+5. **1.0.0.** Remove the root names and the public alias imports (keep the silent
+   unpickling aliases), remove the items the 0.6.0 changelog marks for 1.0, add the public format registry,
    and freeze the API with a written deprecation policy.
 6. **A later 1.x minor release.** Warn on subclass hooks once downstream plugins run on
    the codec-only path.
 7. **2.0.** Remove `RsWaveform.legacy`.
 
-Each pull request runs the standard checks. Pull requests that touch codecs or the
-legacy classes also run the downstream plugin checks. Maintainers cut releases on request.
+Each pull request runs `tox -e format-check,check,types` and the test matrix
+(`tox -e test-py310` to `test-py315`).
