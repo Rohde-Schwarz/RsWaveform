@@ -241,7 +241,7 @@ def test_codec_decode_failure_is_a_parse_error():
         codecs.unregister_codec("WWAVEFORM")
 
 
-def test_overridden_extract_iq_warns_that_payload_stays_encrypted(caplog):
+def test_overridden_extract_iq_is_reported_at_debug_level_only(caplog):
     import logging
 
     from RsWaveform.wv import Load as WvLoad
@@ -252,9 +252,12 @@ def test_overridden_extract_iq_warns_that_payload_stays_encrypted(caplog):
             return WvLoad._extract_iq(tags, dtype=dtype)
 
     wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
-    with caplog.at_level(logging.WARNING, logger="RsWaveform.wv.load"):
+    with caplog.at_level(logging.DEBUG, logger="RsWaveform.wv.load"):
         Wrapper().load(io.BytesIO(wv))
-    assert any("not decrypted" in record.getMessage() for record in caplog.records)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert any(
+        "_extract_iq is overridden" in record.getMessage() for record in caplog.records
+    )
 
 
 def test_unsupported_load_dtype_is_rejected():
