@@ -13,9 +13,10 @@ Maintainers and code owners:
 
 - `src/RsWaveform/__init__.py`: public API (`RsWaveform`, `Iqw`, `IqTar`, `convert`,
   `read_many`, `write_many`, `WvWriter`, errors, DSP helpers). Everything public is
-  listed in `__all__` and checked by `tests/test_public_exports.py`.
+  listed in `__all__`; `tests/test_public_exports.py` checks the error classes.
 - `wv/`, `iqw/`, `iqtar/`, `npz/`: one package per file format with `Load` and `Save`
-  classes (`load_interface.py`, `save_interface.py`). `wv/writer.py` streams wv files.
+  classes (`load.py`, `save.py`) on top of the base classes in `load_interface.py` and
+  `save_interface.py`. `wv/writer.py` streams wv files.
 - `storage.py`, `parent_storage.py`, `meta/`: in-memory model. A `ParentStorage` holds
   one `Storage` per segment or channel; each `Storage` has `data` (complex samples)
   and `meta`.
@@ -30,10 +31,11 @@ Maintainers and code owners:
 
 ## Development setup and checks
 
-Install tox (`pip install tox`). The tox env names match the CI jobs:
+Install tox (`pip install tox`). CI runs the same tox envs:
 
-- `tox -e format`: autoformat (ruff format, import order).
-- `tox -e lint`: ruff check plus ty type check.
+- `tox -e format`: autoformat (ruff format, import order). `tox -e format-check` only checks.
+- `tox -e lint`: `tox -e check` (ruff) plus `tox -e types` (ty). CI runs
+  `format-check`, `check`, `types` and `python tools/check_binaries.py`.
 - `tox -e test` / `tox -e test-msgpack`: pytest with coverage, without and with msgpack.
   Single test: `tox -e test -- tests/test_wv.py -k name`.
 - `tox -e security`: bandit and pip-audit. `tox -e sbom`: CycloneDX SBOM.
@@ -50,7 +52,7 @@ not supported, because `install_command` uses pip.
   (`DeprecationWarning` with `stacklevel=2`, naming the replacement).
 - `tests/test_compat_050.py` and the golden files in `tests/goldens/` pin byte-exact
   0.5.0 output. Goldens are never regenerated to make a test pass;
-  `tools/make_goldens.py` only runs against 0.5.x.
+  `tools/make_goldens.py` refuses to run against builds other than 0.5.x.
 - Saving is atomic: a failing save or `convert()` leaves no partial target file.
 - Files are untrusted input: parsers do not use pickle by default, bound sizes and
   counts, and never extract to disk (see `tests/test_fuzz_safety.py`,
@@ -77,9 +79,9 @@ not supported, because `install_command` uses pip.
 
 - Work on a feature branch and use Conventional Commits (`feat:`, `fix:`, `docs:`,
   `test:`, `ci:`, `build(deps):`). Open one pull request against `main`.
-- Add a CHANGELOG entry under the top `(unreleased)` section for every user-visible
-  change. Keep README examples runnable against `tests/data`.
-- CI (`tests`, `linting`, `security`, CodeQL) must be green, and at least one code
+- Add a CHANGELOG entry under the top `### X.Y.Z (unreleased)` section for every
+  user-visible change; open that section if the top one is already dated. Keep README examples runnable against `tests/data`.
+- CI (`tests`, `linting`, `security` workflows and CodeQL) must be green, and at least one code
   owner approves.
 - Merge with "Create a merge commit" or "Squash and merge"; GitHub cannot rebase
   branches that contain merge commits. Delete the branch after the merge.
