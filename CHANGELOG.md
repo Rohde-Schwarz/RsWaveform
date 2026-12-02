@@ -108,7 +108,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 - CI runs a security check (`bandit`, `pip-audit`) and creates an SBOM (CycloneDX).
 - New optional extra `iqtar-secure`: with `defusedxml` installed, the iq.tar XML is
   parsed with it. Without it, DOCTYPE and ENTITY declarations are still rejected.
-
+- Every GitHub Action in CI is pinned to a commit SHA. The `security` tox env also audits
+  the `msgpack`, `iqtar-secure` and `jit` extras.
 #### Removed
 
 - Python 3.9 (end of life since October 2025). RsWaveform now requires Python 3.10 or newer.
@@ -221,11 +222,15 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
   `_create_regex_mwv_comment_pattern` and `_extract_mwv_comments`. They emit a
   `DeprecationWarning` and are removed in 1.0. `load_in_chunks` calls an overridden
   `_extract_iq_chunks` or `_extract_iq` again.
+- `tox -e flake` and `tox -e pylint` are deprecated; they run `tox -e check`, like
+  `codestyle`, `docstyle` and `errors`.
 
 #### Changed
 
 - Linting moved from black, isort, flake8, pydocstyle, pylint and mypy to ruff
-  (format, style, imports, docstrings, complexity, security) and ty (types).
+  (format, style, imports, docstrings, complexity, security, pylint errors) and ty (types).
+- The development tools in `tox.ini` have upper bounds: ruff `<1`, ty `<0.1`, bandit
+  `<2`, pip-audit `<3` and cyclonedx-bom `<10`.
 - Encrypted payloads (`WWAVEFORM`) need a codec from the `rswaveform.codecs` entry
   point group; without one, loading raises `CodecNotFoundError`.
 - Bulk writes stage each file in a temporary `.rswaveform-*` directory beside the target
