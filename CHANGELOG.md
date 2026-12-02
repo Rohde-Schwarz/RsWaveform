@@ -13,6 +13,8 @@
 - The `indexedproperty` dependency is dropped. `wf.data` and `wf.meta` use the new
   `RsWaveform.utility.indexed_access.IndexedAccessor`. Out-of-range keys still raise
   `IndexError`, with a message that includes the index and the number of items.
+- The getter functions behind `wf.data` and `wf.meta` no longer default `index` to `0`.
+  Call them with an explicit index.
 
 #### Deprecated
 
