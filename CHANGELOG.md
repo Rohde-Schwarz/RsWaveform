@@ -15,6 +15,8 @@
   `IndexError`, with a message that includes the index and the number of items.
 - The getter functions behind `wf.data` and `wf.meta` no longer default `index` to `0`.
   Call them with an explicit index.
+- Type checkers see the item types of `wf.data` (`np.ndarray`) and `wf.meta` (`Meta`)
+  when reading. Item assignment is not checked against the type.
 
 #### Deprecated
 

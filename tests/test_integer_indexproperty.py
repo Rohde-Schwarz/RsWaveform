@@ -61,10 +61,10 @@ def test_invalid_non_integer():
     prop = DummyClass()
 
     with pytest.raises(ValueError, match="Just integer as keys allowed."):
-        prop.content[1.5]
+        prop.content[1.5]  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(ValueError, match="Just integer as keys allowed."):
-        prop.content[1.5] = 5
+        prop.content[1.5] = 5  # ty: ignore[invalid-assignment]
 
 
 class Unsized:
@@ -89,6 +89,6 @@ def test_third_party_class_without_length_reads_writes_and_has_no_len():
     with pytest.raises(TypeError):
         len(unsized.content)
     with pytest.raises(ValueError, match="Just integer"):
-        unsized.content["1"]
+        unsized.content["1"]  # ty: ignore[invalid-argument-type]
     with pytest.raises(IndexError):
         unsized.content[10]

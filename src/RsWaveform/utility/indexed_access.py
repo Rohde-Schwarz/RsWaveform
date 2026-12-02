@@ -4,11 +4,13 @@ import collections.abc
 import typing
 import warnings
 
+_T = typing.TypeVar("_T")
+
 _INTEGER_KEY_ERROR = "Just integer as keys allowed."
 _BOOL_KEY_WARNING = "bool indices are deprecated and will raise in 1.0; use an int"
 
 
-class IndexedAccessor:
+class IndexedAccessor(typing.Generic[_T]):
     """Descriptor that gives a class attribute list-like item access.
 
     The decorated function reads one item: ``getter(obj, index)``. Add
@@ -26,7 +28,7 @@ class IndexedAccessor:
 
     def __init__(
         self,
-        getter: typing.Callable[[typing.Any, int], typing.Any],
+        getter: typing.Callable[[typing.Any, int], _T],
         setter: typing.Callable[..., typing.Any] | None = None,
         length: typing.Callable[..., int] | None = None,
     ) -> None:
@@ -37,17 +39,29 @@ class IndexedAccessor:
         self._name = getattr(getter, "__name__", "indexed")
         self.__doc__ = getter.__doc__
 
-    def setter(self, setter: typing.Callable[..., typing.Any]) -> "IndexedAccessor":
+    def setter(self, setter: typing.Callable[..., typing.Any]) -> "IndexedAccessor[_T]":
         """Register the function that writes one item."""
         self._setter = setter
         return self
 
-    def length(self, length: typing.Callable[..., int]) -> "IndexedAccessor":
+    def length(self, length: typing.Callable[..., int]) -> "IndexedAccessor[_T]":
         """Register the function that returns the number of items."""
         self._length = length
         return self
 
-    def __get__(self, obj: typing.Any, objtype: typing.Any = None) -> typing.Any:
+    @typing.overload
+    def __get__(
+        self, obj: None, objtype: typing.Any = None
+    ) -> "IndexedAccessor[_T]": ...
+
+    @typing.overload
+    def __get__(
+        self, obj: object, objtype: typing.Any = None
+    ) -> "_IndexedProxy[_T]": ...
+
+    def __get__(
+        self, obj: typing.Any, objtype: typing.Any = None
+    ) -> "IndexedAccessor[_T] | _IndexedProxy[_T]":
         """Return a sequence proxy bound to ``obj``, or the accessor itself."""
         if obj is None:
             return self
@@ -75,23 +89,23 @@ class IndexedAccessor:
             )
         return key % count
 
-    def read(self, owner: typing.Any, index: int) -> typing.Any:
+    def read(self, owner: typing.Any, index: int) -> _T:
         """Read the item at a validated index."""
         return self._getter(owner, index)
 
-    def write(self, owner: typing.Any, index: int, value: typing.Any) -> None:
+    def write(self, owner: typing.Any, index: int, value: _T) -> None:
         """Write the item at a validated index."""
         if self._setter is None:
             raise NotImplementedError(f"no setter defined for '{self._name}'")
         self._setter(owner, index, value)
 
 
-class _IndexedProxy(collections.abc.Sequence):
+class _IndexedProxy(collections.abc.Sequence[_T]):
     """Sequence view of one ``IndexedAccessor`` bound to its owner."""
 
     __slots__ = ("_accessor", "_owner")
 
-    def __init__(self, accessor: IndexedAccessor, owner: typing.Any) -> None:
+    def __init__(self, accessor: IndexedAccessor[_T], owner: typing.Any) -> None:
         """Bind ``accessor`` to ``owner``."""
         self._accessor = accessor
         self._owner = owner
@@ -112,6 +126,12 @@ class _IndexedProxy(collections.abc.Sequence):
             return int(key)
         return key
 
+    @typing.overload
+    def __getitem__(self, key: slice) -> list[_T]: ...
+
+    @typing.overload
+    def __getitem__(self, key: typing.SupportsIndex) -> _T: ...
+
     def __getitem__(self, key: typing.Any) -> typing.Any:
         """Read one item by integer key, or a list of items for a slice."""
         if isinstance(key, slice):
@@ -122,13 +142,15 @@ class _IndexedProxy(collections.abc.Sequence):
         index = self._accessor.normalize(self._owner, self._int_key(key))
         return self._accessor.read(self._owner, index)
 
-    def __iter__(self) -> typing.Iterator[typing.Any]:
+    def __iter__(self) -> typing.Iterator[_T]:
         """Yield every item in order."""
         for index in range(len(self)):
             yield self._accessor.read(self._owner, index)
 
-    def __setitem__(self, key: typing.Any, value: typing.Any) -> None:
+    def __setitem__(self, key: typing.SupportsIndex | slice, value: typing.Any) -> None:
         """Write one item by integer key."""
+        # The value type belongs to the setter, which the accessor cannot see.
+        # Plain dicts are accepted for meta, so the write side stays untyped.
         if isinstance(key, slice):
             raise TypeError("slice assignment is not supported; use one index")
         index = self._accessor.normalize(self._owner, self._int_key(key))
