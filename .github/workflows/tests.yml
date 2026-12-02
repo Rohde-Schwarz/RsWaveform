@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install tox
+          pip install tox tox-uv
       - name: Run pytest with coverage
         run: |
           tox -e test -- --junitxml=results.xml tests/
@@ -63,7 +63,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install tox
+          pip install tox tox-uv
       - name: Run pytest with coverage
         run: |
           cd ${{ github.workspace }}
@@ -104,7 +104,7 @@ jobs:
       - name: Install dependencies
         run: |
             python -m pip install --upgrade pip
-            pip install tox
+            pip install tox tox-uv
       - name: Convert coverage
         run: |
           tox -e coverage
