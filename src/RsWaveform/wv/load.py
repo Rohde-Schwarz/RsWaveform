@@ -62,6 +62,25 @@ def _to_int(value: typing.Union[str, bytes], name: str = "tag") -> int:
         raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
 
 
+def _to_float(value: typing.Union[str, bytes], name: str) -> float:
+    """Parse a numeric tag value; text that is not a number is a parse error."""
+    text = value.decode(errors="replace") if isinstance(value, bytes) else value
+    try:
+        return float(text)
+    except ValueError as exc:
+        raise WvParseError(f"invalid value {text.strip()!r} for {name}") from exc
+
+
+def _list_entry(text: str, index: int, name: str) -> str:
+    """Return entry ``index`` of a comma separated tag value, or a parse error."""
+    entries = text.split(",")
+    if not 0 <= index < len(entries):
+        raise WvParseError(
+            f"{name} lists {len(entries)} values but entry {index} is needed"
+        )
+    return entries[index]
+
+
 def _to_count(value: typing.Union[str, bytes], name: str) -> int:
     """Parse a count or length tag; negative values are a parse error."""
     number = _to_int(value, name)
@@ -536,11 +555,14 @@ class Load(LoadInterface):
             if key == "type":
                 value = tuple(x.strip() for x in value.split(","))[0]
             elif key == "level_offs":
-                offset, peak = value.split(",")
+                parts = value.split(",")
+                if len(parts) != 2:
+                    raise WvParseError(f"{key} needs two values, got {len(parts)}")
                 value = None
-                meta.update(rms=float(offset), peak=float(peak))
+                rms, peak = (_to_float(part, key) for part in parts)
+                meta.update(rms=rms, peak=peak)
             elif key in ["vector_max", "clock"]:
-                value = float(value)
+                value = _to_float(value, key)
             elif key == "date":
                 value = datetime.strptime(value.strip(), "%Y-%m-%d;%H:%M:%S")
             elif key == "control_length":
@@ -555,16 +577,15 @@ class Load(LoadInterface):
             elif key == "samples":
                 value = _to_int(value)
             elif key == "reflevel":
-                value = float(value)
+                value = _to_float(value, key)
             elif key == "mwv_segment_level_offs":
-                possible_values = value.split(",")
-                offset = possible_values[index * 2]
-                peak = possible_values[index * 2 + 1]
-                value = (float(offset), float(peak))
+                offset = _list_entry(value, index * 2, key)
+                peak = _list_entry(value, index * 2 + 1, key)
+                value = (_to_float(offset, key), _to_float(peak, key))
             elif key == "mwv_segment_clock":
-                value = float(value.split(",")[index])
+                value = _to_float(_list_entry(value, index, key), key)
             elif key == "mwv_segment_length":
-                value = float(value.split(",")[index])
+                value = _to_float(_list_entry(value, index, key), key)
             elif (
                 re.search(r"mwv_segment\d{1,}_comment", key)
                 and key != f"mwv_segment{index}_comment"
