@@ -61,19 +61,21 @@ wv = RsWaveform.RsWaveform(file=filename)
 # default loader + saver will be used which is currently a ".wv" type
 # This is the same as wv = RsWaveform.RsWaveform(load=RsWaveform.wv.Load, save=RsWaveform.wv.Save, file=filename)
 wv.data[0]
->> array([0.2 + 0.4j, 0.6 + 0.8j])
+>> array([0.20001832+0.40000612j, 0.6000244 +0.80001223j], dtype=complex64)
 wv.meta[0]
 >> {
     'type': 'SMU-WV',
     'copyright': 'Rohde & Schwarz',
     'comment': 'Test waveform file',
     'clock': 100000000.0,
-    'marker': {'marker_list_1': [[0, 1], [32, 0], [63, 0]],},
-    'control_length': None,
-    'control_list': {},
-    'level offs': (2.220459, 0.0),
-    'date': datetime.datetime(2023, 1, 5, 10, 3, 52),
-    'control length': 2,
+    'marker': {'marker_list_1': [[0, 1], [32, 0], [63, 0]]},
+    'control_length': 2,
+    'control_list': array([[0, 1], [1, 0], [1, 0], [0, 1]], dtype=uint8),
+    'rms': 2.220703,
+    'peak': 0.0,
+    'samples': 2,
+    'reflevel': -20.0,
+    'date': datetime.datetime(2025, 7, 29, 9, 43, 51),
     'encryption_flag': False,
     'center_frequency': 1000000000.0,
     'scalingfactor': 1
@@ -183,7 +185,7 @@ iqw = RsWaveform.Iqw(
 # This is the same as iqw = RsWaveform.Iqw(load=RsWaveform.iqw.Load,
 # save=RsWaveform.iqw.Save, file=filename)
 iqw.data[0]
->> array([0.2 + 0.4j, 0.6 + 0.8j])
+>> array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
 ```
 
 ### Save iqw files
@@ -213,16 +215,26 @@ iqtar = RsWaveform.IqTar(file=filename)
 # This is the same as iqtar = RsWaveform.IqTar(load=RsWaveform.iqtar.Load,
 # save=RsWaveform.iqtar.Save, file=filename)
 iqtar.data[0]
->> array([0.2 + 0.4j, 0.6 + 0.8j])
+>> array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
 iqtar.meta[0]
 >> {
+    'type': ('SMU-WV', 0),
+    'copyright': 'Rohde & Schwarz',
+    'comment': 'RS WaveForm, TheAE-RA',
     'clock': 10000.0,
+    'marker': {},
+    'control_length': None,
+    'control_list': None,
+    'rms': None,
+    'peak': None,
+    'samples': 2,
+    'reflevel': None,
+    'date': datetime.datetime(2023, 3, 1, 10, 19, 37, 43312),
     'scalingfactor': 1.0,
     'datatype': 'float32',
     'format': 'complex',
     'name': 'Python iq.tar Writer (iqdata.py)',
-    'comment': 'RS WaveForm, TheAE-RA',
-    "datetime": datetime.datetime(2023, 3, 1, 10, 19, 37, 43312),
+    'center_frequency': 1000000000.0
 }
 
 ```

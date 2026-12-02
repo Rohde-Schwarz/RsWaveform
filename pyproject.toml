@@ -10,10 +10,10 @@ maintainers = [
     { name = "Carsten Sauerbrey", email = "Carsten.Sauerbrey@rohde-schwarz.com" },
     { name = "Daniela Rossetto", email = "Daniela.Rossetto@rohde-schwarz.com" },
 ]
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 classifiers = [
     "Development Status :: 4 - Beta",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -27,7 +27,10 @@ dependencies = ["numpy", "indexedproperty"]
 dynamic = ["version"]
 
 [project.urls]
-project = "https://github.com/Rohde-Schwarz/RsWaveform"
+Repository = "https://github.com/Rohde-Schwarz/RsWaveform"
+Documentation = "https://rswaveform.readthedocs.io/"
+Changelog = "https://github.com/Rohde-Schwarz/RsWaveform/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Rohde-Schwarz/RsWaveform/issues"
 
 [project.optional-dependencies]
 docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
@@ -37,7 +40,7 @@ msgpack = ["msgpack", "msgpack-numpy"]
 iqtar-secure = ["defusedxml"]
 
 [build-system]
-requires = ["setuptools>=60", "wheel", "setuptools-scm>=8.0"]
+requires = ["setuptools>=77", "wheel", "setuptools-scm>=8.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools_scm]
