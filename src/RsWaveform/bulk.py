@@ -7,6 +7,7 @@ or from the ``target_format`` argument. The savers come from the same registry.
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import typing
 import warnings
@@ -88,8 +89,8 @@ def write_many(
         target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item. If
             omitted, each file's format comes from its suffix.
         scale: Per format: the deprecated full scale for wv, the full-scale voltage
-            (``ScalingFactor``) for iq.tar. iqw and npz store neither and ignore it
-            with a warning.
+            (``ScalingFactor``, positive and finite) for iq.tar. iqw and npz store
+            neither and ignore it with a warning.
         gain: Factor in (0, 1] for wv (see :meth:`wv.Save.save`). iqw, iq.tar and npz
             store no gain and ignore it with a warning.
         rounding: Tie handling of wv samples. Other formats ignore it with a
@@ -104,8 +105,10 @@ def write_many(
             a pair is not ``(path, item)``, an item is neither a ``WaveformItem``
             nor a waveform instance (or has unknown or missing keys), two items name
             the same path, ``gain`` (wv) is outside (0, 1] or given with ``scale``,
-            or an iqw target gets a waveform with more than one segment. Nothing is
-            written in these cases.
+            ``scale`` for an iq.tar target is not positive and finite, or an iqw
+            target gets a waveform with more than one segment. These cases are
+            checked before the first file is written, so nothing is written in them.
+            Errors found while writing a file are reported as ``WriteManyError``.
         WriteManyError: One or more items could not be written. Every item is still
             processed and the successful files stay written. A failed target gets no
             partial file and keeps the content it had before, if any. ``errors``
@@ -197,6 +200,8 @@ def _write_options(
     """Validate the options for the formats of one call and warn about ignored ones."""
     code = resolve_wv_scale(scale, gain) if "wv" in names else 1.0
     full_scale = 1.0 if scale is None else float(scale)
+    if "iqtar" in names and not (math.isfinite(full_scale) and full_scale > 0):
+        raise ValueError("iq.tar scale must be a positive, finite number")
     if "npz" in names:
         warn_gain_and_scale_ignored("npz", full_scale, gain)
     if rounding != "half_away" and any(name != "wv" for name in names):
