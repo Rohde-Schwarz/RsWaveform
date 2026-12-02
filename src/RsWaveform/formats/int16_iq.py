@@ -1,0 +1,138 @@
+"""Int16 interleaved IQ sample format of the R&S wv file (full scale = 32767)."""
+
+from __future__ import annotations
+
+import math
+import typing
+import warnings
+
+import numpy as np
+
+FULL_SCALE = 32767
+"""Code that represents +1.0 (and -32767 represents -1.0)."""
+
+_INT16_MIN = np.iinfo(np.int16).min
+_INT16_MAX = np.iinfo(np.int16).max
+_REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64}
+
+Rounding = typing.Literal["half_away", "half_up", "half_even"]
+
+
+def resolve_wv_scale(scale: float | None, gain: float | None) -> float:
+    """Return the factor that maps a sample of 1.0 to a wv code.
+
+    Samples are multiplied by ``gain`` and mapped with :data:`FULL_SCALE`, so
+    the factor is ``FULL_SCALE * gain``. The explicit ``scale`` argument is
+    deprecated and still works as before.
+
+    Args:
+        scale: Deprecated code of full scale, or None when it is not given.
+        gain: Factor in (0, 1] that the samples are multiplied by, or None for 1.0.
+
+    Returns:
+        The factor for :func:`encode_int16_iq`.
+
+    Raises:
+        ValueError: If ``gain`` is given and not in (0, 1], or if ``scale`` and
+            ``gain`` are both given.
+    """
+    if scale is not None and gain is not None:
+        raise ValueError("pass either scale or gain, not both")
+    if scale is not None:
+        warnings.warn(
+            "the scale argument is deprecated and will be removed in 1.0; "
+            "use gain instead, or omit both for full scale",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return float(scale)
+    if gain is None:
+        return float(FULL_SCALE)
+    if not 0 < gain <= 1:  # also rejects NaN
+        raise ValueError(f"gain must satisfy 0 < gain <= 1, got {gain!r}")
+    return FULL_SCALE * gain
+
+
+def gain_level_shift_db(gain: float | None) -> float:
+    """Return the dB change of the sample levels that ``gain`` causes (0 or below).
+
+    The file holds ``gain`` times the samples, so a level measured on the samples
+    is ``20*log10(gain)`` lower in the file. ``gain=None`` and 1 give 0.0.
+    Call :func:`resolve_wv_scale` first, so that ``gain`` is known to be valid.
+    """
+    if gain is None or gain == 1:
+        return 0.0
+    return 20 * math.log10(gain)
+
+
+def decode_int16_iq(
+    buffer: typing.Any,
+    dtype: typing.Union[type, str, np.dtype] = np.complex64,
+    scale: float = FULL_SCALE,
+) -> np.ndarray:
+    """Decode little-endian interleaved int16 I/Q bytes to complex samples.
+
+    Args:
+        buffer: Any object exposing the buffer protocol.
+        dtype: Complex output type, ``complex64`` (default) or ``complex128``.
+        scale: Code that represents 1.0.
+
+    Raises:
+        ValueError: If the byte count is not a multiple of four or ``dtype`` is
+            not complex.
+    """
+    out_dtype = np.dtype(dtype)
+    if out_dtype not in _REAL_FOR:
+        raise ValueError("dtype must be complex64 or complex128")
+    real_type = _REAL_FOR[out_dtype]
+    raw = np.frombuffer(buffer, dtype="<i2")
+    if raw.size % 2:
+        raise ValueError("int16 IQ payload must contain an even number of values")
+    out = np.empty(raw.size // 2, dtype=out_dtype)
+    view = out.view(real_type)
+    view[...] = raw
+    view /= real_type(scale)
+    return out
+
+
+def encode_int16_iq(
+    data: np.ndarray,
+    scale: float = FULL_SCALE,
+    rounding: Rounding = "half_away",
+) -> np.ndarray:
+    """Encode complex (or real) samples to interleaved little-endian int16.
+
+    Args:
+        data: Samples; full scale is +-1.0.
+        scale: Factor that maps 1.0 to a code. 32768 with ``rounding="half_even"``
+            reproduces the 0.5.x output.
+        rounding: Tie handling: ``half_away`` (default), ``half_up`` or
+            ``half_even``.
+
+    Raises:
+        ValueError: On non-finite samples or an unknown rounding mode.
+    """
+    samples = np.asarray(data)
+    if not np.iscomplexobj(samples):
+        samples = samples.astype(np.float64) + 0j
+    if samples.dtype not in _REAL_FOR:
+        samples = samples.astype(np.complex128)
+    real_type = _REAL_FOR[samples.dtype]
+    flat = np.ascontiguousarray(samples).view(real_type)
+    # Scale in float64 so that the rounding ties are decided on the exact product.
+    scaled = flat.astype(np.float64) * float(scale)
+    if not np.isfinite(scaled).all():
+        raise ValueError("samples must be finite")
+    if rounding == "half_even":
+        np.rint(scaled, out=scaled)
+    elif rounding == "half_up":
+        base = np.floor(scaled)
+        scaled = base + ((scaled - base) >= 0.5)
+    elif rounding == "half_away":
+        base = np.trunc(scaled)
+        up = (np.abs(scaled - base) >= 0.5).astype(scaled.dtype)
+        scaled = base + np.copysign(up, scaled)
+    else:
+        raise ValueError(f"unknown rounding mode {rounding!r}")
+    np.clip(scaled, _INT16_MIN, _INT16_MAX, out=scaled)
+    return scaled.astype("<i2")

@@ -7,11 +7,24 @@ import numpy as np
 import pytest
 
 from RsWaveform import RsWaveform, normalize
+from RsWaveform.errors import WvParseError
 from RsWaveform.meta import Meta
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
 from RsWaveform.wv.load import Load
 from RsWaveform.wv.save import Save
+
+from ._wvhelp import payload_codes
+
+# Complex samples are compared against the reference values with this relative
+# tolerance (pytest.approx uses the magnitude of the error). The codes of
+# tests/data/dummy.wv were written at the 0.5.x scale 32768 and load with the
+# 32767 full scale, so the largest magnitude error in these files is 4.8e-5.
+# 5e-5 is the smallest one-digit bound that passes; 3e-5 does not.
+SAMPLE_RTOL = 5e-5
+# int16 codes stored in tests/data/dummy.wv (scale 32768), in the same order as
+# the reference fixture.
+DUMMY_CODES = np.array([6554 + 13107j, 19661 + 26214j])
 
 
 @pytest.fixture
@@ -68,6 +81,11 @@ def meta_mwv() -> Meta:
     )
 
 
+def _strip_padding(content: bytes) -> bytes:
+    """Drop the EMPTYTAG padding (random in 0.5.x, deterministic now)."""
+    return re.sub(rb"\{EMPTYTAG-\d+:#\s*\}", b"", content)
+
+
 # Test Load/Save interfaces #
 
 
@@ -92,15 +110,8 @@ def test_loader(reference_waveform_file_name, meta, reference):
     parent_storage = loader.load(reference_waveform_file_name)
     assert len(parent_storage.storages) == 1
     data = parent_storage.storages[0].data
-    assert data == pytest.approx(reference, rel=0.001)
-    real_valued = np.real(data).astype(np.float16)
-    assert real_valued == pytest.approx(
-        np.real(reference).astype(np.float16), rel=0.00000001
-    )
-    imag_valued = np.imag(data).astype(np.float16)
-    assert imag_valued == pytest.approx(
-        np.imag(reference).astype(np.float16), rel=0.00000001
-    )
+    assert data == pytest.approx(reference, rel=SAMPLE_RTOL)
+    np.testing.assert_allclose(data, DUMMY_CODES / 32767, rtol=1e-6)
     obtained_meta = parent_storage.storages[0].meta.copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
     ref_meta = meta.copy()
@@ -115,11 +126,8 @@ def test_loader_chunks(
     loader = Load()
     parent_storage = loader.load_in_chunks(reference_waveform_file_name_huge, 10, 5)
     assert len(parent_storage.storages) == 1
-    assert np.real(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.real(reference_huge).astype(np.float16), rel=0.00000001
-    )
-    assert np.imag(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.imag(reference_huge).astype(np.float16), rel=0.00000001
+    assert parent_storage.storages[0].data == pytest.approx(
+        reference_huge, rel=SAMPLE_RTOL
     )
 
 
@@ -148,12 +156,8 @@ def test_loader_mwv(
     loader = Load()
     parent_storage = loader.load(reference_waveform_mwv_file_name)
     assert len(parent_storage.storages) == 2
-    assert parent_storage.storages[0].data == pytest.approx(reference_mwv, rel=0.001)
-    assert np.real(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.real(reference_mwv).astype(np.float16), rel=0.00000001
-    )
-    assert np.imag(parent_storage.storages[0].data).astype(np.float16) == pytest.approx(
-        np.imag(reference_mwv).astype(np.float16), rel=0.00000001
+    assert parent_storage.storages[0].data == pytest.approx(
+        reference_mwv, rel=SAMPLE_RTOL
     )
     assert parent_storage.storages[0].meta == meta_mwv
     assert parent_storage.storages[1].meta == meta_mwv
@@ -172,13 +176,21 @@ def test_saver(
     if calculate:
         parent_storage.storages[0].meta._items["rms"] = None
         parent_storage.storages[0].meta._items["peak"] = None
-    with io.BytesIO() as file:
-        saver.save(file, parent_storage)
+    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
+        saver.save(file, parent_storage, scale=32768)
         bins = file.getvalue()
-    bins = re.sub(rb"\{DATE:[\d\-;\:]+\}", b"{DATE:2025-07-29;09:43:51}", bins)
+    bins = _strip_padding(bins)
     with open(reference_waveform_file_name, "rb") as file:
         ref = file.read()
-    ref = re.sub(rb": #", b":#", ref)
+    ref = _strip_padding(re.sub(rb": #", b":#", ref))
+    if calculate:  # computed in float64 now, 0.5.x rounded through float16
+        level = rb"\{LEVEL OFFS:([\d\.\-]+),([\d\.\-]+)\}"
+        found = re.search(level, bins)
+        assert found is not None
+        rms, peak = (float(v) for v in found.groups())
+        assert rms == pytest.approx(2.2207, abs=5e-3)
+        assert peak == pytest.approx(0.0, abs=2e-3)
+        bins, ref = re.sub(level, b"", bins), re.sub(level, b"", ref)
     assert bins == ref
 
 
@@ -199,13 +211,13 @@ def test_saver_mwv(
     data2.meta = meta_mwv
 
     parent_storage.storages = [data1, data2]
-    with io.BytesIO() as file:
-        saver.save(file, parent_storage)
+    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
+        saver.save(file, parent_storage, scale=32768)
         bins = file.getvalue()
-    bins = re.sub(rb"\{DATE:[\d\-;\:]+\}", b"{DATE:2023-01-04;15:48:50}", bins)
+    bins = _strip_padding(bins)
     with open(reference_waveform_mwv_file_name, "rb") as file:
         ref = file.read()
-    assert bins == ref
+    assert bins == _strip_padding(ref)
 
 
 # Test RsWaveform
@@ -215,13 +227,7 @@ def test_load(reference_waveform_file_name, meta, reference):
     wv = RsWaveform(file=reference_waveform_file_name)
     assert wv.parent_storage.number_of_storages() == 1
     assert wv.filename == reference_waveform_file_name
-    assert wv.data[0] == pytest.approx(reference, rel=0.001)
-    assert np.real(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.real(reference).astype(np.float16), rel=0.00000001
-    )
-    assert np.imag(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.imag(reference).astype(np.float16), rel=0.00000001
-    )
+    assert wv.data[0] == pytest.approx(reference, rel=SAMPLE_RTOL)
     obtained_meta = wv.meta[0].copy()
     obtained_control_list = obtained_meta.pop("control_list", np.array([]))
     ref_meta = meta.copy()
@@ -257,12 +263,7 @@ def test_load_chunks(
     )
     assert wv.parent_storage.number_of_storages() == 1
     assert wv.filename == reference_waveform_file_name_huge
-    assert np.real(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.real(reference_huge).astype(np.float16), rel=0.00000001
-    )
-    assert np.imag(wv.data[0]).astype(np.float16) == pytest.approx(
-        np.imag(reference_huge).astype(np.float16), rel=0.00000001
-    )
+    assert wv.data[0] == pytest.approx(reference_huge, rel=SAMPLE_RTOL)
 
 
 def test_load_meta_only(reference_waveform_file_name: str, meta: dict):
@@ -281,11 +282,145 @@ def test_save(reference_waveform_file_name: str, reference: np.ndarray, meta: di
     wv = RsWaveform()
     wv.data[0] = normalize(reference)
     wv.meta[0] = meta
-    with io.BytesIO() as file:
-        wv.save(file)
+    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
+        wv.save(file, scale=32768)
         bins = file.getvalue()
-    bins = re.sub(rb"\{DATE:[\d\-;\:]+\}", b"{DATE:2025-07-29;09:43:51}", bins)
+    bins = _strip_padding(bins)
     with open(reference_waveform_file_name, "rb") as file:
         ref = file.read()
-    ref = re.sub(rb": #", b":#", ref)
+    ref = _strip_padding(re.sub(rb": #", b":#", ref))
     assert bins == ref
+
+
+class _NoSeek(io.BytesIO):
+    """Stream that refuses to seek, like a pipe."""
+
+    def seekable(self):
+        return False
+
+    def seek(self, *args, **kwargs):
+        raise io.UnsupportedOperation("seek")
+
+    def tell(self):
+        raise io.UnsupportedOperation("tell")
+
+
+def test_default_save_writes_full_scale_32767_with_half_away_rounding():
+    wv = RsWaveform()
+    wv.data[0] = np.array([1, -1, 0.5 - 0.5j, 0], dtype=np.complex64)
+    wv.meta[0]["clock"] = 1e6
+    expected = np.array(
+        [[32767, 0], [-32767, 0], [16384, -16384], [0, 0]], dtype="<i2"
+    )  # 0.5 * 32767 = 16383.5 rounds away from zero to 16384
+
+    np.testing.assert_array_equal(payload_codes(wv.tobytes()), expected)
+
+
+def test_chunks_from_stream_without_seek_inside_header_block():
+    buf = io.BytesIO()
+    Save().save(buf, _small_parent())
+    raw = buf.getvalue()
+    data = np.arange(40, dtype=np.float32) / 100 + 1j * np.arange(40) / 200
+    for offset in (0, 3, 17):
+        stream = _NoSeek(raw)
+        loaded = Load().load_in_chunks(stream, 5, offset)
+        expected = data[offset : offset + 5]
+        assert np.allclose(loaded.storages[0].data, expected, atol=1e-3)
+
+
+def _small_parent() -> ParentStorage:
+    storage = Storage()
+    storage.data = np.arange(40, dtype=np.float32) / 100 + 1j * np.arange(40) / 200
+    storage.meta = Meta(clock=1e6, type="SMU-WV")
+    parent = ParentStorage()
+    parent.storages = [storage]
+    return parent
+
+
+def test_own_multi_segment_file_loads_without_warning():
+    import warnings
+
+    parent = ParentStorage()
+    storages = []
+    for size in (8, 16):
+        item = Storage()
+        item.data = (np.arange(size) / 100 + 0j).astype(np.complex64)
+        item.meta = Meta(clock=1e6, type="SMU-MWV")
+        storages.append(item)
+    parent.storages = storages
+    buf = io.BytesIO()
+    Save().save(buf, parent)
+    buf.seek(0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loaded = Load().load(buf, strict=True)
+    assert [len(s.data) for s in loaded.storages] == [8, 16]
+
+
+def test_mismatched_segment_length_is_reported():
+    header = (
+        b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 2}"
+        b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 2}{WAVEFORM-9:#"
+    )
+    raw = header + bytes(8) + b"}"
+    with pytest.raises(WvParseError, match="MWV_SEGMENT_LENGTH"):
+        Load().load(io.BytesIO(raw), strict=True)
+
+
+def test_segment_lengths_beyond_the_payload_are_reported():
+    header = (
+        b"{TYPE: SMU-MWV}{CLOCK: 1e6}{LEVEL OFFS: 0,0}{SAMPLES: 4}"
+        b"{MWV_SEGMENT_COUNT: 2}{MWV_SEGMENT_LENGTH: 3,3}{WAVEFORM-9:#"
+    )
+    raw = header + bytes(8) + b"}"  # 8 bytes hold 2 samples, the lengths sum to 6
+    with pytest.raises(WvParseError, match="differs from the payload"):
+        Load().load(io.BytesIO(raw), strict=True)
+
+
+def test_load_scans_the_tag_stream_once(monkeypatch):
+    from RsWaveform.wv import load as load_module
+    from RsWaveform.wv._container import iter_tags
+
+    from ._wvhelp import make_wv_from_codes
+
+    scans = []
+
+    def counting(*args, **kwargs):
+        scans.append(1)
+        return iter_tags(*args, **kwargs)
+
+    monkeypatch.setattr(load_module, "iter_tags", counting)
+    wv = make_wv_from_codes(np.arange(8, dtype="<i2").reshape(-1, 2))
+    Load().load(io.BytesIO(wv))
+    assert len(scans) == 1
+
+
+class _Trickle(io.RawIOBase):
+    """Non-seekable raw stream that returns at most ``step`` bytes per read."""
+
+    def __init__(self, data, step=3):
+        super().__init__()
+        self._source = io.BytesIO(data)
+        self._step = step
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+    def readinto(self, buffer):
+        chunk = self._source.read(min(len(buffer), self._step))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+
+@pytest.mark.parametrize("offset", [0, 3, 17])
+def test_chunks_from_stream_with_short_reads(offset):
+    codes = np.arange(80, dtype="<i2").reshape(-1, 2)
+    expected = (codes[:, 0] + 1j * codes[:, 1]).astype(np.complex64) / 32767
+    from ._wvhelp import make_wv_from_codes
+
+    stream = _Trickle(make_wv_from_codes(codes))
+    loaded = Load().load_in_chunks(stream, 5, offset)  # type: ignore[arg-type]
+    np.testing.assert_allclose(loaded.storages[0].data, expected[offset : offset + 5])

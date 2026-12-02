@@ -1,5 +1,6 @@
 """IQTAR meta data for Storage container."""
 
+import copy
 import typing
 
 from .defaults import META_IQTAR_DEFAULTS
@@ -14,7 +15,7 @@ class MetaIqtar(MetaBase):
         if no_defaults:
             values = {}
         else:
-            values = META_IQTAR_DEFAULTS.copy()
+            values = copy.deepcopy(META_IQTAR_DEFAULTS)
         values.update(kwargs)
         MetaBase.__init__(self, values)
 

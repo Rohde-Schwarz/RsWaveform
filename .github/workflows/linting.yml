@@ -6,12 +6,15 @@ on:
     branches:
       - "main"
 
+permissions:
+  contents: read
+
 jobs:
   linting:
     strategy:
       fail-fast: true
       matrix:
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python: ["3.10", "3.11", "3.12", "3.13"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -23,10 +26,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install tox
-      - uses: psf/black@stable
+      - uses: psf/black@258e7dbf348bc23cb70b8cdf693481c04634ebcc # 26.10.1
         with:
           options: "--check --verbose --diff --color"
-      - uses: isort/isort-action@master
+      - uses: isort/isort-action@24d8a7a51d33ca7f36c3f23598dafa33f7071326 # v1.1.1
         with:
           configuration: "--check-only --diff"
       - name: Analysing the code style
@@ -44,3 +47,6 @@ jobs:
       - name: Analysing the code with flake
         run: |
             tox -e flake
+      - name: Checking for oversized or stray binary files
+        run: |
+          python tools/check_binaries.py

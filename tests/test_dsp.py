@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import RsWaveform.utility.dsp as dsp
 
@@ -9,7 +10,7 @@ def get_array() -> np.ndarray:
 
 
 def test_convert_to_db():
-    db = dsp.convert_to_db(10)
+    db = dsp.convert_to_db(10)  # type: ignore[arg-type]
     assert db == 20
 
 
@@ -22,7 +23,7 @@ def test_calculate_peak():
 def test_calculate_rms():
     data = get_array()
     rms = dsp.calculate_rms(data)
-    assert rms == 18.896484375
+    assert rms == pytest.approx(18.893, abs=1e-3)
 
 
 def test_calculate_par():

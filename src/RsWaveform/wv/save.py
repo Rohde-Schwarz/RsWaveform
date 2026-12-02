@@ -2,22 +2,71 @@
 
 from __future__ import annotations
 
-import math
+import inspect
+import io
+import re
 import typing
+from datetime import datetime
 
 import numpy as np
 
+from ..codecs import get_codec
+from ..formats.int16_iq import (
+    FULL_SCALE,
+    encode_int16_iq,
+    gain_level_shift_db,
+    resolve_wv_scale,
+)
 from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
 from ..parent_storage import ParentStorage
 from ..save_interface import SaveInterface
 from ..storage import Storage
+from ..utility.clock import require_clock, warn_default_clock
 from ..utility.dsp import calculate_peak, calculate_rms
-from ..utility.fake_jit import jit
 from ..utility.file_handling import write_file_handle
+from ..utility.samples import require_one_dimensional
 from .utility.array_to_bytes import pack_bool_array_to_bytes
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+_WRITE_BLOCK = 1 << 26  # 64 MiB per write call keeps single writes below 2 GiB
+_UNSAFE_TEXT = re.compile(r"[\x00-\x1f}]")
+
+
+def _accepts_keyword(func: typing.Callable, name: str) -> bool:
+    """Return True if ``func`` takes keyword ``name`` (or any keyword)."""
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):  # signature unknown: assume it accepts
+        return True
+    return name in parameters or any(
+        param.kind is inspect.Parameter.VAR_KEYWORD for param in parameters.values()
+    )
+
+
+def _payload_view(payload: typing.Any) -> memoryview:
+    """Return the payload bytes: codec output as is, samples as little-endian int16."""
+    if isinstance(payload, bytes):
+        return memoryview(payload)
+    packed = np.ascontiguousarray(payload, dtype="<i2")
+    return memoryview(typing.cast(typing.Any, packed)).cast("B")
+
+
+def _finite_level(value: typing.Any) -> float:
+    """Return a level as a finite float; missing or non-finite values become 0.0."""
+    if value is None:
+        return 0.0
+    number = float(value)
+    return number if np.isfinite(number) else 0.0
+
+
+def _text(name: str, value: typing.Any) -> str:
+    """Return a text tag value; `}` and control characters would end the tag."""
+    text = str(value)
+    if _UNSAFE_TEXT.search(text):
+        raise ValueError(f"{name} must not contain '}}' or control characters")
+    return text
 
 
 class Save(SaveInterface):
@@ -27,141 +76,243 @@ class Save(SaveInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float | None = None,
+        *,
+        rounding: str = "half_away",
+        gain: float | None = None,
     ) -> None:
-        """Save waveform data to file."""
+        """Save waveform data to file.
+
+        Args:
+            file: Path or binary stream.
+            datas: Storages to write.
+            scale: Deprecated code that represents full scale (1.0). Passing it
+                emits a ``DeprecationWarning``; ``32768`` with
+                ``rounding="half_even"`` still reproduces the 0.5.x bytes.
+                Cannot be combined with ``gain``.
+            rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
+            gain: Factor in (0, 1] that samples in [-1, 1] are multiplied by
+                before they map to codes at the fixed full scale of 32767.
+                ``None`` (the default) means 1.0.
+
+        Raises:
+            ValueError: If ``gain`` is given and outside (0, 1], or ``scale`` and
+                ``gain`` are both given.
+        """
+        code = resolve_wv_scale(scale, gain)
+        shift = gain_level_shift_db(gain)
         if datas.number_of_storages() == 1:
-            self._write(file, datas, scale)
+            self._write(file, datas, code, rounding, shift)
         else:
-            self._write_mwv(file, datas, scale)
+            self._write_mwv(file, datas, code, rounding, shift)
+
+    def _prepare(
+        self, storage: Storage, scale: float, rounding: str
+    ) -> typing.Tuple[typing.Any, bool]:
+        """Quantize a storage; honors legacy ``_prepare_data`` overrides.
+
+        Returns the int16 data and whether the payload is encrypted. The flag is
+        read after quantizing because legacy subclasses set it inside
+        ``_prepare_data``.
+        """
+        prepared: typing.Any
+        if rounding == "half_away":
+            prepared = self._prepare_data(storage, scale)
+        else:
+            if not _accepts_keyword(type(self)._prepare_data, "rounding"):
+                raise TypeError(
+                    f"{type(self).__name__} overrides _prepare_data without a "
+                    f"'rounding' parameter; rounding={rounding!r} is not supported"
+                )
+            prepared = self._prepare_data(storage, scale, rounding=rounding)
+        meta = storage.meta
+        encrypted = bool(meta.get("encryption_flag", False) or meta.get("encryption"))
+        if encrypted and type(self)._prepare_data is Save._prepare_data:
+            codec = get_codec("WWAVEFORM")
+            prepared = bytes(
+                codec.encode(prepared.tobytes(), typing.cast(typing.Any, meta))
+            )
+        return prepared, encrypted
+
+    @staticmethod
+    def _write_common_header(
+        file: typing.IO,
+        data: ParentStorage,
+        storage: Storage,
+        *,
+        level: bool = True,
+        level_shift_db: float = 0.0,
+    ):
+        """Write the tags shared by Save and WvWriter, in file order.
+
+        ``level=False`` leaves out LEVEL OFFS, for writers that compute the levels
+        after the payload is written. ``level_shift_db`` is the gain shift of the
+        computed levels (see :func:`~RsWaveform.formats.int16_iq.gain_level_shift_db`).
+        """
+        Save._write_type(file, storage)
+        Save._write_copyright(file, storage)
+        Save._write_comment(file, storage)
+        if level:
+            Save._write_level_offset(file, storage, level_shift_db)
+        Save._write_date(file, data, storage)
+        Save._write_clock(file, storage)
+        Save._write_samples(file, storage)
+        Save._write_reflevel(file, storage)
+        Save._write_control_length(file, storage)
 
     def _write(
         self,
         file: typing.Union[str, typing.IO, Path],
         data: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
+        level_shift_db: float = 0.0,
     ):
-        int16_data = self._prepare_data(data.storages[0], scale)
-        with write_file_handle(file) as fp:
-            self._write_type(fp, data.storages[0])
-            self._write_copyright(fp, data.storages[0])
-            self._write_comment(fp, data.storages[0])
-            self._write_level_offset(fp, data.storages[0])
-            self._write_date(fp, data)
-            self._write_clock(fp, data.storages[0])
-            self._write_samples(fp, data.storages[0])
-            self._write_reflevel(fp, data.storages[0])
-
-            self._write_control_length(fp, data.storages[0])
-            self._write_control_list(fp, data.storages[0])
-            self._write_marker(fp, data.storages[0])
-
-            self._write_empty_tag(fp)
-            self._write_waveform(
-                fp, int16_data, data.storages[0].meta.get("encryption_flag", False)
+        storage = data.storages[0]
+        require_one_dimensional(storage.data)
+        payload, encrypted = self._prepare(storage, scale, rounding)
+        view = _payload_view(payload)
+        with io.BytesIO() as header:
+            self._write_common_header(
+                header, data, storage, level_shift_db=level_shift_db
             )
+            self._write_control_list(header, storage)
+            self._write_marker(header, storage)
+            head = header.getvalue()
+        warn_default_clock([storage.meta.get("clock")])
+        with write_file_handle(file) as fp:
+            fp.write(head)
+            self._write_empty_tag(fp, len(head), len(view), encrypted)
+            self._write_waveform(fp, view, encrypted)
 
     def _write_mwv(
         self,
         file: typing.Union[str, typing.IO, Path],
         datas: ParentStorage,
-        scale: float = np.power(2, np.iinfo(np.int16).bits - 1),
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
+        level_shift_db: float = 0.0,
     ):
+        for segment in datas.storages:
+            require_one_dimensional(segment.data)
         tmp_storage = Storage()
-        tmp_storage.data = np.array([])
-        for d in datas.storages:
-            tmp_storage.data = np.append(d.data, tmp_storage.data)
+        tmp_storage.data = np.concatenate([np.asarray(d.data) for d in datas.storages])
         # first storage used as reference
         tmp_storage.meta.update(datas.storages[0].meta)
         tmp_storage.meta["type"] = "SMU-MWV"
-        int16_data = self._prepare_data(tmp_storage, scale)
-        with write_file_handle(file) as fp:
-            self._write_type(fp, tmp_storage)
-            self._write_copyright(fp, tmp_storage)
-            self._write_date(fp, datas)
-            self._write_samples(fp, tmp_storage)
-            self._write_reflevel(fp, tmp_storage)
+        payload, encrypted = self._prepare(tmp_storage, scale, rounding)
+        view = _payload_view(payload)
+        with io.BytesIO() as header:
+            self._write_type(header, tmp_storage)
+            self._write_copyright(header, tmp_storage)
+            self._write_date(header, datas, datas.storages[0])
+            self._write_samples(header, tmp_storage)
+            self._write_reflevel(header, tmp_storage)
 
-            self._write_mwv_segment_count(fp, datas)
-            self._write_mwv_segment_length(fp, datas.storages)
-            self._write_mwv_segment_start(fp, datas.storages)
-            self._write_mwv_clock_mode(fp)
-            self._write_mwv_level_mode(fp)
-
-            self._write_mwv_clock(fp, datas.storages)
-            self._write_mwv_segment_level_offs(fp, datas.storages)
-            self._write_mwv_segment_comment(fp, datas.storages)
-            self._write_mwv_segment_files(fp, datas.storages)
-
-            self._write_empty_tag(fp)
-            self._write_waveform(
-                fp, int16_data, tmp_storage.meta.get("encryption", False)
+            self._write_mwv_segment_count(header, datas)
+            self._write_mwv_segment_length(header, datas.storages)
+            self._write_mwv_segment_start(header, datas.storages)
+            first_meta = datas.storages[0].meta
+            self._write_mwv_clock_mode(
+                header, str(first_meta.get("mwv_segment_clock_mode") or "UNCHANGED")
+            )
+            self._write_mwv_level_mode(
+                header, str(first_meta.get("mwv_segment_level_mode") or "UNCHANGED")
             )
 
+            self._write_mwv_clock(header, datas.storages)
+            self._write_mwv_segment_level_offs(header, datas.storages, level_shift_db)
+            self._write_mwv_segment_comment(header, datas.storages)
+            self._write_mwv_segment_files(header, datas.storages)
+            head = header.getvalue()
+        warn_default_clock(segment.meta.get("clock") for segment in datas.storages)
+        with write_file_handle(file) as fp:
+            fp.write(head)
+            self._write_empty_tag(fp, len(head), len(view), encrypted)
+            self._write_waveform(fp, view, encrypted)
+
     @staticmethod
-    @jit(forceobj=True)
     def _prepare_data(
-        data: Storage, scale: float = np.power(2, np.iinfo(np.int16).bits - 1)
+        data: Storage,
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
     ) -> np.ndarray:
-        samples = len(data.data)
-        dt = np.int16
-        info = np.iinfo(dt)
-        int16_samples = np.zeros((2 * samples,)).astype(dt)
-        real = np.round(scale * np.real(data.data))
-        real[real > info.max] = info.max
-        real[real < info.min] = info.min
-        int16_samples[slice(0, None, 2)] = real.astype(dt)
-        imag = np.round(scale * np.imag(data.data))
-        imag[imag > info.max] = info.max
-        imag[imag < info.min] = info.min
-        int16_samples[slice(1, None, 2)] = imag.astype(dt)
-        return int16_samples
+        """Quantize the samples to interleaved little-endian int16."""
+        return encode_int16_iq(data.data, scale, rounding)  # type: ignore[arg-type]
 
     @staticmethod
     def _write_type(file: typing.IO, data: Storage):
         type_data = data.meta.get("type", META_DEFAULTS["type"])
         if isinstance(type_data, tuple):
             type_data = type_data[0]
-        line = f"{{TYPE:{type_data}}}"
+        line = f"{{TYPE:{_text('type', type_data)}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
     def _write_copyright(file: typing.IO, data: Storage):
-        line = f"{{COPYRIGHT:{data.meta.get('copyright', META_DEFAULTS['copyright'])}}}"
+        copyright_text = _text(
+            "copyright", data.meta.get("copyright", META_DEFAULTS["copyright"])
+        )
+        line = f"{{COPYRIGHT:{copyright_text}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
     def _write_comment(file: typing.IO, data: Storage):
-        line = f"{{COMMENT:{data.meta.get('comment', META_DEFAULTS['comment'])}}}"
+        comment = _text("comment", data.meta.get("comment", META_DEFAULTS["comment"]))
+        line = f"{{COMMENT:{comment}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_date(file: typing.IO, data: ParentStorage):
-        date = data.timestamp
+    def _write_date(
+        file: typing.IO, data: ParentStorage, storage: typing.Optional[Storage] = None
+    ):
+        date = None
+        if storage is not None:
+            date = storage.meta.get("date")
+        if not isinstance(date, datetime):
+            date = data.timestamp
         line = f"{{DATE:{date.strftime('%Y-%m-%d;%H:%M:%S')}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_level_offset(file: typing.IO, data: Storage):
-        def invert_values(value: float) -> float:
+    def _level_offs_from_meta(meta: typing.Any) -> typing.Tuple[typing.Any, typing.Any]:
+        """Return (rms, peak) from ``rms``/``peak`` or a ``level_offs`` entry."""
+        rms, peak = meta.get("rms"), meta.get("peak")
+        explicit = meta.get("level_offs", meta.get("level offs"))
+        if explicit is not None:
+            if isinstance(explicit, (str, bytes)):
+                text = explicit.decode() if isinstance(explicit, bytes) else explicit
+                explicit = text.split(",")
+            from_entry_rms, from_entry_peak = (float(v) for v in explicit)
+            rms = from_entry_rms if rms is None else rms
+            peak = from_entry_peak if peak is None else peak
+        return rms, peak
+
+    @staticmethod
+    def _write_level_offset(
+        file: typing.IO, data: Storage, level_shift_db: float = 0.0
+    ):
+        def invert_values(value: typing.Any) -> typing.Any:
+            if not np.isfinite(value):
+                return 0.0
             if value != 0.0:
                 value = value * -1
             return value
 
-        peak = data.meta.get("peak")
-        rms = data.meta.get("rms")
+        rms, peak = Save._level_offs_from_meta(data.meta)
+        if len(data.data) == 0:  # nothing to measure; zero keeps the file loadable
+            rms = 0.0 if rms is None else rms
+            peak = 0.0 if peak is None else peak
         if peak is None:
-            peak = invert_values(calculate_peak(data.data))
+            peak = invert_values(calculate_peak(data.data) + level_shift_db)
         if rms is None:
-            rms = invert_values(calculate_rms(data.data))
-        line = f"{{LEVEL OFFS:{rms:.6f},{peak:.6f}}}"
+            rms = invert_values(calculate_rms(data.data) + level_shift_db)
+        line = f"{{LEVEL OFFS:{_finite_level(rms):.6f},{_finite_level(peak):.6f}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
     def _write_clock(file: typing.IO, data: Storage):
-        clock = data.meta.get("clock")
-        if not clock:
-            raise ValueError("Clock is a mandatory parameter!")
+        clock = require_clock(data.meta.get("clock"))
         line = f"{{CLOCK:{clock}}}"
         file.write(line.encode("utf-8"))
 
@@ -179,19 +330,15 @@ class Save(SaveInterface):
 
     @staticmethod
     def _write_marker(file: typing.IO, data: Storage):
-        marker_keys = [
-            key for key in data.meta.get("marker", {}) if key.startswith("marker_list")
-        ]
-        if not marker_keys:
-            return
-        for marker in marker_keys:
+        markers = data.meta.get("marker", {})
+        for key in markers:
+            name = str(key).lower().replace(" ", "_")  # accept "marker list 1" too
+            if not name.startswith("marker_list"):
+                continue
             marker_string = ";".join(
-                [
-                    ":".join([str(el) for el in entry])
-                    for entry in data.meta["marker"][marker]
-                ]
+                ":".join(str(el) for el in entry) for entry in markers[key]
             )
-            line = f"{{{marker.replace('_', ' ').upper()}: {marker_string}}}"
+            line = f"{{{name.replace('_', ' ').upper()}: {marker_string}}}"
             file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -216,31 +363,37 @@ class Save(SaveInterface):
         file.write(b"}")
 
     @staticmethod
-    def _write_empty_tag(file: typing.IO):
-        scale = 512
-        rand_empty = int(np.around(np.random.rand() * scale))
-        line = f"{{EMPTYTAG-{rand_empty + 1}:#"
-        file.write(line.encode("utf-8"))
-        empty = 32 * np.ones((rand_empty,)).astype(np.uint8)
-        file.write(empty.tobytes())
+    def _write_empty_tag(
+        file: typing.IO,
+        header_length: int = 0,
+        payload_bytes: int = 0,
+        encryption_flag: bool = False,
+    ):
+        """Pad with a deterministic EMPTYTAG so the waveform payload is 4-aligned."""
+        prefix = "W" if encryption_flag else ""
+        opening = len(f"{{{prefix}WAVEFORM-{payload_bytes + 1}:#")
+        pad = 0
+        tag_open = ""
+        for pad in range(0, 64):
+            tag_open = f"{{EMPTYTAG-{pad + 1}:#" if pad else ""
+            total = header_length + len(tag_open) + pad + (1 if pad else 0) + opening
+            if total % 4 == 0:
+                break
+        if not pad:
+            return
+        file.write(tag_open.encode("utf-8"))
+        file.write(b" " * pad)
         file.write(b"}")
 
     @staticmethod
     def _write_waveform(
-        file: typing.IO, int16_data: np.ndarray, encryption_flag: bool = False
+        file: typing.IO, view: memoryview, encryption_flag: bool = False
     ):
         prefix = "W" if encryption_flag else ""
-        line = f"{{{prefix}WAVEFORM-{len(int16_data) * 2 + 1}:#"
+        line = f"{{{prefix}WAVEFORM-{len(view) + 1}:#"
         file.write(line.encode())
-        chunk_size = 82000000  # randomly chosen number. Might be changed!
-        number_blocks = math.ceil(int16_data.size / chunk_size)
-        for block_idx in range(number_blocks):
-            idx_start = block_idx * chunk_size
-            idx_stop = (block_idx + 1) * chunk_size
-            if idx_stop > int16_data.size - 1:
-                idx_stop = int16_data.size
-            bins = int16_data[idx_start:idx_stop].tobytes()
-            file.write(bins)
+        for start in range(0, len(view), _WRITE_BLOCK):
+            file.write(view[start : start + _WRITE_BLOCK])
         file.write(b"}")
 
     @staticmethod
@@ -271,20 +424,31 @@ class Save(SaveInterface):
         max_clock: float = 0.0
         all_clocks = []
         for data in datas:
-            if float(data.meta.get("clock", 0)) > max_clock:
-                max_clock = float(data.meta.get("clock", 0))
-            all_clocks.append(str(data.meta.get("clock")))
+            clock = require_clock(data.meta.get("clock"))
+            if float(clock) > max_clock:
+                max_clock = float(clock)
+            all_clocks.append(str(clock))
         line = f"{{CLOCK:{max_clock}}}"
         file.write(line.encode("utf-8"))
         line = f"{{MWV_SEGMENT_CLOCK:{','.join(all_clocks)}}}"
         file.write(line.encode("utf-8"))
 
     @staticmethod
-    def _write_mwv_segment_level_offs(file: typing.IO, datas: typing.List[Storage]):
+    def _write_mwv_segment_level_offs(
+        file: typing.IO, datas: typing.List[Storage], level_shift_db: float = 0.0
+    ):
         level_offs = []
         for data in datas:
-            level_offs.append(str(data.meta.get("rms", 0)))
-            level_offs.append(str(data.meta.get("peak", 0)))
+            rms, peak = Save._level_offs_from_meta(data.meta)
+            if (rms is None or peak is None) and len(data.data):
+                if peak is None:
+                    peak = calculate_peak(data.data) + level_shift_db
+                    peak = -peak if np.isfinite(peak) else 0.0
+                if rms is None:
+                    rms = calculate_rms(data.data) + level_shift_db
+                    rms = -rms if np.isfinite(rms) else 0.0
+            level_offs.append(str(_finite_level(rms)))
+            level_offs.append(str(_finite_level(peak)))
         line = f"{{MWV_SEGMENT_LEVEL_OFFS:{','.join(level_offs)}}}"
         file.write(line.encode("utf-8"))
 
@@ -301,7 +465,8 @@ class Save(SaveInterface):
     @staticmethod
     def _write_mwv_segment_comment(file: typing.IO, datas: typing.List[Storage]):
         for index, data in enumerate(datas):
-            line = f"{{MWV_SEGMENT{index}_COMMENT:{data.meta.get('comment')}}}"
+            comment = _text("segment comment", data.meta.get("comment"))
+            line = f"{{MWV_SEGMENT{index}_COMMENT:{comment}}}"
             file.write(line.encode("utf-8"))
 
     @staticmethod
@@ -309,7 +474,7 @@ class Save(SaveInterface):
         file_names = []
         for data in datas:
             if "filename" in data.meta:
-                file_names.append(str(data.meta.get("filename", "")))
+                file_names.append(_text("filename", data.meta.get("filename", "")))
         if file_names:
             line = f"{{MWV_SEGMENT_FILES:{','.join(file_names)}}}"
             file.write(line.encode("utf-8"))

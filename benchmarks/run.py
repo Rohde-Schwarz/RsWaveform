@@ -1,0 +1,74 @@
+"""Run the benchmark scenarios and write a JSON result file.
+
+Usage: python benchmarks/run.py --label before [--samples 1000000]
+       [--repeat 3] [--force]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import sys
+from pathlib import Path
+
+import numpy as np
+
+import RsWaveform
+
+sys.path.insert(0, str(Path(__file__).parent))
+import scenarios  # noqa: E402
+
+RESULTS = Path(__file__).parent / "results"
+
+
+def check_overwrite(path: Path, force: bool) -> None:
+    """Raise FileExistsError if ``path`` exists and ``force`` is not set."""
+    if path.exists() and not force:
+        raise FileExistsError(f"{path} exists; pass --force to overwrite it")
+
+
+def environment() -> dict:
+    """Describe the library versions and machine that produced the timings."""
+    return {
+        "rswaveform": RsWaveform.__version__,
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "platform": platform.platform(),
+        "processor": platform.processor(),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--label", required=True)
+    parser.add_argument("--samples", type=int, default=1_000_000)
+    parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument(
+        "--force", action="store_true", help="overwrite an existing result file"
+    )
+    args = parser.parse_args()
+    path = RESULTS / f"{args.label}.json"
+    try:
+        check_overwrite(path, args.force)  # fail before the slow run
+    except FileExistsError as error:
+        parser.error(str(error))
+    with scenarios.workspace() as work:
+        results = {
+            name: scenarios.timeit(fn, args.repeat)
+            for name, fn in scenarios.build(args.samples, work).items()
+        }
+    out = {
+        "label": args.label,
+        "samples": args.samples,
+        "repeat": args.repeat,
+        **environment(),
+        "seconds": results,
+    }
+    path.write_text(json.dumps(out, indent=2), encoding="utf-8")
+    for name, sec in results.items():
+        print(f"{name:12s} {sec * 1000:10.1f} ms")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,28 +2,48 @@
 
 from __future__ import annotations
 
+import os
 import typing
 
 import numpy as np
 
+from ..formats.float32_iq import decode_float_iq
 from ..load_interface import LoadInterface
 from ..parent_storage import ParentStorage
-from ..utility.fake_jit import jit
-from ..utility.file_handling import read_file_handle
+from ..utility.file_handling import open_buffer, read_file_handle
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+_BYTES_PER_SAMPLE = 8  # two little-endian float32
+_SKIP_BLOCK = 1 << 20
+
+
+def _skip(fp: typing.IO, count: int) -> None:
+    """Advance a binary stream by count bytes, seeking when the stream allows it."""
+    if fp.seekable():
+        fp.seek(count, os.SEEK_CUR)
+        return
+    while count > 0:
+        block = fp.read(min(count, _SKIP_BLOCK))
+        if not block:
+            return
+        count -= len(block)
 
 
 class Load(LoadInterface):
     """Load class for iqw."""
 
-    def load(self, file: typing.Union[str, typing.IO, Path]) -> ParentStorage:
+    def load(
+        self,
+        file: typing.Union[str, typing.IO, Path],
+        *,
+        dtype: typing.Union[type, str, np.dtype] = np.complex64,
+    ) -> ParentStorage:
         """Load iwq data from file."""
         parent_storage = ParentStorage(no_defaults=True)
-        with read_file_handle(file) as fp:
-            content = fp.read()
-        iq_data = self._extract_iq(content)
+        with open_buffer(file) as content:
+            iq_data = decode_float_iq(content, dtype=dtype)[0]
         parent_storage.storages[0].data = iq_data
         if isinstance(file, str):
             parent_storage.filename = file
@@ -35,8 +55,8 @@ class Load(LoadInterface):
         """Load chunk iwq data from file."""
         parent_storage = ParentStorage()
         with read_file_handle(file) as fp:
-            fp.read(offset * 4 * 2)
-            content = fp.read(samples * 4 * 2)
+            _skip(fp, offset * _BYTES_PER_SAMPLE)
+            content = fp.read(samples * _BYTES_PER_SAMPLE)
         iq_data = self._extract_iq(content)
         parent_storage.storages[0].data = iq_data
         if isinstance(file, str):
@@ -49,28 +69,14 @@ class Load(LoadInterface):
 
     @staticmethod
     def _extract_data(content: bytes):
-        dt = np.dtype(np.float32)
-        i_values = np.frombuffer(
-            buffer=Load._extract_pairs(content, 0),
-            dtype=dt,
-        )
-        q_values = np.frombuffer(
-            buffer=Load._extract_pairs(content, 1),
-            dtype=dt,
-        )
-        data = i_values + 1j * q_values
-        return data
+        return decode_float_iq(content)[0]
 
     def _extract_iq(self, content: bytes) -> np.ndarray:
         data = self._extract_data(content)
         return data
 
     @staticmethod
-    @jit(forceobj=True)
     def _extract_pairs(buf: bytes, start: int = 0) -> bytes:
-        """Extract data pairs from binary buffer."""
-        single_pair = bytearray()
-        length = len(buf)
-        for idx in np.arange(start * 4, length, 8):
-            single_pair.extend(buf[idx : idx + 4])
-        return single_pair
+        """Extract the I (start=0) or Q (start=1) float32 values as bytes."""
+        values = np.frombuffer(buf, dtype="<f4")
+        return values[start::2].tobytes()

@@ -68,7 +68,7 @@ def test_create_from_serialize(
         bins = pickle.dumps(reference_serde, default=encode_datetime)
     else:
         bins = pickle.dumps(reference_serde)
-    storage = Storage(bins)
+    storage = Storage(bins, allow_pickle=True)
     assert np.array_equal(storage.data, reference_data)
     assert storage.meta == reference_meta
 
@@ -97,8 +97,20 @@ def test_deserialize(
     else:
         bins = pickle.dumps(reference_serde)
     storage = Storage()
-    storage.deserialize(bins)
+    storage.deserialize(bins, allow_pickle=True)
     assert np.array_equal(storage.data, reference_data)
     assert storage.meta == reference_meta
     assert storage.filename == reference_name  # type: ignore[attr-defined]
     assert storage.timestamp == reference_now  # type: ignore[attr-defined]
+
+
+@pytest.mark.skipif(msgpack_import, reason="msgpack handles the data safely")
+def test_pickled_data_are_refused_without_opt_in(reference_serde):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        Storage().deserialize(pickle.dumps(reference_serde))
+
+
+@pytest.mark.skipif(msgpack_import, reason="msgpack handles the data safely")
+def test_missing_msgpack_error_names_the_extra(reference_serde):
+    with pytest.raises(ValueError, match=r"RsWaveform\[msgpack\]"):
+        Storage().deserialize(pickle.dumps(reference_serde))
