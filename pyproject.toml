@@ -47,7 +47,7 @@ target-version = "py310"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "C90", "D", "S", "B", "UP"]
+select = ["E", "W", "F", "I", "C90", "D", "S", "B", "UP", "PLE"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
