@@ -37,10 +37,18 @@ class NpzInterface:
         Raises:
             ValueError: If the dtype is neither complex, real float nor None.
         """
-        if value is None:
-            self._dtype = None
-            return
-        dtype = np.dtype(value)
-        if dtype.kind not in "cf":
-            raise ValueError(f"npz dtype must be complex or float, not {dtype}")
-        self._dtype = dtype
+        self._dtype = checked_dtype(value)
+
+
+def checked_dtype(value: typing.Optional[npt.DTypeLike]) -> typing.Optional[np.dtype]:
+    """Return ``value`` as a numpy dtype that npz accepts, or None.
+
+    Raises:
+        ValueError: If the dtype is neither complex, real float nor None.
+    """
+    if value is None:
+        return None
+    dtype = np.dtype(value)
+    if dtype.kind not in "cf":
+        raise ValueError(f"npz dtype must be complex or float, not {dtype}")
+    return dtype

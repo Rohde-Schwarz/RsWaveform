@@ -7,13 +7,14 @@ import re
 import typing
 
 import numpy as np
+import numpy.typing as npt
 
 from ..load_interface import LoadInterface
 from ..meta import Meta
 from ..parent_storage import ParentStorage
 from ..storage import Storage
 from . import meta_json
-from .npz_inteface import NpzInterface
+from .npz_inteface import NpzInterface, checked_dtype
 from .save import FORMAT_IDS
 
 if typing.TYPE_CHECKING:
@@ -30,6 +31,8 @@ class Load(LoadInterface, NpzInterface):
         self,
         file: typing.Union[str, typing.IO, Path],
         allow_pickle: bool = False,
+        *,
+        dtype: typing.Optional[npt.DTypeLike] = None,
     ) -> ParentStorage:
         """Load waveform data from npz file.
 
@@ -40,17 +43,22 @@ class Load(LoadInterface, NpzInterface):
 
         With ``dtype`` unset, the samples keep the precision they were stored with:
         complex64 or float16/float32 pairs load as complex64, float64 pairs and
-        complex128 samples as complex128. An explicit :attr:`dtype` is honored.
+        complex128 samples as complex128. An explicit ``dtype`` (or else
+        :attr:`dtype`) is honored.
 
         Args:
             file: The npz file.
             allow_pickle: Allow unpickling object arrays of files written by older
                 versions. Only enable it for files you trust.
+            dtype: Complex or real float dtype of the samples. ``None`` keeps the
+                stored precision unless :attr:`dtype` is set.
 
         Raises:
             ValueError: If the file is an old file that needs pickle and
-                ``allow_pickle`` is False, or if it does not match the schema.
+                ``allow_pickle`` is False, if it does not match the schema, or if
+                ``dtype`` is neither complex nor float.
         """
+        target = self.dtype if dtype is None else checked_dtype(dtype)
         data_objs = self._read_objects(file, allow_pickle)
         if not data_objs:
             raise ValueError(f"File {file} is not compliant to data schema.")
@@ -60,7 +68,7 @@ class Load(LoadInterface, NpzInterface):
             if samples is None:
                 continue
             storage = Storage()
-            storage.data = _as_dtype(samples, self.dtype)
+            storage.data = _as_dtype(samples, target)
             storage.meta = Meta(no_defaults=True, **obj.get("meta", {}))
             parent.storages[idx] = storage
         return parent
