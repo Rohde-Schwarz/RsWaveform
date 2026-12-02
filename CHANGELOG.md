@@ -126,6 +126,8 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 
 #### Fixed
 
+- iq.tar files written by RsWaveform 0.5.x load without an element order warning,
+  also with `strict=True` (their XML puts `DateTime` before `Comment`).
 - Loading a wv file is up to several hundred times faster (vectorized decoding, tag
   tokenizer instead of whole-file regular expressions).
 - wv samples use the specified full scale: +-1.0 maps to +-32767. 0.5.x loaded with

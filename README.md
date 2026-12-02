@@ -125,11 +125,11 @@ with WvWriter("big.wv", clock=100e6) as writer:   # constant memory
     for block in blocks:
         writer.write(block)
 
-convert("capture.iqw", "capture.wv")             # format detected from the suffix
+convert("capture.iqw", "capture.wv", clock=100e6)  # format from the suffix; iqw has no clock
 write_many(items, workers=4)                       # many files, shared header work
 ```
 
-`RsWaveform.load_in_chunks` reads a window of a wv file without reading the whole file.
+`RsWaveform.RsWaveform().load_in_chunks(file, nr_samples, samples_offset)` reads a window of a wv file without reading the whole file.
 
 ### Bulk reading and writing
 
@@ -232,6 +232,7 @@ iqtar.meta[0]
 ```py
 import RsWaveform
 import datetime
+import numpy as np
 
 iqtar = RsWaveform.IqTar()
 # default loader + saver will be used which is
@@ -240,14 +241,14 @@ iqtar = RsWaveform.IqTar()
 # save=RsWaveform.iqtar.Save, file=filename)
 iqtar.data[0] = np.ones((2,)) + 1j * np.zeros((1,))
 # Set values as dict
-iqtar.meta[0] = {
+iqtar.meta[0].update({
     'clock': 10000.0,
     'scalingfactor': 1.0,
     'datatype': 'float32',
     'format': 'complex',
     'name': 'Python iq.tar Writer (iqdata.py)',
     "datetime": datetime.datetime.now(),
-}
+})
 # or use the meta data properties
 iqtar.meta[0].comment = 'RS WaveForm, TheAE-RA'
 # save to file

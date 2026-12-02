@@ -183,7 +183,8 @@ class Load(LoadInterface):
         children = [child.tag for child in root]
         known = [name for name in children if name in _ELEMENT_ORDER]
         positions = [_ELEMENT_ORDER.index(name) for name in known]
-        if positions != sorted(positions):
+        legacy_writer = (root.findtext("Name") or "").startswith(_LEGACY_WRITER_NAME)
+        if positions != sorted(positions) and not legacy_writer:
             _report("iq.tar XML elements are not in the specified order", strict)
         for mandatory in _MANDATORY:
             if root.find(mandatory) is None:
