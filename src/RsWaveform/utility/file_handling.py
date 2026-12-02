@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import io
 import mmap
+import os
 import tarfile
+import tempfile
 import typing
 from contextlib import contextmanager
-
-if typing.TYPE_CHECKING:
-    from pathlib import Path
+from pathlib import Path
 
 
 def is_stream(file: typing.Any) -> bool:
@@ -17,6 +17,25 @@ def is_stream(file: typing.Any) -> bool:
     return (
         isinstance(file, io.IOBase) or hasattr(file, "read") or hasattr(file, "write")
     )
+
+
+def replace_with_staged(target: Path, write: typing.Callable[[Path], None]) -> None:
+    """Call ``write`` with a staged path, then move the file to ``target``.
+
+    The staging directory sits beside the target, on the same file system, so
+    ``os.replace`` stays atomic. The staged file keeps the target's name, because
+    some savers derive names inside the file from it. The directory is removed on
+    success and on failure, so the target keeps its old content or does not exist.
+
+    Raises:
+        Exception: Whatever ``write`` raises; the target is then left unchanged.
+    """
+    with tempfile.TemporaryDirectory(
+        dir=target.parent, prefix=".rswaveform-", ignore_cleanup_errors=True
+    ) as stage:
+        staged = Path(stage) / target.name
+        write(staged)
+        os.replace(staged, target)
 
 
 @contextmanager

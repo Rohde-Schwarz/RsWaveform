@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import iqtar, iqw, npz, wv
 from .parent_storage import ParentStorage
+from .utility.file_handling import replace_with_staged
 
 _FORMATS = {
     "wv": (wv.Load, wv.Save),
@@ -65,12 +66,16 @@ def convert(
     options = dict(save_options or {})
     scale = options.pop("scale", None)
     args = () if scale is None else (scale,)
-    if dst_name == "npz" and isinstance(target, (str, Path)):
-        # numpy appends ".npz" to bare paths; open the file to keep the exact name
-        with open(target, "wb") as stream:
-            saver.save(stream, storage, *args, **options)
-    else:
-        saver.save(str(target), storage, *args, **options)
+
+    def write(staged: Path) -> None:
+        if dst_name == "npz":
+            # numpy appends ".npz" to bare paths; open the file to keep the exact name
+            with open(staged, "wb") as stream:
+                saver.save(stream, storage, *args, **options)
+        else:
+            saver.save(str(staged), storage, *args, **options)
+
+    replace_with_staged(Path(target), write)
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:

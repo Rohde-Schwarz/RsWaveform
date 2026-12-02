@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import tempfile
 import typing
 import warnings
 from collections.abc import Mapping
@@ -25,6 +24,7 @@ from .iqw.save import check_single_segment
 from .parent_storage import ParentStorage
 from .save_interface import warn_gain_and_scale_ignored
 from .storage import Storage
+from .utility.file_handling import replace_with_staged
 from .utility.samples import require_one_dimensional
 
 if typing.TYPE_CHECKING:
@@ -211,19 +211,13 @@ def _write_options(
 def _save_target(
     name: str, target: Path, parent: ParentStorage, options: _WriteOptions
 ) -> None:
-    """Write one file through a temporary directory, then move it into place.
+    """Write one file through a staged copy, then move it into place.
 
-    The temporary directory sits next to the target, on the same file system, so
-    ``os.replace`` stays atomic. It keeps the target's file name, because some savers
-    derive names inside the file from it. The directory is removed on success and on
-    failure, so the target keeps its old content or does not exist.
+    See :func:`~RsWaveform.utility.file_handling.replace_with_staged`.
     """
-    with tempfile.TemporaryDirectory(
-        dir=target.parent, prefix=".rswaveform-", ignore_cleanup_errors=True
-    ) as stage:
-        staged = Path(stage) / target.name
-        _save_staged(name, staged, parent, options)
-        os.replace(staged, target)
+    replace_with_staged(
+        target, lambda staged: _save_staged(name, staged, parent, options)
+    )
 
 
 def _save_staged(
