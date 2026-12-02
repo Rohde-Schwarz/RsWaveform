@@ -31,8 +31,16 @@ Maintainers and code owners:
 
 ## Development setup and checks
 
-Install tox (`pip install tox`, optionally `tox-uv` for faster environments). CI runs
-the same tox envs:
+tox creates all environments with [uv](https://docs.astral.sh/uv/) through the
+`tox-uv` plugin (`requires` in `tox.ini`). Install tox in one of two ways:
+
+- With uv (recommended): `uv tool install tox --with tox-uv`, or run it without
+  installing: `uvx --with tox-uv tox -e test`. uv also provides missing Python versions
+  for the `test-py3xx` envs.
+- With pip: `pip install tox tox-uv`. A plain `pip install tox` works as well; tox then
+  provisions `tox-uv` on first use.
+
+CI runs the same tox envs:
 
 - `tox -e format`: autoformat (ruff format, import order). `tox -e format-check` only checks.
 - `tox -e lint`: `tox -e check` (ruff) plus `tox -e types` (ty). CI runs
