@@ -184,7 +184,7 @@ def test_round_trip_of_a_multi_segment_file_keeps_its_segments(tmp_path):
 def test_old_tuple_forms_are_rejected_before_writing(tmp_path, bad):
     items = [(tmp_path / "ok.wv", _item())]
     bad_pair = (tmp_path / bad[0],) + tuple(bad[1:])
-    items.append(bad_pair)  # type: ignore[arg-type]
+    items.append(bad_pair)
     with pytest.raises(ValueError, match="pair"):
         RsWaveform.write_many(items)
     assert list(tmp_path.iterdir()) == []

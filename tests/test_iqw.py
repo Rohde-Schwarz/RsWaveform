@@ -125,7 +125,7 @@ def test_legacy_prepare_data_override_is_honored_on_save():
 
     class NegatingSave(IqwSave):
         @staticmethod
-        def _prepare_data(iq_samples):  # type: ignore[override]
+        def _prepare_data(iq_samples):
             return -IqwSave._prepare_data(iq_samples)
 
     storage = Storage()

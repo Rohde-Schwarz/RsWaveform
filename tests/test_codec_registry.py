@@ -23,7 +23,7 @@ class _Plain:
 
 class _StringTags(_Plain):
     # a common mistake for a one-element tuple
-    tags = "WWAVEFORM"  # type: ignore[assignment]
+    tags = "WWAVEFORM"
 
 
 def test_plain_string_tags_are_rejected():

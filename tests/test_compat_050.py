@@ -195,7 +195,7 @@ def test_load_in_chunks_calls_overridden_extract_iq_chunks():
 def test_load_in_chunks_calls_overridden_extract_iq():
     class IqLoad(wv.Load):
         @staticmethod
-        def _extract_iq(tags, dtype=np.complex64):  # type: ignore[override]
+        def _extract_iq(tags, dtype=np.complex64):
             tags.pop("waveform")
             return np.full(5, 3 + 0j, dtype=np.complex64)
 
