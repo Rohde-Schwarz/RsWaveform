@@ -281,37 +281,6 @@ RsWaveform.calculate_par(data)
 >> 0.0
 ```
 
-### Running the tests
-
-To run the tests, run the following command:
-
-```sh
-$ pip install tox
-$ tox -e test
-```
-
-This will run all the tests for the package and report any issues or failures. Make sure that you have installed the necessary dependencies before running the tests.
-
-Code checks: `tox -e format` formats the code, `tox -e check` lints it, `tox -e types` runs ty, `tox -e security` runs bandit and pip-audit, and `tox -e sbom` writes the SBOM.
-
 ## Contributing
 
-- Author: Carsten Sauerbrey (<carsten.sauerbrey@rohde-schwarz.com>)
-- Author: Daniela Rossetto (<daniela.rossetto@rohde-schwarz.com>)
-
-We welcome any contributions, enhancements, and bug-fixes. Open an [issue](https://github.com/Rohde-Schwarz/RsWaveform/issues) on [Github](https://github.com) and [submit a pull request](https://github.com/Rohde-Schwarz/RsWaveform/pulls).
-
-### Code approval/review guidelines
-
-In case you finished the work on your branch, create a pull request, describe (optionally) your changes in the pull request and set at least *one* of the authors mentioned above as code
-reviewer. The closed branch should be deleted after merge.
-
-Before approving a pull request, check for and discuss:
-
-- Repetitive (copy & paste) code -> Could this be refactored/moved to a function?
-- Stale / commented out functional code -> Could these artifacts be deleted?
-- Duplication of existing functionality -> Could existing code already solve the adressed problem?
-- Unused imports -> Could these imports be cleaned up?`
-- File locations don't mirror their logical connection to a feature -> Could they be grouped within a logical unit (e.g. folder)?
-- Outdated / needlessly complex python functionality -> Could this be solved by more modern python language features (e.g. itertools)?
-- Is there a test for your functionality? -> add new test or modify an existing test.
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/Rohde-Schwarz/RsWaveform/blob/main/CONTRIBUTING.md) for the development setup, tests, rules and the pull request flow.
