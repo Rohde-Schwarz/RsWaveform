@@ -109,7 +109,13 @@ class Load(LoadInterface):
     def load_in_chunks(
         self, file: typing.Union[str, typing.IO, Path], samples: int, offset: int
     ) -> ParentStorage:
-        """Load chunk iq tar data from file."""
+        """Load chunk iq tar data from file.
+
+        Raises:
+            ValueError: If ``samples`` or ``offset`` is negative.
+        """
+        if samples < 0 or offset < 0:
+            raise ValueError("samples and offset must not be negative")
         parent_storage = self._read_in_chunks(file, samples, offset)
         if isinstance(file, str):
             parent_storage.filename = file
@@ -363,13 +369,6 @@ class Load(LoadInterface):
                 view[...] = block
             result.append(out)
         return result
-
-    @staticmethod
-    def _scale_data(data: np.ndarray, meta: dict) -> np.ndarray:
-        scaling_factor = meta.get("scalingfactor", 1)
-        if scaling_factor != 1:
-            data = float(scaling_factor) * data
-        return data
 
     def _read(
         self,
