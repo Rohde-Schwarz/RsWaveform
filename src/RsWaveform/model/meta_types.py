@@ -31,8 +31,8 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
     ``rms`` and ``peak`` are the dB offsets from full scale of the file tag
     ``{LEVEL OFFS: RMS_dB,Peak_dB}``. The legacy ``level_offs`` tuple is an alias of
     them; see ``meta_mapping``.
-    ``samples`` is an int or None: the loader reads SAMPLES as an int, and the saver
-    writes the length of the data, so no wv file holds a float.
+    ``samples`` is an int or None: the loader stores SAMPLES as an int, and the saver
+    writes the length of the data.
 
     Manual tags that are not stored as keys: ``EMPTYTAG`` is dropped on load, and
     ``WAVEFORM`` is decoded into the samples. The list tags ``BURST LIST``,
