@@ -30,7 +30,9 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
     The keys of a multi-segment file that only exist there are in ``WvsMeta``.
     ``rms`` and ``peak`` are the dB offsets from full scale of the file tag
     ``{LEVEL OFFS: RMS_dB,Peak_dB}``. The legacy ``level_offs`` tuple is an alias of
-    them; see ``meta_mapping``.
+    them; see ``meta_mapping``. The values are kept as given: a typed ``rms`` or
+    ``peak`` is not coerced to float, so a string stays a string. Only the alias entry
+    is converted to float.
     ``samples`` is an int or None: the loader stores SAMPLES as an int, and the saver
     writes the length of the data.
 

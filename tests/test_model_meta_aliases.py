@@ -188,6 +188,18 @@ def test_equal_numbers_do_not_conflict_and_the_typed_value_wins(
     assert direction(legacy) == {"rms": expected_rms, "peak": 1.0}
 
 
+def test_typed_string_rms_stays_a_string_on_the_way_in():
+    result = meta_from_legacy(Meta(no_defaults=True, rms="0.5", peak=1.0), "wv")
+    assert result == {"rms": "0.5", "peak": 1.0}
+    assert type(result["rms"]) is str
+
+
+def test_typed_string_rms_stays_a_string_on_the_way_out():
+    result = meta_to_legacy({"rms": "0.5", "peak": 1.0})
+    assert dict(result.items()) == {"rms": "0.5", "peak": 1.0}
+    assert type(result["rms"]) is str
+
+
 @pytest.mark.parametrize("direction", DIRECTIONS)
 def test_nan_equals_nan_in_a_conflict_check(direction):
     result = direction({"rms": math.nan, "level_offs": (math.nan, 1.0)})
