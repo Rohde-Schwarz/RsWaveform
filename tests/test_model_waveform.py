@@ -1,4 +1,4 @@
-"""Behavior of the ``Waveform`` dataclass, written from ADR 0001 and the plan.
+"""Behavior of the ``Waveform`` dataclass, written from ADR 0001.
 
 The spec: ``iq`` is a 1-D complex array that is kept without a copy, ``clock`` is a
 finite number above zero, and ``meta`` is a plain dict with a fresh default per
