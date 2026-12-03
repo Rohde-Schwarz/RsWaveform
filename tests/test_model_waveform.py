@@ -1,0 +1,318 @@
+"""Behavior of the ``Waveform`` dataclass, written from ADR 0001 and the plan.
+
+The spec: ``iq`` is a 1-D complex array that is kept without a copy, ``clock`` is a
+finite number above zero, and ``meta`` is a plain dict with a fresh default per
+instance. The dataclass is mutable. Equality compares values and does not raise on
+arrays.
+"""
+
+import dataclasses
+import math
+
+import numpy as np
+import pytest
+from RsWaveform.model.waveform import Waveform
+
+
+def _samples(count: int = 4, dtype=np.complex64) -> np.ndarray:
+    return np.arange(count, dtype=dtype)
+
+
+# Construction
+
+
+def test_keeps_iq_clock_and_meta_as_given():
+    samples = _samples()
+    meta = {"comment": "burst"}
+
+    waveform = Waveform(samples, 1e9, meta)
+
+    assert waveform.iq is samples
+    assert waveform.clock == 1e9
+    assert waveform.meta is meta
+
+
+def test_meta_defaults_to_an_empty_dict():
+    waveform = Waveform(_samples(), 1e9)
+
+    assert waveform.meta == {}
+    assert isinstance(waveform.meta, dict)
+
+
+def test_default_meta_is_not_shared_between_instances():
+    first = Waveform(_samples(), 1e9)
+    second = Waveform(_samples(), 1e9)
+
+    first.meta["comment"] = "only first"
+
+    assert first.meta is not second.meta
+    assert "comment" not in second.meta
+
+
+def test_fields_are_iq_clock_and_meta_in_this_order():
+    names = [field.name for field in dataclasses.fields(Waveform)]
+
+    assert names == ["iq", "clock", "meta"]
+
+
+def test_is_a_dataclass_that_is_not_frozen():
+    assert dataclasses.is_dataclass(Waveform)
+    assert Waveform.__dataclass_params__.frozen is False
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_accepts_complex_dtypes(dtype):
+    waveform = Waveform(_samples(dtype=dtype), 1e9)
+
+    assert waveform.iq.dtype == dtype
+
+
+def test_accepts_an_empty_one_dimensional_array():
+    waveform = Waveform(np.zeros(0, dtype=np.complex64), 1e9)
+
+    assert waveform.iq.shape == (0,)
+
+
+@pytest.mark.parametrize("clock", [1, 1e9, np.float32(2.5e9), 1e-3])
+def test_accepts_positive_finite_real_clocks(clock):
+    waveform = Waveform(_samples(), clock)
+
+    assert waveform.clock == pytest.approx(float(clock))
+
+
+def test_stores_the_clock_as_float():
+    waveform = Waveform(_samples(), 1)
+
+    assert type(waveform.clock) is float
+    assert waveform.clock == 1.0
+
+
+# Zero copy
+
+
+def test_iq_is_the_same_object_as_the_input():
+    samples = _samples()
+
+    waveform = Waveform(samples, 1e9)
+
+    assert waveform.iq is samples
+
+
+def test_iq_shares_memory_with_the_caller():
+    samples = _samples()
+    waveform = Waveform(samples, 1e9)
+
+    samples[0] = 5 + 2j
+
+    assert waveform.iq[0] == 5 + 2j
+    assert np.shares_memory(waveform.iq, samples)
+
+
+# Validation of iq
+
+
+@pytest.mark.parametrize("iq", [[1 + 0j, 2 + 0j], (1 + 0j, 2 + 0j)])
+def test_rejects_iq_that_is_not_a_numpy_array(iq):
+    with pytest.raises(TypeError, match="iq must be a numpy.ndarray"):
+        Waveform(iq, 1e9)
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (1, 4)])
+def test_rejects_iq_that_is_not_one_dimensional(shape):
+    with pytest.raises(ValueError, match="iq must be 1-D"):
+        Waveform(np.zeros(shape, dtype=np.complex64), 1e9)
+
+
+def test_rejects_zero_dimensional_iq():
+    with pytest.raises(ValueError, match="iq must be 1-D"):
+        Waveform(np.array(1 + 0j), 1e9)
+
+
+@pytest.mark.parametrize(
+    "dtype", [np.float32, np.float64, np.int16, np.uint8, np.bool_, object]
+)
+def test_rejects_iq_that_is_not_complex(dtype):
+    with pytest.raises(TypeError, match="iq must have a complex dtype"):
+        Waveform(np.zeros(4, dtype=dtype), 1e9)
+
+
+def test_rejected_iq_is_not_converted_or_copied():
+    real_samples = np.zeros(4, dtype=np.float64)
+
+    with pytest.raises(TypeError):
+        Waveform(real_samples, 1e9)
+
+    assert real_samples.dtype == np.float64
+
+
+# Validation of clock
+
+
+@pytest.mark.parametrize("clock", [0, 0.0, -1e9, -0.5])
+def test_rejects_clock_that_is_not_greater_than_zero(clock):
+    with pytest.raises(ValueError, match="clock must be finite and greater than 0"):
+        Waveform(_samples(), clock)
+
+
+@pytest.mark.parametrize("clock", [math.nan, math.inf, -math.inf])
+def test_rejects_non_finite_clock(clock):
+    with pytest.raises(ValueError, match="clock must be finite and greater than 0"):
+        Waveform(_samples(), clock)
+
+
+@pytest.mark.parametrize("clock", ["1e9", None, True, 1 + 2j])
+def test_rejects_clock_that_is_not_a_real_number(clock):
+    with pytest.raises(TypeError, match="clock must be a real number"):
+        Waveform(_samples(), clock)
+
+
+# Validation of meta
+
+
+@pytest.mark.parametrize("meta", [None, [("comment", "x")], "comment"])
+def test_rejects_meta_that_is_not_a_dict(meta):
+    with pytest.raises(TypeError, match="meta must be a dict"):
+        Waveform(_samples(), 1e9, meta)
+
+
+# Equality
+
+
+def test_equal_values_compare_equal_even_with_different_arrays():
+    first = Waveform(_samples(), 1e9, {"comment": "x"})
+    second = Waveform(_samples(), 1e9, {"comment": "x"})
+
+    assert first is not second
+    assert first == second
+    assert not first != second
+
+
+def test_different_samples_compare_unequal():
+    first = Waveform(_samples(), 1e9)
+    second = Waveform(_samples() + 1, 1e9)
+
+    assert first != second
+
+
+def test_different_sample_counts_compare_unequal_without_raising():
+    first = Waveform(_samples(3), 1e9)
+    second = Waveform(_samples(4), 1e9)
+
+    assert first != second
+
+
+def test_different_clocks_compare_unequal():
+    assert Waveform(_samples(), 1e9) != Waveform(_samples(), 2e9)
+
+
+def test_different_meta_compares_unequal():
+    first = Waveform(_samples(), 1e9, {"comment": "a"})
+    second = Waveform(_samples(), 1e9, {"comment": "b"})
+
+    assert first != second
+
+
+def test_meta_with_different_keys_compares_unequal():
+    first = Waveform(_samples(), 1e9, {"comment": "a"})
+    second = Waveform(_samples(), 1e9, {"comment": "a", "copyright": "x"})
+
+    assert first != second
+
+
+def test_equal_meta_arrays_compare_equal_without_raising():
+    first = Waveform(_samples(), 1e9, {"control_list": np.array([1, 2])})
+    second = Waveform(_samples(), 1e9, {"control_list": np.array([1, 2])})
+
+    assert first == second
+
+
+def test_different_meta_arrays_compare_unequal_without_raising():
+    first = Waveform(_samples(), 1e9, {"control_list": np.array([1, 2])})
+    second = Waveform(_samples(), 1e9, {"control_list": np.array([1, 3])})
+
+    assert first != second
+
+
+def test_meta_array_compared_with_none_is_unequal_without_raising():
+    first = Waveform(_samples(), 1e9, {"control_list": np.array([1, 2])})
+    second = Waveform(_samples(), 1e9, {"control_list": None})
+
+    assert first != second
+    assert second != first
+
+
+def test_waveform_with_nan_samples_equals_itself():
+    samples = np.array([np.nan + 0j, 1 + 0j], dtype=np.complex64)
+    first = Waveform(samples, 1e9)
+    second = Waveform(samples.copy(), 1e9)
+
+    assert first == second
+
+
+def test_comparison_with_another_type_is_unequal():
+    waveform = Waveform(_samples(), 1e9)
+
+    assert waveform != 1e9
+    assert waveform != "waveform"
+    assert not (waveform == None)  # noqa: E711
+
+
+def test_is_not_hashable_because_it_is_mutable():
+    with pytest.raises(TypeError):
+        hash(Waveform(_samples(), 1e9))
+
+
+# Repr
+
+
+def test_repr_does_not_dump_the_samples():
+    waveform = Waveform(np.zeros(1_000_000, dtype=np.complex64), 1e9)
+
+    text = repr(waveform)
+
+    assert len(text) < 300
+    assert "1000000" in text
+    assert "complex64" in text
+
+
+def test_repr_names_the_class_and_shows_clock_and_meta():
+    waveform = Waveform(_samples(), 1e9, {"comment": "burst"})
+
+    text = repr(waveform)
+
+    assert text.startswith("Waveform(")
+    assert "clock=1000000000.0" in text
+    assert "'comment': 'burst'" in text
+
+
+# Mutability
+
+
+def test_fields_can_be_reassigned():
+    waveform = Waveform(_samples(), 1e9)
+    new_samples = _samples(8)
+
+    waveform.iq = new_samples
+    waveform.clock = 2e9
+    waveform.meta = {"comment": "replaced"}
+
+    assert waveform.iq is new_samples
+    assert waveform.clock == 2e9
+    assert waveform.meta == {"comment": "replaced"}
+
+
+def test_meta_can_be_changed_in_place():
+    waveform = Waveform(_samples(), 1e9)
+
+    waveform.meta["comment"] = "changed"
+
+    assert waveform.meta == {"comment": "changed"}
+
+
+def test_reassigned_fields_are_not_revalidated():
+    # Validation runs in __post_init__ only; ADR 0001 names no setter checks.
+    waveform = Waveform(_samples(), 1e9)
+
+    waveform.clock = -1.0
+
+    assert waveform.clock == -1.0
