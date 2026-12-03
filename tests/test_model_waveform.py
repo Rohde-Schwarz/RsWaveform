@@ -12,6 +12,7 @@ import math
 import numpy as np
 import pytest
 
+from RsWaveform.meta.defaults import DefaultClock
 from RsWaveform.model.meta_types import WaveformMeta
 from RsWaveform.model.waveform import Waveform
 
@@ -82,11 +83,36 @@ def test_accepts_positive_finite_real_clocks(clock):
     assert waveform.clock == pytest.approx(float(clock))
 
 
-def test_stores_the_clock_as_float():
-    waveform = Waveform(_samples(), 1)
+def test_default_clock_is_stored_as_the_same_object():
+    clock = DefaultClock(1e9)
 
-    assert type(waveform.clock) is float
-    assert waveform.clock == 1.0
+    waveform = Waveform(_samples(), clock)
+
+    assert waveform.clock is clock
+    assert type(waveform.clock) is DefaultClock
+
+
+def test_plain_int_clock_is_stored_unchanged():
+    clock = 1_000_000_000
+
+    waveform = Waveform(_samples(), clock)
+
+    assert waveform.clock is clock
+    assert type(waveform.clock) is int
+
+
+def test_numpy_float32_clock_keeps_its_type():
+    clock = np.float32(2.5e9)
+
+    waveform = Waveform(_samples(), clock)
+
+    assert waveform.clock is clock
+    assert type(waveform.clock) is np.float32
+
+
+def test_clock_too_large_for_a_float_raises_value_error():
+    with pytest.raises(ValueError, match="clock must be finite and greater than 0"):
+        Waveform(_samples(), 10**400)
 
 
 # Zero copy

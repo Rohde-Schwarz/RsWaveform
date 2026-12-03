@@ -32,7 +32,10 @@ class Waveform:
         iq: The samples: a one-dimensional array of any complex dtype. The array is
             stored as given, without a copy or a dtype conversion. An empty array is
             allowed.
-        clock: The sample rate in hertz. It is stored as a float.
+        clock: The sample rate in hertz. It is validated and stored as given, so the
+            object and its type are kept. For example, the ``DefaultClock`` of the
+            legacy meta defaults keeps its type, which the savers use to warn that
+            no clock was set.
         meta: The metadata of the segment, a plain dict. Each instance gets its own
             empty dict when no value is given. The keys are not checked.
 
@@ -56,7 +59,7 @@ class Waveform:
     def __post_init__(self) -> None:
         """Check the fields and store the clock as a float."""
         _check_iq(self.iq)
-        self.clock = _check_clock(self.clock)
+        _check_clock(self.clock)
         if not isinstance(self.meta, dict):
             raise TypeError(f"meta must be a dict, got {type(self.meta).__name__}")
 
@@ -89,14 +92,21 @@ def _check_iq(iq: object) -> None:
         raise ValueError(f"iq must be 1-D, got shape {iq.shape}")
 
 
-def _check_clock(clock: object) -> float:
-    """Return ``clock`` as a float, or raise if it is not finite and above zero."""
+def _check_clock(clock: object) -> None:
+    """Raise if ``clock`` is not a real number that is finite and above zero.
+
+    The value is checked, not converted: the caller keeps the object it gave.
+    """
     if isinstance(clock, bool) or not isinstance(clock, numbers.Real):
         raise TypeError(f"clock must be a real number, got {type(clock).__name__}")
-    value = float(clock)
-    if not math.isfinite(value) or value <= 0:
+    try:
+        number = float(clock)
+    except OverflowError as exc:
+        raise ValueError(
+            f"clock must be finite and greater than 0, got {clock!r}"
+        ) from exc
+    if not math.isfinite(number) or number <= 0:
         raise ValueError(f"clock must be finite and greater than 0, got {clock!r}")
-    return value
 
 
 def _same_meta(left: Mapping[str, object], right: Mapping[str, object]) -> bool:
