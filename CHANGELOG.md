@@ -6,7 +6,9 @@
 
 - Provisional internal typed metadata model in `RsWaveform.model`, not exported yet. Adds
   `typing_extensions>=4.13` as a runtime dependency. Its multi-segment wv type names
-  `filename`, which the saver writes as `MWV_SEGMENT_FILES`.
+  `filename`, which the saver writes as `MWV_SEGMENT_FILES`. The wv type names `rms`
+  and `peak` and a `marker_mode` dict; the legacy `level_offs` and `marker_mode_1` to
+  `marker_mode_4` keys are still accepted when mapping from `Meta`.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
