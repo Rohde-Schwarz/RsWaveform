@@ -6,6 +6,7 @@ import typing
 from RsWaveform import wv
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 from RsWaveform.model.meta_types import WvMeta, WvsMeta
+from tests.model_meta_helpers import LEAKED_DEFAULT_KEYS
 
 MULTI_SEGMENT_KEYS = {"mwv_segment_clock_mode", "mwv_segment_level_mode", "filename"}
 DATA_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data")
@@ -47,7 +48,7 @@ def test_multi_segment_file_maps_its_mode_keys_to_wvs_meta(tmp_path):
         assert typed["mwv_segment_clock_mode"] == "HIGHEST"
         assert typed["mwv_segment_level_mode"] == "HIGHEST"
         # The leaked iq.tar defaults are not named (see LEAKED_DEFAULT_KEYS).
-        assert set(typed) - _names(WvsMeta) <= {"center_frequency", "scalingfactor"}
+        assert set(typed) - _names(WvsMeta) <= LEAKED_DEFAULT_KEYS["wvs"]
         assert meta_to_legacy(typed) == storage.meta
 
 
