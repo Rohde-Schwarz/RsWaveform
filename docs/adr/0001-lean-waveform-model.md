@@ -68,6 +68,9 @@ class MultiSegmentWaveform(_WaveformCollection): ...  # sequential segments
 class MultiChannelWaveform(_WaveformCollection): ...   # parallel channels
 ```
 
+- `Waveform.clock` is validated (a real number, finite and above zero) but stored as
+  given, so its type is kept. For example, the `DefaultClock` of the legacy meta
+  defaults stays a `DefaultClock`, which the savers use to warn that no clock was set.
 - `_WaveformCollection` holds the shared logic: `parts()`, `split()`, sequence access,
   the metadata merge and the `join()` classmethod.
 - Segments and channels are separate types because their rules differ. Segment lengths
