@@ -160,6 +160,55 @@ def test_conflicting_spellings_raise_in_both_directions(direction, legacy, messa
 
 
 @pytest.mark.parametrize("direction", DIRECTIONS)
+@pytest.mark.parametrize(
+    ("legacy", "expected_rms"),
+    [
+        pytest.param(
+            {"rms": "0.5", "level_offs": (0.5, 1.0)}, "0.5", id="str-vs-float"
+        ),
+        pytest.param({"rms": 0.5, "level_offs": ("0.5", 1.0)}, 0.5, id="float-vs-str"),
+    ],
+)
+def test_equal_numbers_do_not_conflict_and_the_typed_value_wins(
+    direction, legacy, expected_rms
+):
+    assert direction(legacy) == {"rms": expected_rms, "peak": 1.0}
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+def test_nan_equals_nan_in_a_conflict_check(direction):
+    result = direction({"rms": math.nan, "level_offs": (math.nan, 1.0)})
+    assert math.isnan(result["rms"])
+    assert result["peak"] == 1.0
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+@pytest.mark.parametrize(
+    ("legacy", "message"),
+    [
+        pytest.param(
+            {"rms": "0.5", "level_offs": (0.7, 1.0)},
+            "conflicting rms: 'rms' is '0.5' but 'level_offs' gives 0.7",
+            id="string-differs",
+        ),
+        pytest.param(
+            {"rms": math.nan, "level_offs": (0.5, 1.0)},
+            "conflicting rms: 'rms' is nan but 'level_offs' gives 0.5",
+            id="nan-differs-from-number",
+        ),
+        pytest.param(
+            {"rms": "abc", "level_offs": (0.5, 1.0)},
+            "conflicting rms: 'rms' is 'abc' but 'level_offs' gives 0.5",
+            id="not-a-number-differs",
+        ),
+    ],
+)
+def test_different_levels_still_conflict(direction, legacy, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        direction(legacy)
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
 def test_level_offs_spelled_with_a_space_rejects_a_bad_entry(direction):
     message = "level_offs needs two values (rms, peak), got 'ab'"
     with pytest.raises(ValueError, match=re.escape(message)):

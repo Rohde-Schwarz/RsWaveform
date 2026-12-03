@@ -12,6 +12,7 @@ Two different values raise ``ValueError``. ``meta_to_legacy`` accepts ``WvsMeta`
 values too: their ``mwv_*`` keys pass through unchanged.
 """
 
+import math
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -201,12 +202,28 @@ def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
             continue
         if chosen_label is None:
             chosen_label, chosen = label, value
-        elif chosen != value:
+        elif not _same(chosen, value):
             raise ValueError(
                 f"conflicting {name}: {chosen_label} is {chosen!r} but {label} gives "
                 f"{value!r}"
             )
     return chosen
+
+
+def _same(first: Any, second: Any) -> bool:
+    """Return whether two values count as the same value in a conflict check.
+
+    Two values that both convert with ``float`` are compared as floats, so ``"0.5"``
+    and ``0.5`` are the same, and two NaNs are the same. Other values are compared
+    with ``==``.
+    """
+    try:
+        first_number, second_number = float(first), float(second)
+    except (TypeError, ValueError, OverflowError):
+        return bool(first == second)
+    if math.isnan(first_number) and math.isnan(second_number):
+        return True
+    return first_number == second_number
 
 
 def _ensure_free(items: dict[str, Any], key: str) -> None:
