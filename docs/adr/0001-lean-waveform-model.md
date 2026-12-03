@@ -118,10 +118,14 @@ type is the receiving class.
     as `comment`, so `WvsMeta` does not name `mwv_segment<n>_comment`.
     `WvsMeta` also names `filename`: the saver writes it as `MWV_SEGMENT_FILES`, and
     the loader drops it.
+  - `WvMeta` also names `rms` and `peak` (the `LEVEL OFFS` tag; the legacy
+    `level_offs` tuple is an alias) and `marker_mode`, a dict from the `MARKER MODE`
+    number to its mode (the legacy `marker_mode_1` to `marker_mode_4` keys are aliases).
   - `IqTarMeta` names the iq.tar keys. `ScalingFactor` is `full_scale_volts`.
   - `IqwMeta` names only the common keys, because an iqw file has no metadata.
   - `NpzMeta` names `clock`, `samples`, `scalingfactor`, `rms` and `peak`. npz keeps
-    these legacy keys as they are.
+    these legacy keys as they are. `scalingfactor` holds the same value as
+    `IqTarMeta.full_scale_volts`.
 - Legacy default keys leak across formats, because the loaders merge
   `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` into every `Meta`. Typed keys stay
   limited to what each format produces. A leaked key is not named and passes through
@@ -141,6 +145,29 @@ type is the receiving class.
   classes. The round trip is lossless for every reference file, including
   `unknown_tags`. The mode keys round-trip through `WvsMeta`. At runtime the metadata is
   a plain `dict`; the types are hints only.
+- Aliases: `level_offs` and `marker_mode_<n>` are accepted on read. When both spellings
+  of a value are present, the typed form wins and the alias fills only a value that is
+  None. Two different values raise `ValueError` that names both. The legacy dict that
+  `meta_to_legacy` writes does not change.
+- Evidence for the shapes (checked against the loaders and savers in this repository):
+  - `samples` is `int | None`. The wv and iq.tar loaders store an int, and the savers
+    write the length of the data and ignore `samples`. npz stores the value it is given,
+    so `NpzMeta.samples` also accepts a float.
+  - `unknown_tags` stays a list of pairs. A tag name can repeat in a file: two
+    `{FOO:...}` tags load as two entries, so a dict keyed by name would lose data.
+  - `marker_mode` is a dict. The loader keeps one value per `MARKER MODE` number (a
+    repeated tag overwrites the earlier one), and the saver does not write the tag.
+
+#### Open decisions
+
+These are not decided. They change key names or shapes, so each needs its own review:
+
+- `type`: the loaders store a `str`; the default `Meta` holds a `(str, int)` tuple.
+- `marker`: a dict keyed by the `marker_list_<n>` name; the entry shape is open.
+- `control_list`: `np.ndarray | list[list[int]] | None`; one array type is open.
+- `reflevel`: the legacy name is kept; a typed name is open.
+- Grouped segment keys: `mwv_segment_clock_mode`, `mwv_segment_level_mode` and
+  `filename` sit flat in `WvsMeta`; a nested group is open.
 
 ### Format adapters and one path
 

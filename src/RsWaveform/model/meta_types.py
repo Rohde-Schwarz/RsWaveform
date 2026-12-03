@@ -38,7 +38,8 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
     ``WAVEFORM`` is decoded into the samples. The list tags ``BURST LIST``,
     ``CW MODE LIST``, ``HOP LIST``, ``LEVATT LIST``, ``MAP LIST``, ``[TRACE] LIST``
     and ``MARKER LIST`` with an index other than 1 to 4 are kept verbatim in
-    ``unknown_tags``. The saver does not write ``unknown_tags`` back. ``marker_mode``
+    ``unknown_tags``. The saver does not write ``unknown_tags`` back. A tag name can
+    repeat in a file, so ``unknown_tags`` stays a list of pairs. ``marker_mode``
     maps each ``MARKER MODE`` number (1 to 4) to its mode, the legacy keys
     ``marker_mode_1`` to ``marker_mode_4``. The manual defines 1 to 3; the entry for 4
     is kept because it is used when the mode is translated into marker settings.
