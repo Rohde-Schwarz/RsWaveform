@@ -194,15 +194,11 @@ def test_divergence_none_member_raises_in_saver_and_stays_none_in_mapping(
     _assert_levels(_mapping_levels({"level_offs": entry}), mapping_expected)
 
 
-# Divergence in the exception type only: both sides reject the entry, but the saver
-# raises TypeError (it iterates the entry) and the mapping raises ValueError.
-@pytest.mark.parametrize(
-    "entry",
-    [
-        pytest.param(3, id="int"),
-        pytest.param(np.array([[0.5], [1.0]]), id="ndarray-two-dimensional"),
-    ],
-)
+# Divergence in the exception type only: both sides reject a bare int, but the saver
+# raises TypeError (it iterates the entry) and the mapping raises ValueError. A 2-D
+# ndarray is left out on purpose: the saver's float() of a one-element row is
+# NumPy-version dependent (an error on NumPy 2.4, a DeprecationWarning on older NumPy).
+@pytest.mark.parametrize("entry", [pytest.param(3, id="int")])
 def test_divergence_non_sequence_entry_raises_different_exception_types(entry):
     with pytest.raises(TypeError):
         _saver_levels({"level_offs": entry})
