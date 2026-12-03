@@ -14,6 +14,8 @@ values too: their ``mwv_*`` keys pass through unchanged.
 
 from typing import Any, Literal, cast, overload
 
+import numpy as np
+
 from ..meta import Meta
 from .meta_types import IqTarMeta, IqwMeta, NpzMeta, WaveformMeta, WvMeta, WvsMeta
 
@@ -100,12 +102,58 @@ def _fold_level_offs(items: dict[str, Any]) -> None:
     """Replace a ``level_offs`` entry with ``rms`` and ``peak`` values, in place."""
     if "level_offs" not in items:
         return
-    entry = items.pop("level_offs")
-    level_rms, level_peak = entry if entry is not None else (None, None)
-    items["rms"] = _choose("rms", items.get("rms"), "'rms'", level_rms, "'level_offs'")
-    items["peak"] = _choose(
-        "peak", items.get("peak"), "'peak'", level_peak, "'level_offs'"
+    level_rms, level_peak = _parse_level_offs(items.pop("level_offs"))
+    items["rms"] = _choose(
+        "rms", [("'rms'", items.get("rms")), ("'level_offs'", level_rms)]
     )
+    items["peak"] = _choose(
+        "peak", [("'peak'", items.get("peak")), ("'level_offs'", level_peak)]
+    )
+
+
+def _parse_level_offs(entry: Any) -> tuple[float | None, float | None]:
+    """Return ``(rms, peak)`` from a ``level_offs`` entry.
+
+    The entry is a ``str`` or ``bytes`` with two comma-separated numbers, or a tuple,
+    list or one-dimensional ndarray of two values. ``None`` gives ``(None, None)``, and
+    a ``None`` member stays ``None``. Other members are converted with ``float``.
+
+    Raises:
+        ValueError: If the entry has another form, does not hold exactly two values,
+            or has a member that is not a number.
+    """
+    if entry is None:
+        return None, None
+    parts = _level_parts(entry)
+    if parts is None or len(parts) != 2:
+        raise _level_error(entry)
+    return _level_number(parts[0], entry), _level_number(parts[1], entry)
+
+
+def _level_parts(entry: Any) -> list[Any] | None:
+    """Return the members of a level entry, or None for a form that is not accepted."""
+    if isinstance(entry, bytes):
+        entry = entry.decode(errors="replace")
+    if isinstance(entry, str):
+        return entry.split(",")
+    if isinstance(entry, np.ndarray):
+        return entry.tolist() if entry.ndim == 1 else None
+    if isinstance(entry, (tuple, list)):
+        return list(entry)
+    return None
+
+
+def _level_number(value: Any, entry: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise _level_error(entry) from None
+
+
+def _level_error(entry: Any) -> ValueError:
+    return ValueError(f"level_offs needs two values (rms, peak), got {entry!r}")
 
 
 def _fold_marker_modes(items: dict[str, Any]) -> None:
@@ -128,26 +176,32 @@ def _unfold_marker_modes(items: dict[str, Any]) -> None:
     for number, mode in modes.items():
         key = f"marker_mode_{number}"
         items[key] = _choose(
-            key, mode, f"'marker_mode'[{number}]", items.get(key), f"{key!r}"
+            key, [(f"'marker_mode'[{number}]", mode), (repr(key), items.get(key))]
         )
 
 
-def _choose(
-    name: str, explicit: Any, explicit_from: str, alias: Any, alias_from: str
-) -> Any:
-    """Return the explicit value, or the alias when the explicit one is None.
+def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
+    """Return the first value that is not None, in the order of ``sources``.
+
+    Each source is a ``(label, value)`` pair. The labels name the sources in the
+    error message.
 
     Raises:
-        ValueError: If both values are set and differ. The message names both.
+        ValueError: If another source has a value that differs from the chosen one.
+            The message names both sources.
     """
-    if explicit is None:
-        return alias
-    if alias is None or alias == explicit:
-        return explicit
-    raise ValueError(
-        f"conflicting {name}: {explicit_from} is {explicit!r} but {alias_from} gives "
-        f"{alias!r}"
-    )
+    chosen_label, chosen = None, None
+    for label, value in sources:
+        if value is None:
+            continue
+        if chosen_label is None:
+            chosen_label, chosen = label, value
+        elif chosen != value:
+            raise ValueError(
+                f"conflicting {name}: {chosen_label} is {chosen!r} but {label} gives "
+                f"{value!r}"
+            )
+    return chosen
 
 
 def _ensure_free(items: dict[str, Any], key: str) -> None:
