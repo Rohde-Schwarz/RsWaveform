@@ -6,8 +6,10 @@ instance. The dataclass is mutable. Equality compares values and does not raise 
 arrays.
 """
 
+import copy
 import dataclasses
 import math
+import pickle
 
 import numpy as np
 import pytest
@@ -385,6 +387,72 @@ def test_object_arrays_in_meta_compare_element_by_element():
 
     assert build(np.zeros(2)) == build(np.zeros(2))
     assert build(np.zeros(2)) != build(np.ones(2))
+
+
+def test_complex64_and_complex128_with_equal_values_compare_equal():
+    narrow = Waveform(np.array([1 + 2j, 3 + 4j], dtype=np.complex64), 1e9)
+    wide = Waveform(np.array([1 + 2j, 3 + 4j], dtype=np.complex128), 1e9)
+
+    assert narrow == wide
+    assert narrow.iq.dtype != wide.iq.dtype
+
+
+def test_non_contiguous_view_is_kept_without_a_copy():
+    base = _samples(8)
+    view = base[::2]
+
+    waveform = Waveform(view, 1e9)
+    base[2] = 9 + 9j
+
+    assert waveform.iq is view
+    assert not waveform.iq.flags.c_contiguous
+    assert np.shares_memory(waveform.iq, base)
+    assert waveform.iq[1] == 9 + 9j
+
+
+def test_read_only_array_stays_the_same_object_and_read_only():
+    samples = _samples()
+    samples.flags.writeable = False
+
+    waveform = Waveform(samples, 1e9)
+
+    assert waveform.iq is samples
+    assert not waveform.iq.flags.writeable
+
+
+def test_big_endian_complex_is_accepted_and_keeps_its_byte_order():
+    samples = np.arange(4, dtype=">c16")
+
+    waveform = Waveform(samples, 1e9)
+
+    assert waveform.iq is samples
+    assert waveform.iq.dtype == np.dtype(">c16")
+    assert waveform.iq.dtype.byteorder == ">"
+
+
+def test_replace_with_a_zero_clock_raises_value_error():
+    waveform = Waveform(_samples(), 1e9)
+
+    with pytest.raises(ValueError, match="clock must be finite and greater than 0"):
+        dataclasses.replace(waveform, clock=0)
+
+
+def test_pickle_round_trip_compares_equal():
+    waveform = Waveform(_samples(), 1e9, {"x": [np.arange(2)], "comment": "burst"})
+
+    restored = pickle.loads(pickle.dumps(waveform))
+
+    assert restored == waveform
+    assert restored is not waveform
+
+
+def test_deepcopy_compares_equal_and_copies_the_samples():
+    waveform = Waveform(_samples(), 1e9, {"control_list": np.array([1, 2])})
+
+    duplicate = copy.deepcopy(waveform)
+
+    assert duplicate == waveform
+    assert duplicate.iq is not waveform.iq
 
 
 def test_is_not_hashable_because_it_is_mutable():

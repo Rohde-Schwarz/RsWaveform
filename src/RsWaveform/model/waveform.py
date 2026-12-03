@@ -46,6 +46,10 @@ class Waveform:
     only an array, and a list never equals a tuple. Other meta values compare with
     ``==``.
 
+    Equality ignores the complex dtype when the values are equal: a ``complex64``
+    and a ``complex128`` array with the same samples compare equal. Code and tests
+    that depend on the dtype must check ``iq.dtype`` themselves.
+
     Raises:
         TypeError: If ``iq`` is not a numpy array or is not complex, if ``clock`` is
             not a real number, or if ``meta`` is not a dict.
