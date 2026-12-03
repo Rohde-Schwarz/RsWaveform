@@ -325,3 +325,10 @@ def test_marker_mode_dict_and_legacy_key_with_different_values_raise_on_the_way_
 def test_marker_mode_dict_with_string_keys_is_normalized_on_the_way_in():
     legacy = Meta(no_defaults=True, marker_mode={"2": "GATED"})
     assert meta_from_legacy(legacy, "wv") == {"marker_mode": {2: "GATED"}}
+
+
+@pytest.mark.parametrize("key", ["level_offs", "level offs"])
+def test_meta_to_legacy_none_level_entry_pins_none_rms_and_peak(key):
+    # The legacy saver computes a level when its rms or peak is None, so the None
+    # values keep that behavior. The output keys stay, as they were before the fold.
+    assert dict(meta_to_legacy({key: None}).items()) == {"rms": None, "peak": None}
