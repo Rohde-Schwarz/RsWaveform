@@ -18,6 +18,12 @@ wrong_segment_filename: WvsMeta = {"filename": 3}  # ty: ignore[invalid-argument
 wrong_npz_scalingfactor: NpzMeta = {"scalingfactor": "loud"}  # ty: ignore[invalid-argument-type]
 wrong_iqw_comment: IqwMeta = {"comment": 3}  # ty: ignore[invalid-argument-type]
 
+wrong_iqtar_samples: IqTarMeta = {"samples": "many"}  # ty: ignore[invalid-argument-type]
+# The default Meta holds None for samples and scalingfactor, so the types accept None.
+none_samples: WvMeta = {"samples": None}
+none_npz_scalingfactor: NpzMeta = {"scalingfactor": None}
+# npz stores the value a caller gave it, so a float sample count is accepted.
+float_samples_npz: NpzMeta = {"samples": 4.0}
 # Leaked default keys are not named, so extra_items accepts them without an ignore.
 leaked_on_iqtar: IqTarMeta = {"type": "SMU-WV", "marker": {}, "rms": None}
 leaked_on_npz: NpzMeta = {"type": "SMU-WV", "control_list": None}

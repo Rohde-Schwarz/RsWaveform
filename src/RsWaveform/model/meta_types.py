@@ -29,6 +29,8 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
 
     The keys of a multi-segment file that only exist there are in ``WvsMeta``.
     ``rms`` and ``peak`` are not named: the wv file stores them as ``level_offs``.
+    ``samples`` is an int or None: the loader reads SAMPLES as an int, and the saver
+    writes the length of the data, so no wv file holds a float.
 
     Manual tags that are not stored as keys: ``EMPTYTAG`` is dropped on load, and
     ``WAVEFORM`` is decoded into the samples. The list tags ``BURST LIST``,
@@ -41,7 +43,7 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
 
     type: str | tuple[str, int]
     copyright: str
-    samples: int | float
+    samples: int | None
     clock: float
     reflevel: float | None
     vector_max: float
@@ -82,8 +84,10 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
     The loader keeps these XML elements: ``Name``, ``Comment``, ``DateTime`` (as
     ``date``), ``Samples``, ``Clock``, ``Format``, ``DataType``, ``ScalingFactor`` (as
     ``scalingfactor``, typed as ``full_scale_volts``) and ``CenterFrequency`` under
-    ``UserData`` (as ``center_frequency``). The saver writes ``ScalingFactor`` from its
-    ``scale`` argument, not from this metadata.
+    ``UserData`` (as ``center_frequency``). ``full_scale_volts`` is the legacy
+    ``scalingfactor`` key of ``Meta``; ``NpzMeta`` names the same value as
+    ``scalingfactor``. The saver writes ``ScalingFactor`` from its ``scale`` argument,
+    not from this metadata.
 
     Not stored: ``NumberOfChannels`` (the loader uses it for the number of storages),
     ``DataFilename`` (the loader reads the member it names), ``PreviewData`` (not read)
@@ -101,7 +105,7 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
     ``NumberOfPreSamples``.
     """
 
-    samples: int | float
+    samples: int | None
     clock: float
     full_scale_volts: float | None
     center_frequency: float
@@ -127,11 +131,16 @@ class NpzMeta(CommonMeta, total=False, extra_items=Any):
     named here are the ones the wv and iq.tar loaders produce under those names, and
     npz has no renames for them. Keys that only one of the other formats produces
     (for example ``type`` or ``center_frequency``) pass through unnamed.
+
+    ``scalingfactor`` is the legacy name of ``IqTarMeta.full_scale_volts``: both hold
+    the ScalingFactor in volts. npz keeps the legacy name. ``samples`` can be a float
+    here because npz stores the value a caller gave it; the wv and iq.tar loaders
+    never produce a float.
     """
 
-    samples: int | float
+    samples: int | float | None
     clock: float
-    scalingfactor: float
+    scalingfactor: float | None
     rms: float | None
     peak: float | None
 
