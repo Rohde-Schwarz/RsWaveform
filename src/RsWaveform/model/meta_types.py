@@ -28,7 +28,9 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of one wv segment.
 
     The keys of a multi-segment file that only exist there are in ``WvsMeta``.
-    ``rms`` and ``peak`` are not named: the wv file stores them as ``level_offs``.
+    ``rms`` and ``peak`` are the dB offsets from full scale of the file tag
+    ``{LEVEL OFFS: RMS_dB,Peak_dB}``. The legacy ``level_offs`` tuple is an alias of
+    them; see ``meta_mapping``.
     ``samples`` is an int or None: the loader reads SAMPLES as an int, and the saver
     writes the length of the data, so no wv file holds a float.
 
@@ -47,7 +49,8 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
     clock: float
     reflevel: float | None
     vector_max: float
-    level_offs: tuple[float | None, float | None]
+    rms: float | None
+    peak: float | None
     control_length: int | None
     control_list: np.ndarray | list[list[int]] | None
     marker: dict[str, list[list[int]]]

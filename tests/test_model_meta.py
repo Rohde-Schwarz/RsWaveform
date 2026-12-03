@@ -136,12 +136,9 @@ def test_every_loaded_key_is_named_by_the_typed_model(path, load, fmt, warning):
         assert not unnamed, f"keys not named by {typed.__name__}: {sorted(unnamed)}"
 
 
-def test_wv_meta_replaces_rms_and_peak_with_level_offs():
+def test_wv_keeps_rms_and_peak_as_their_own_typed_keys():
     meta = Meta(no_defaults=True, clock=1e6, rms=0.5, peak=1.0)
-    result = meta_from_legacy(meta, "wv")
-    assert result["level_offs"] == (0.5, 1.0)
-    assert "rms" not in result
-    assert "peak" not in result
+    assert meta_from_legacy(meta, "wv") == {"clock": 1e6, "rms": 0.5, "peak": 1.0}
 
 
 @pytest.mark.parametrize("key", ["rms", "peak"])
@@ -287,8 +284,8 @@ def test_meta_to_legacy_does_not_change_its_input_dict():
         pytest.param(
             "wv",
             {"scalingfactor": 2.5, "rms": 0.5, "peak": 1.0},
-            {"scalingfactor": 2.5, "level_offs": (0.5, 1.0)},
-            id="wv-with-level-offs",
+            {"scalingfactor": 2.5, "rms": 0.5, "peak": 1.0},
+            id="wv-with-rms-and-peak",
         ),
         pytest.param(
             "wv",
@@ -400,7 +397,8 @@ _WV_KEYS = {
     "clock",
     "reflevel",
     "vector_max",
-    "level_offs",
+    "rms",
+    "peak",
     "control_length",
     "control_list",
     "marker",
@@ -490,10 +488,94 @@ def test_renamed_key_collision_with_rename_target_raises_for_iqtar():
         meta_from_legacy(legacy, "iqtar")
 
 
-def test_level_offs_collision_on_the_way_in_raises_for_wv():
-    legacy = Meta(no_defaults=True, rms=0.5, peak=1.0, level_offs=(0.0, 0.0))
-    with pytest.raises(ValueError, match="'level_offs'"):
-        meta_from_legacy(legacy, "wv")
+@pytest.mark.parametrize("fmt", ["wv", "wvs"])
+def test_level_offs_fills_only_the_levels_that_are_none(fmt):
+    legacy = Meta(rms=None, peak=None, level_offs=(3.0, 0.0), clock=1e6)
+    result = meta_from_legacy(legacy, fmt)
+    assert result["rms"] == 3.0
+    assert result["peak"] == 0.0
+    assert "level_offs" not in result
+
+
+@pytest.mark.parametrize(
+    ("legacy", "expected"),
+    [
+        pytest.param(
+            {"rms": 0.5, "level_offs": (0.5, 1.0)},
+            {"rms": 0.5, "peak": 1.0},
+            id="equal-rms-no-error",
+        ),
+        pytest.param(
+            {"rms": 0.5, "peak": None, "level_offs": (None, 1.0)},
+            {"rms": 0.5, "peak": 1.0},
+            id="explicit-rms-entry-peak",
+        ),
+        pytest.param(
+            {"rms": None, "peak": 1.0, "level_offs": (0.5, None)},
+            {"rms": 0.5, "peak": 1.0},
+            id="entry-rms-explicit-peak",
+        ),
+    ],
+)
+def test_level_offs_and_rms_peak_merge_without_conflict(legacy, expected):
+    result = meta_from_legacy(Meta(no_defaults=True, **legacy), "wv")
+    assert result == expected
+
+
+@pytest.mark.parametrize(
+    ("legacy", "message"),
+    [
+        pytest.param(
+            {"rms": 0.5, "level_offs": (0.7, 1.0)},
+            "conflicting rms: 'rms' is 0.5 but 'level_offs' gives 0.7",
+            id="rms",
+        ),
+        pytest.param(
+            {"peak": 1.0, "level_offs": (0.5, 2.0)},
+            "conflicting peak: 'peak' is 1.0 but 'level_offs' gives 2.0",
+            id="peak",
+        ),
+    ],
+)
+def test_conflicting_level_values_raise_on_the_way_in(legacy, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_from_legacy(Meta(no_defaults=True, **legacy), "wv")
+
+
+def test_conflicting_level_values_raise_on_the_way_out():
+    typed: WvMeta = {"rms": 0.2, "level_offs": (0.5, 1.0)}
+    message = "conflicting rms: 'rms' is 0.2 but 'level_offs' gives 0.5"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_to_legacy(typed)
+
+
+@pytest.mark.parametrize("fmt", ["wv", "wvs"])
+def test_old_and_new_level_forms_give_the_same_typed_result(fmt):
+    old_style = meta_from_legacy(
+        Meta(no_defaults=True, clock=1e6, level_offs=(0.5, 1.0)), fmt
+    )
+    new_style = meta_from_legacy(
+        Meta(no_defaults=True, clock=1e6, rms=0.5, peak=1.0), fmt
+    )
+    assert old_style == new_style == {"clock": 1e6, "rms": 0.5, "peak": 1.0}
+
+
+@pytest.mark.parametrize("fmt", ["wv", "wvs", "iqtar", "iqw", "npz"])
+def test_default_meta_maps_without_error_and_round_trips(fmt):
+    typed = meta_from_legacy(Meta(), fmt)
+    assert typed["samples"] is None
+    assert meta_to_legacy(typed) == Meta()
+
+
+def test_default_meta_typed_keys_follow_the_format():
+    wv_typed = meta_from_legacy(Meta(), "wv")
+    assert (wv_typed["rms"], wv_typed["peak"]) == (None, None)
+    assert "level_offs" not in wv_typed
+    iqtar_typed = meta_from_legacy(Meta(), "iqtar")
+    assert iqtar_typed["full_scale_volts"] == 1
+    assert "scalingfactor" not in iqtar_typed
+    npz_typed = meta_from_legacy(Meta(), "npz")
+    assert npz_typed["scalingfactor"] == 1
 
 
 def test_full_scale_volts_collision_on_the_way_out_raises():

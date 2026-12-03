@@ -57,9 +57,9 @@ def test_wvs_mapping_applies_the_same_level_offs_rule_as_wv(tmp_path):
     for storage in parent.storages:
         typed = meta_from_legacy(storage.meta, "wvs")
         assert typed == meta_from_legacy(storage.meta, "wv")
-        assert "level_offs" in typed
-        assert "rms" not in typed
-        assert "peak" not in typed
+        assert "level_offs" not in typed
+        assert typed["rms"] == storage.meta["rms"]
+        assert typed["peak"] == storage.meta["peak"]
 
 
 def test_default_multi_segment_file_has_no_multi_segment_keys():
