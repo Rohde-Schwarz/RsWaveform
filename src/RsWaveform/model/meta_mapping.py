@@ -15,9 +15,10 @@ source that is not None, in this order: the typed key or dict entry, then the le
 entry. A ``marker_mode_<n>`` key is merged after the dict entry for its number. Two
 values that are not the same raise ``ValueError`` that names both sources.
 
-Two values are the same when both convert with ``float`` and are equal (two NaNs
-are the same), so ``"0.5"`` and ``0.5`` do not conflict. Other values are compared
-with ``==``. The marker modes are numbered 1 to 4; a ``marker_mode`` dict key must be
+Two ``rms`` or ``peak`` values are the same when both convert with ``float`` and are
+equal (two NaNs are the same), so ``"0.5"`` and ``0.5`` do not conflict. Marker modes
+are compared with ``==`` only, so ``"1.0"`` and ``"1"`` conflict. The marker modes are
+numbered 1 to 4; a ``marker_mode`` dict key must be
 an int, or an int-like string such as ``"1"``, from 1 to 4. A ``level_offs`` or
 ``level offs`` entry is a two-value tuple, list, one-dimensional ndarray, or a string
 or bytes with two comma-separated numbers.
@@ -27,6 +28,7 @@ unchanged.
 """
 
 import math
+from collections.abc import Callable
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -130,8 +132,12 @@ def _fold_level_offs(items: dict[str, Any]) -> None:
     entry = items.pop(key)
     items.pop("level offs", None)
     rms, peak = _parse_level_offs(entry, key)
-    items["rms"] = _choose("rms", [("'rms'", items.get("rms")), (repr(key), rms)])
-    items["peak"] = _choose("peak", [("'peak'", items.get("peak")), (repr(key), peak)])
+    items["rms"] = _choose(
+        "rms", [("'rms'", items.get("rms")), (repr(key), rms)], _same_level
+    )
+    items["peak"] = _choose(
+        "peak", [("'peak'", items.get("peak")), (repr(key), peak)], _same_level
+    )
 
 
 def _parse_level_offs(entry: Any, key: str) -> tuple[float | None, float | None]:
@@ -195,7 +201,7 @@ def _fold_marker_modes(items: dict[str, Any]) -> None:
         if key in items:
             sources.setdefault(number, []).append((repr(key), items.pop(key)))
     items["marker_mode"] = {
-        number: _choose(f"marker_mode_{number}", found)
+        number: _choose(f"marker_mode_{number}", found, _same_mode)
         for number, found in sorted(sources.items())
     }
 
@@ -210,7 +216,7 @@ def _unfold_marker_modes(items: dict[str, Any]) -> None:
     modes = items.pop("marker_mode") or {}
     for number, found in sorted(_marker_mode_sources(modes).items()):
         key = f"marker_mode_{number}"
-        items[key] = _choose(key, [*found, (repr(key), items.get(key))])
+        items[key] = _choose(key, [*found, (repr(key), items.get(key))], _same_mode)
 
 
 def _marker_mode_sources(modes: dict[Any, Any]) -> dict[int, list[tuple[str, Any]]]:
@@ -250,11 +256,13 @@ def _int_or_none(key: Any) -> int | None:
     return None
 
 
-def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
+def _choose(
+    name: str, sources: list[tuple[str, Any]], same: Callable[[Any, Any], bool]
+) -> Any:
     """Return the first value that is not None, in the order of ``sources``.
 
     Each source is a ``(label, value)`` pair. The labels name the sources in the
-    error message.
+    error message. ``same`` decides whether two values count as the same value.
 
     Raises:
         ValueError: If another source has a value that differs from the chosen one.
@@ -266,7 +274,7 @@ def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
             continue
         if chosen_label is None:
             chosen_label, chosen = label, value
-        elif not _same(chosen, value):
+        elif not same(chosen, value):
             raise ValueError(
                 f"conflicting {name}: {chosen_label} is {chosen!r} but {label} gives "
                 f"{value!r}"
@@ -274,8 +282,8 @@ def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
     return chosen
 
 
-def _same(first: Any, second: Any) -> bool:
-    """Return whether two values count as the same value in a conflict check.
+def _same_level(first: Any, second: Any) -> bool:
+    """Return whether two ``rms`` or ``peak`` values count as the same level.
 
     Two values that both convert with ``float`` are compared as floats, so ``"0.5"``
     and ``0.5`` are the same, and two NaNs are the same. Other values are compared
@@ -288,6 +296,11 @@ def _same(first: Any, second: Any) -> bool:
     if math.isnan(first_number) and math.isnan(second_number):
         return True
     return first_number == second_number
+
+
+def _same_mode(first: Any, second: Any) -> bool:
+    """Return whether two marker modes are the same. Modes compare with ``==`` only."""
+    return bool(first == second)
 
 
 def _ensure_free(items: dict[str, Any], key: str) -> None:

@@ -304,6 +304,25 @@ def test_marker_mode_int_and_string_keys_for_one_number_may_agree():
 
 
 @pytest.mark.parametrize(
+    ("first", "second"),
+    [("1.0", "1"), ("0.5", "0.50"), ("1e0", "1")],
+    ids=["one-point-zero", "trailing-zero", "exponent"],
+)
+def test_numeric_looking_marker_modes_conflict_because_they_compare_as_text(
+    first, second
+):
+    message = (
+        f"conflicting marker_mode_1: 'marker_mode'[1] is {first!r} "
+        f"but 'marker_mode_1' gives {second!r}"
+    )
+    legacy = Meta(no_defaults=True, marker_mode={1: first}, marker_mode_1=second)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_from_legacy(legacy, "wv")
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_to_legacy({"marker_mode": {1: first}, "marker_mode_1": second})
+
+
+@pytest.mark.parametrize(
     ("legacy", "expected"),
     [
         pytest.param(
