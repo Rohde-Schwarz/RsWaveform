@@ -546,6 +546,14 @@ def test_conflicting_level_values_raise_on_the_way_out():
         meta_to_legacy(typed)
 
 
+def test_new_and_old_level_forms_give_the_same_legacy_dict_and_back():
+    new_style: WvMeta = {"rms": 0.5, "peak": 1.0, "clock": 1e6}
+    old_style: WvMeta = {"level_offs": (0.5, 1.0), "clock": 1e6}
+    assert meta_to_legacy(new_style) == meta_to_legacy(old_style)
+    assert meta_from_legacy(meta_to_legacy(old_style), "wv") == new_style
+    assert meta_from_legacy(meta_to_legacy(new_style), "wv") == new_style
+
+
 @pytest.mark.parametrize("fmt", ["wv", "wvs"])
 def test_old_and_new_level_forms_give_the_same_typed_result(fmt):
     old_style = meta_from_legacy(
