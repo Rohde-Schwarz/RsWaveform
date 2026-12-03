@@ -6,12 +6,14 @@ Values are shared, not copied, so mutable values such as ``marker`` and
 
 A rename raises ``ValueError`` instead of overwriting a key that already exists under
 its new name. Several spellings of one value may be present at once: the ``rms`` and
-``peak`` keys, the ``level_offs`` and ``level offs`` entries, the ``marker_mode`` dict
-and the ``marker_mode_<n>`` keys. Each value is taken from the first source that is
-not None, in this order: the typed key or dict entry, then the ``level_offs`` entry,
-then the ``level offs`` entry. A ``marker_mode_<n>`` key is merged after the dict
-entry for its number. Two values that are not the same raise ``ValueError`` that
-names both sources.
+``peak`` keys with a level entry, and the ``marker_mode`` dict with the
+``marker_mode_<n>`` keys. The level entry follows the legacy saver: ``level_offs`` is
+read when its key is present, even if its value is None, and ``level offs`` is read
+only when the ``level_offs`` key is absent. A ``level offs`` key next to a
+``level_offs`` key is dropped without being read. Each value is taken from the first
+source that is not None, in this order: the typed key or dict entry, then the level
+entry. A ``marker_mode_<n>`` key is merged after the dict entry for its number. Two
+values that are not the same raise ``ValueError`` that names both sources.
 
 Two values are the same when both convert with ``float`` and are equal (two NaNs
 are the same), so ``"0.5"`` and ``0.5`` do not conflict. Other values are compared
@@ -112,41 +114,46 @@ def _rename(items: dict[str, Any], old: str, new: str) -> None:
         items[new] = items.pop(old)
 
 
-_LEVEL_OFFS_KEYS = ("level_offs", "level offs")
-
-
 def _fold_level_offs(items: dict[str, Any]) -> None:
-    """Replace the level entries with ``rms`` and ``peak`` values, in place.
+    """Replace the level entry with ``rms`` and ``peak`` values, in place.
 
-    The saver reads both spellings of the key, ``level_offs`` and ``level offs``.
+    The entry is ``level_offs`` if that key is present, even with a None value, and
+    ``level offs`` otherwise. The saver ignores ``level offs`` when ``level_offs`` is
+    present, so that key is dropped without being read.
     """
-    entries = [(key, items.pop(key)) for key in _LEVEL_OFFS_KEYS if key in items]
-    if not entries:
+    if "level_offs" in items:
+        key = "level_offs"
+    elif "level offs" in items:
+        key = "level offs"
+    else:
         return
-    parsed = [(repr(key), _parse_level_offs(entry)) for key, entry in entries]
-    entry_rms = [(label, levels[0]) for label, levels in parsed]
-    entry_peak = [(label, levels[1]) for label, levels in parsed]
-    items["rms"] = _choose("rms", [("'rms'", items.get("rms")), *entry_rms])
-    items["peak"] = _choose("peak", [("'peak'", items.get("peak")), *entry_peak])
+    entry = items.pop(key)
+    items.pop("level offs", None)
+    rms, peak = _parse_level_offs(entry, key)
+    items["rms"] = _choose("rms", [("'rms'", items.get("rms")), (repr(key), rms)])
+    items["peak"] = _choose("peak", [("'peak'", items.get("peak")), (repr(key), peak)])
 
 
-def _parse_level_offs(entry: Any) -> tuple[float | None, float | None]:
-    """Return ``(rms, peak)`` from a ``level_offs`` entry.
+def _parse_level_offs(entry: Any, key: str) -> tuple[float | None, float | None]:
+    """Return ``(rms, peak)`` from a level entry stored under ``key``.
 
     The entry is a ``str`` or ``bytes`` with two comma-separated numbers, or a tuple,
     list or one-dimensional ndarray of two values. ``None`` gives ``(None, None)``, and
-    a ``None`` member stays ``None``. Other members are converted with ``float``.
+    a ``None`` member stays ``None``. Only the entry is converted, with ``float``.
 
     Raises:
         ValueError: If the entry has another form, does not hold exactly two values,
-            or has a member that is not a number.
+            or has a member that is not a number. The message names ``key``.
     """
     if entry is None:
         return None, None
     parts = _level_parts(entry)
     if parts is None or len(parts) != 2:
-        raise _level_error(entry)
-    return _level_number(parts[0], entry), _level_number(parts[1], entry)
+        raise _level_error(key, entry)
+    try:
+        return _level_number(parts[0]), _level_number(parts[1])
+    except (TypeError, ValueError, OverflowError):
+        raise _level_error(key, entry) from None
 
 
 def _level_parts(entry: Any) -> list[Any] | None:
@@ -162,17 +169,12 @@ def _level_parts(entry: Any) -> list[Any] | None:
     return None
 
 
-def _level_number(value: Any, entry: Any) -> float | None:
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError, OverflowError):
-        raise _level_error(entry) from None
+def _level_number(value: Any) -> float | None:
+    return None if value is None else float(value)
 
 
-def _level_error(entry: Any) -> ValueError:
-    return ValueError(f"level_offs needs two values (rms, peak), got {entry!r}")
+def _level_error(key: str, entry: Any) -> ValueError:
+    return ValueError(f"{key} needs two values (rms, peak), got {entry!r}")
 
 
 def _fold_marker_modes(items: dict[str, Any]) -> None:

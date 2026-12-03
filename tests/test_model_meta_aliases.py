@@ -113,24 +113,42 @@ def test_level_offs_spelled_with_a_space_folds_for_each_wv_format(fmt):
 
 @pytest.mark.parametrize("direction", DIRECTIONS)
 @pytest.mark.parametrize(
-    "legacy",
+    ("legacy", "expected"),
     [
         pytest.param(
-            {"level_offs": (0.5, None), "level offs": (None, 1.0)},
-            id="spellings-fill-each-other",
+            {"level_offs": None, "level offs": (0.5, 1.0)},
+            {"rms": None, "peak": None},
+            id="level-offs-none-ignores-spaced-key",
         ),
         pytest.param(
-            {"level_offs": (0.5, 1.0), "level offs": (0.5, 1.0)},
-            id="spellings-equal",
+            {"level offs": (0.5, 1.0)},
+            {"rms": 0.5, "peak": 1.0},
+            id="spaced-key-only",
         ),
         pytest.param(
-            {"rms": 0.5, "level offs": (0.5, 1.0)},
-            id="typed-rms-equal-to-level-offs-spelling",
+            {"level_offs": (0.5, 1.0)},
+            {"rms": 0.5, "peak": 1.0},
+            id="level-offs-only",
+        ),
+        pytest.param(
+            {"level_offs": (0.5, 1.0), "level offs": (0.7, 2.0)},
+            {"rms": 0.5, "peak": 1.0},
+            id="both-with-values-level-offs-wins-without-merge",
+        ),
+        pytest.param(
+            {"level_offs": (0.5, 1.0), "level offs": "ab"},
+            {"rms": 0.5, "peak": 1.0},
+            id="ignored-spaced-key-is-not-parsed",
+        ),
+        pytest.param(
+            {"rms": 0.2, "level_offs": None, "level offs": (0.5, 1.0)},
+            {"rms": 0.2, "peak": None},
+            id="typed-rms-with-none-level-offs",
         ),
     ],
 )
-def test_both_spellings_merge_without_conflict(direction, legacy):
-    assert direction(legacy) == {"rms": 0.5, "peak": 1.0}
+def test_level_offs_precedence_follows_the_saver(direction, legacy, expected):
+    assert direction(legacy) == expected
 
 
 @pytest.mark.parametrize("direction", DIRECTIONS)
@@ -138,23 +156,18 @@ def test_both_spellings_merge_without_conflict(direction, legacy):
     ("legacy", "message"),
     [
         pytest.param(
-            {"level_offs": (0.5, 1.0), "level offs": (0.7, 1.0)},
-            "conflicting rms: 'level_offs' is 0.5 but 'level offs' gives 0.7",
-            id="spellings-rms",
-        ),
-        pytest.param(
-            {"level_offs": (0.5, 1.0), "level offs": (0.5, 2.0)},
-            "conflicting peak: 'level_offs' is 1.0 but 'level offs' gives 2.0",
-            id="spellings-peak",
-        ),
-        pytest.param(
             {"rms": 0.2, "level offs": (0.5, 1.0)},
             "conflicting rms: 'rms' is 0.2 but 'level offs' gives 0.5",
             id="typed-rms-and-level-offs-spelling",
         ),
+        pytest.param(
+            {"peak": 1.0, "level offs": (0.5, 2.0)},
+            "conflicting peak: 'peak' is 1.0 but 'level offs' gives 2.0",
+            id="typed-peak-and-level-offs-spelling",
+        ),
     ],
 )
-def test_conflicting_spellings_raise_in_both_directions(direction, legacy, message):
+def test_conflicting_spaced_key_raises_and_names_it(direction, legacy, message):
     with pytest.raises(ValueError, match=re.escape(message)):
         direction(legacy)
 
@@ -209,10 +222,24 @@ def test_different_levels_still_conflict(direction, legacy, message):
 
 
 @pytest.mark.parametrize("direction", DIRECTIONS)
-def test_level_offs_spelled_with_a_space_rejects_a_bad_entry(direction):
-    message = "level_offs needs two values (rms, peak), got 'ab'"
+@pytest.mark.parametrize(
+    ("legacy", "message"),
+    [
+        pytest.param(
+            {"level offs": "ab"},
+            "level offs needs two values (rms, peak), got 'ab'",
+            id="spaced-key-only",
+        ),
+        pytest.param(
+            {"level_offs": "ab", "level offs": (0.5, 1.0)},
+            "level_offs needs two values (rms, peak), got 'ab'",
+            id="level-offs-key-wins-and-is-named",
+        ),
+    ],
+)
+def test_bad_level_entry_error_names_the_key_used(direction, legacy, message):
     with pytest.raises(ValueError, match=re.escape(message)):
-        direction({"level offs": "ab"})
+        direction(legacy)
 
 
 def _from_legacy_marker_modes(modes, **legacy):
