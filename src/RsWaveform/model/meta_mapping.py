@@ -43,12 +43,19 @@ def meta_from_legacy(meta: Meta, fmt: str) -> WaveformMeta:
     for ``iqtar``, ``scalingfactor`` becomes ``full_scale_volts``; for ``wv`` and
     ``wvs``, ``rms`` and ``peak`` become ``level_offs``, but only when both are
     present. ``iqw`` and ``npz`` have no renames.
+
+    Raises:
+        ValueError: If ``fmt`` is not one of the five format names.
     """
     typed: dict[str, Any] = dict(meta.items())
     if fmt == "iqtar":
         _rename(typed, "scalingfactor", "full_scale_volts")
     elif fmt in ("wv", "wvs"):
         _pack_level_offs(typed)
+    elif fmt in ("iqw", "npz"):
+        pass  # no renames for these formats
+    else:
+        raise ValueError(f"unknown format {fmt!r}")
     return cast(WaveformMeta, typed)
 
 

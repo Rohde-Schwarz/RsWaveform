@@ -8,6 +8,7 @@ import contextlib
 import copy
 import functools
 import os
+import re
 import subprocess
 import sys
 import typing
@@ -370,6 +371,13 @@ def test_meta_to_legacy_does_not_change_its_input_dict():
 def test_meta_from_legacy_applies_the_rules_of_each_format(fmt, legacy, expected):
     result = meta_from_legacy(Meta(no_defaults=True, **legacy), fmt)
     assert result == expected
+
+
+@pytest.mark.parametrize("fmt", ["iq.tar", "WV", "wvs ", "npy"])
+def test_meta_from_legacy_rejects_an_unknown_format(fmt):
+    legacy = Meta(no_defaults=True, scalingfactor=2.5)
+    with pytest.raises(ValueError, match=re.escape(f"unknown format {fmt!r}")):
+        meta_from_legacy(legacy, fmt)
 
 
 @pytest.mark.parametrize(
