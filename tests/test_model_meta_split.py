@@ -46,7 +46,8 @@ def test_multi_segment_file_maps_its_mode_keys_to_wvs_meta(tmp_path):
         typed = meta_from_legacy(storage.meta, "wvs")
         assert typed["mwv_segment_clock_mode"] == "HIGHEST"
         assert typed["mwv_segment_level_mode"] == "HIGHEST"
-        assert set(typed) <= _names(WvsMeta)
+        # The leaked iq.tar defaults are not named (see LEAKED_DEFAULT_KEYS).
+        assert set(typed) - _names(WvsMeta) <= {"center_frequency", "scalingfactor"}
         assert meta_to_legacy(typed) == storage.meta
 
 

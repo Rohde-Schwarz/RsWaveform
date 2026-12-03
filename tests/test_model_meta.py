@@ -21,7 +21,6 @@ from RsWaveform.meta import Meta
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 from RsWaveform.model.meta_types import (
     CommonMeta,
-    DefaultedMeta,
     IqTarMeta,
     IqwMeta,
     NpzMeta,
@@ -96,6 +95,14 @@ ROUND_TRIP_CASES = [
     ),
     pytest.param(_data("dummy.iqw"), iqw.Load().load, "iqw", None, id="iqw-dummy"),
     pytest.param(_data("dummy_huge.iqw"), iqw.Load().load, "iqw", None, id="iqw-huge"),
+    # The chunk load is the only iqw path that stores metadata (the defaults).
+    pytest.param(
+        _data("dummy.iqw"),
+        functools.partial(iqw.Load().load_in_chunks, samples=4, offset=0),
+        "iqw",
+        None,
+        id="iqw-chunks",
+    ),
 ]
 
 
@@ -110,18 +117,67 @@ def test_round_trip_restores_meta_of_every_storage(path, load, fmt, warning):
 
 TYPED_BY_FORMAT = {"wv": WvMeta, "iqtar": IqTarMeta, "iqw": IqwMeta, "npz": NpzMeta}
 
+# Default keys that a loaded storage holds but its format does not produce. The loaders
+# merge META_WV_DEFAULTS and META_IQTAR_DEFAULTS into every Meta object, so these keys
+# show up in storages of other formats. They pass through extra_items. Fixing the
+# leak is later behavior work (ADR 0001).
+LEAKED_DEFAULT_KEYS = {
+    # iq.tar defaults: scalingfactor (not renamed for wv) and center_frequency.
+    "wv": {"center_frequency", "scalingfactor"},
+    "wvs": {"center_frequency", "scalingfactor"},
+    # wv defaults: the wv-only keys, and rms and peak (iq.tar does not pack them).
+    "iqtar": {
+        "control_length",
+        "control_list",
+        "copyright",
+        "marker",
+        "peak",
+        "reflevel",
+        "rms",
+        "type",
+    },
+    # Both default sets, held by the chunk load only. The full load holds no metadata.
+    "iqw": {
+        "center_frequency",
+        "clock",
+        "control_length",
+        "control_list",
+        "copyright",
+        "marker",
+        "peak",
+        "reflevel",
+        "rms",
+        "samples",
+        "scalingfactor",
+        "type",
+    },
+    # A 0.5 storage that held the wv and iq.tar defaults. npz keeps the keys unchanged,
+    # and NpzMeta does not name the keys of a single origin.
+    "npz": {
+        "center_frequency",
+        "control_length",
+        "control_list",
+        "copyright",
+        "marker",
+        "reflevel",
+        "type",
+    },
+}
+
 
 @pytest.mark.parametrize(("path", "load", "fmt", "warning"), ROUND_TRIP_CASES)
 def test_every_loaded_key_is_named_by_the_typed_model(path, load, fmt, warning):
-    # Audit check: a key that a loader stores must be named by the format's TypedDict.
+    # Audit check: a key that a loader stores must be named by the format's TypedDict,
+    # or be one of the leaked default keys listed above for that format.
     with _expected_warning(warning):
         parent = load(path)
     multi_segment = fmt == "wv" and parent.number_of_storages() > 1
     typed_fmt = "wvs" if multi_segment else fmt
     typed = WvsMeta if multi_segment else TYPED_BY_FORMAT[fmt]
     named = set(typing.get_type_hints(typed))
+    leaked = LEAKED_DEFAULT_KEYS[typed_fmt]
     for storage in parent.storages:
-        unnamed = set(meta_from_legacy(storage.meta, typed_fmt)) - named
+        unnamed = set(meta_from_legacy(storage.meta, typed_fmt)) - named - leaked
         assert not unnamed, f"keys not named by {typed.__name__}: {sorted(unnamed)}"
 
 
@@ -336,18 +392,25 @@ def test_meta_to_legacy_maps_only_the_keys_that_are_present(meta, expected):
     assert dict(meta_to_legacy(meta).items()) == expected
 
 
-_DEFAULTED_KEYS = {
+_WV_KEYS = {
     "comment",
     "date",
     "type",
     "copyright",
-    "clock",
     "samples",
+    "clock",
     "reflevel",
+    "vector_max",
+    "level_offs",
     "control_length",
     "control_list",
     "marker",
-    "center_frequency",
+    "marker_mode_1",
+    "marker_mode_2",
+    "marker_mode_3",
+    "marker_mode_4",
+    "encryption_flag",
+    "unknown_tags",
 }
 
 
@@ -355,55 +418,31 @@ _DEFAULTED_KEYS = {
     ("typed", "keys"),
     [
         pytest.param(CommonMeta, {"comment", "date"}, id="common"),
-        pytest.param(DefaultedMeta, _DEFAULTED_KEYS, id="defaulted"),
-        pytest.param(
-            WvMeta,
-            _DEFAULTED_KEYS
-            | {
-                "encryption_flag",
-                "level_offs",
-                "vector_max",
-                "marker_mode_1",
-                "marker_mode_2",
-                "marker_mode_3",
-                "marker_mode_4",
-                "scalingfactor",
-                "unknown_tags",
-            },
-            id="wv",
-        ),
+        pytest.param(WvMeta, _WV_KEYS, id="wv"),
         pytest.param(
             WvsMeta,
-            _DEFAULTED_KEYS
-            | {
-                "encryption_flag",
-                "level_offs",
-                "vector_max",
-                "marker_mode_1",
-                "marker_mode_2",
-                "marker_mode_3",
-                "marker_mode_4",
-                "scalingfactor",
-                "unknown_tags",
-                "mwv_segment_clock_mode",
-                "mwv_segment_level_mode",
-            },
+            _WV_KEYS | {"mwv_segment_clock_mode", "mwv_segment_level_mode"},
             id="wvs",
         ),
         pytest.param(
             IqTarMeta,
-            _DEFAULTED_KEYS
-            | {"full_scale_volts", "rms", "peak", "datatype", "format", "name"},
+            {
+                "comment",
+                "date",
+                "samples",
+                "clock",
+                "full_scale_volts",
+                "center_frequency",
+                "datatype",
+                "format",
+                "name",
+            },
             id="iqtar",
         ),
-        pytest.param(
-            IqwMeta,
-            _DEFAULTED_KEYS | {"scalingfactor", "rms", "peak"},
-            id="iqw",
-        ),
+        pytest.param(IqwMeta, {"comment", "date"}, id="iqw"),
         pytest.param(
             NpzMeta,
-            _DEFAULTED_KEYS | {"scalingfactor", "rms", "peak"},
+            {"comment", "date", "samples", "clock", "scalingfactor", "rms", "peak"},
             id="npz",
         ),
     ],

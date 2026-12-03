@@ -1,14 +1,13 @@
 """Typed metadata per waveform format.
 
 The types are hints for type checkers. At runtime the metadata is a plain dict. Every
-format accepts keys that its type does not name (``extra_items``), so unknown keys
-survive a round trip. The types follow what the loaders and the legacy ``Meta`` objects
-hold.
+type accepts keys that it does not name (``extra_items``), so unknown keys and leaked
+default keys survive a round trip.
 
-``DefaultedMeta`` names the keys that ``Meta`` objects hold through their defaults
-(``META_WV_DEFAULTS`` and ``META_IQTAR_DEFAULTS``). The wv and iq.tar loaders build
-their objects with those defaults, so the keys are present in a loaded storage whether
-or not the file stores them.
+Each type names the keys that its own format produces: the keys its loader reads from
+the file, or the keys its saver writes. Legacy ``Meta`` objects also hold default keys
+(``META_WV_DEFAULTS`` and ``META_IQTAR_DEFAULTS``) that the loaders merge in, so a
+storage of one format can hold keys of another. Those keys are not named here.
 """
 
 import datetime
@@ -19,40 +18,34 @@ from typing_extensions import TypedDict
 
 
 class CommonMeta(TypedDict, total=False, extra_items=Any):
-    """Metadata shared by all formats."""
+    """Metadata shared by the formats: the comment and the date."""
 
     comment: str
     date: datetime.datetime | None
 
 
-class DefaultedMeta(CommonMeta, total=False, extra_items=Any):
-    """Metadata that a legacy ``Meta`` object holds through its defaults."""
-
-    type: str | tuple[str, int]
-    copyright: str
-    clock: float
-    samples: int | float
-    reflevel: float | None
-    control_length: int | None
-    control_list: np.ndarray | list[list[int]] | None
-    marker: dict[str, list[list[int]]]
-    center_frequency: float
-
-
-class WvMeta(DefaultedMeta, total=False, extra_items=Any):
+class WvMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of one wv segment.
 
     The keys of a multi-segment file that only exist there are in ``WvsMeta``.
+    ``rms`` and ``peak`` are not named: the wv file stores them as ``level_offs``.
     """
 
-    encryption_flag: bool
-    level_offs: tuple[float | None, float | None]
+    type: str | tuple[str, int]
+    copyright: str
+    samples: int | float
+    clock: float
+    reflevel: float | None
     vector_max: float
+    level_offs: tuple[float | None, float | None]
+    control_length: int | None
+    control_list: np.ndarray | list[list[int]] | None
+    marker: dict[str, list[list[int]]]
     marker_mode_1: str
     marker_mode_2: str
     marker_mode_3: str
     marker_mode_4: str
-    scalingfactor: float
+    encryption_flag: bool
     unknown_tags: list[tuple[str, bytes]]
 
 
@@ -63,36 +56,37 @@ class WvsMeta(WvMeta, total=False, extra_items=Any):
     mwv_segment_level_mode: str
 
 
-class IqTarMeta(DefaultedMeta, total=False, extra_items=Any):
+class IqTarMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of an iq.tar file."""
 
+    samples: int | float
+    clock: float
     full_scale_volts: float | None
-    rms: float | None
-    peak: float | None
+    center_frequency: float
     datatype: str
     format: str
     name: str
 
 
-class IqwMeta(DefaultedMeta, total=False, extra_items=Any):
+class IqwMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of an iqw file.
 
-    The full iqw load stores no metadata. The keys come only from the defaults of
-    ``load_in_chunks``.
+    The iqw file holds no metadata. The full load stores none, and the keys of
+    ``load_in_chunks`` come only from the defaults. Only the common keys are named.
     """
 
-    scalingfactor: float
-    rms: float | None
-    peak: float | None
 
-
-class NpzMeta(DefaultedMeta, total=False, extra_items=Any):
+class NpzMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of an npz file.
 
-    npz stores the metadata of each storage as it is. Keys of other formats pass
-    through, typed by the format that produced them.
+    npz stores the metadata of each storage as it is, under the legacy names. The keys
+    named here are the ones the wv and iq.tar loaders produce under those names, and
+    npz has no renames for them. Keys that only one of the other formats produces
+    (for example ``type`` or ``center_frequency``) pass through unnamed.
     """
 
+    samples: int | float
+    clock: float
     scalingfactor: float
     rms: float | None
     peak: float | None

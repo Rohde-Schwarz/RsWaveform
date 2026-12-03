@@ -111,21 +111,34 @@ type is the receiving class.
 
 ### Metadata split
 
-- One `TypedDict` per format: `WvMeta`, `IqTarMeta`, `IqwMeta` and `NpzMeta`. Each
-  inherits `CommonMeta` (`comment`, `date`) and allows unknown keys through
-  `extra_items=Any`. Verified on Python 3.10.11 with `typing_extensions` 4.13.0 and
-  4.16.0: the class is created, `__extra_items__` is `Any`, and a dict literal with an
-  unknown key is accepted at runtime. `ty` 1.0.0 and the `ty` range pinned in `tox.ini`
-  accept the unknown key and still reject a wrong type for a declared key. Without
+- `CommonMeta` names `comment` and `date`. Each format type inherits it and names the
+  keys its own file or loader produces:
+  - `WvMeta` names one wv segment. `WvsMeta(WvMeta)` (multi-segment) adds
+    `mwv_segment_clock_mode` and `mwv_segment_level_mode`. Per-segment comments load
+    as `comment`, so `WvsMeta` does not name `mwv_segment<n>_comment`.
+  - `IqTarMeta` names the iq.tar keys. `ScalingFactor` is `full_scale_volts`.
+  - `IqwMeta` names only the common keys, because an iqw file has no metadata.
+  - `NpzMeta` names `clock`, `samples`, `scalingfactor`, `rms` and `peak`. npz keeps
+    these legacy keys as they are.
+- Legacy default keys leak across formats, because the loaders merge
+  `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` into every `Meta`. Typed keys stay
+  limited to what each format produces. A leaked key is not named and passes through
+  `extra_items`. Fixing the leak is later behavior work.
+- Each type allows unknown keys through `extra_items=Any`. Verified on Python 3.10.11
+  with `typing_extensions` 4.13.0 and 4.16.0: the class is created, `__extra_items__`
+  is `Any`, and a dict literal with an unknown key is accepted at runtime. `ty` 1.0.0
+  and the `ty` range pinned in `tox.ini` accept the unknown key and still reject a
+  wrong type for a declared key. Without
   `extra_items`, `ty` rejects the unknown key. Not verified: other type checkers and
   Python versions other than 3.10.
-  `WaveformMeta` is the union of the four.
+- `WaveformMeta` stays the union of the four formats. `WvsMeta` is a `WvMeta`, so it
+  adds nothing to the union.
 - File-level keys (`comment`, `copyright`, `date`, `type`) live on the container. For a
   single segment they live on `Waveform.meta`.
 - `meta_to_legacy` and `meta_from_legacy` map between these types and the legacy `Meta`
   classes. The round trip is lossless for every reference file, including
-  `unknown_tags` and the `mwv_segment_*` keys. At runtime the metadata is a plain
-  `dict`; the types are hints only.
+  `unknown_tags`. The mode keys round-trip through `WvsMeta`. At runtime the metadata is
+  a plain `dict`; the types are hints only.
 
 ### Format adapters and one path
 
