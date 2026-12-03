@@ -145,10 +145,20 @@ type is the receiving class.
   classes. The round trip is lossless for every reference file, including
   `unknown_tags`. The mode keys round-trip through `WvsMeta`. At runtime the metadata is
   a plain `dict`; the types are hints only.
-- Aliases: `level_offs` and `marker_mode_<n>` are accepted on read. When both spellings
-  of a value are present, the typed form wins and the alias fills only a value that is
-  None. Two different values raise `ValueError` that names both. The legacy dict that
-  `meta_to_legacy` writes does not change.
+- Aliases: `level_offs` and `marker_mode_<n>` are accepted on read. Each value is taken
+  from the first source that is not None: the typed key or dict entry, then the alias.
+  Two different values raise `ValueError` that names both and the key the input used.
+  The legacy dict that `meta_to_legacy` writes does not change.
+  - Level entry: as in the saver, `level_offs` is read when its key is present, even if
+    its value is None. `level offs` is read only when the `level_offs` key is absent,
+    and it is ignored next to one. `rms` and `peak` are kept as given; only the alias
+    entry is converted to float. The entry must hold exactly two values: a tuple, list
+    or one-dimensional ndarray of two, or a string or bytes with two comma-separated
+    numbers. Any other form raises `ValueError`.
+  - Marker modes: the `marker_mode` dict keys are the ints 1 to 4, or int-like strings
+    such as `"1"`. Other keys, including bools, raise `ValueError`. A `marker_mode_<n>`
+    key fills the dict entry for n only when that entry is None. Modes compare with
+    `==`; only level values compare as floats.
 - Evidence for the shapes (checked against the loaders and savers in this repository):
   - `samples` is `int | None`. The wv and iq.tar loaders store an int, and the savers
     write the length of the data and ignore `samples`. npz stores the value it is given,
