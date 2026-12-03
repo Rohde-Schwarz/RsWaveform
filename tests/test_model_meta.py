@@ -354,6 +354,43 @@ def test_meta_to_legacy_maps_only_the_keys_that_are_present(meta, expected):
     assert dict(meta_to_legacy(meta).items()) == expected
 
 
+# Literal legacy dicts, recorded before the typed names of the wv level and the
+# marker modes changed. meta_to_legacy must keep producing these exact dicts.
+@pytest.mark.parametrize(
+    ("typed", "legacy"),
+    [
+        pytest.param(
+            {"rms": 0.5, "peak": 1.0}, {"rms": 0.5, "peak": 1.0}, id="rms-peak"
+        ),
+        pytest.param(
+            {"level_offs": (0.5, 1.0)}, {"rms": 0.5, "peak": 1.0}, id="level-offs"
+        ),
+        pytest.param(
+            {"level_offs": (None, None)},
+            {"rms": None, "peak": None},
+            id="level-offs-unset",
+        ),
+        pytest.param({"rms": 0.5}, {"rms": 0.5}, id="rms-only"),
+        pytest.param(
+            {"full_scale_volts": 2.5}, {"scalingfactor": 2.5}, id="full-scale-volts"
+        ),
+        pytest.param({"clock": 1e6}, {"clock": 1e6}, id="clock-only"),
+        pytest.param(
+            {"marker_mode_1": "TRIGGERED", "marker_mode_4": "GATED"},
+            {"marker_mode_1": "TRIGGERED", "marker_mode_4": "GATED"},
+            id="marker-mode-keys",
+        ),
+        pytest.param(
+            {"unknown_tags": [("FOO", b"42")]},
+            {"unknown_tags": [("FOO", b"42")]},
+            id="unknown-tags",
+        ),
+    ],
+)
+def test_meta_to_legacy_output_matches_the_recorded_legacy_dict(typed, legacy):
+    assert dict(meta_to_legacy(typed).items()) == legacy
+
+
 _WV_KEYS = {
     "comment",
     "date",
