@@ -87,6 +87,10 @@ def _check_iq(iq: object) -> None:
     """Raise if ``iq`` is not a one-dimensional complex numpy array."""
     if not isinstance(iq, np.ndarray):
         raise TypeError(f"iq must be a numpy.ndarray, got {type(iq).__name__}")
+    if isinstance(iq, np.ma.MaskedArray):
+        raise TypeError(
+            "iq must not be a numpy masked array; the encoders drop the mask"
+        )
     if not np.issubdtype(iq.dtype, np.complexfloating):
         raise TypeError(f"iq must have a complex dtype, got {iq.dtype}")
     if iq.ndim != 1:
@@ -122,7 +126,9 @@ def _same_array(left: np.ndarray, right: np.ndarray) -> bool:
     if left.shape != right.shape:
         return False
     if left.dtype == object or right.dtype == object:
-        return all(_same_value(a, b) for a, b in zip(left.flat, right.flat))
+        return all(
+            _same_value(a, b) for a, b in zip(left.flat, right.flat, strict=True)
+        )
     both_inexact = np.issubdtype(left.dtype, np.inexact) and np.issubdtype(
         right.dtype, np.inexact
     )
@@ -166,7 +172,7 @@ def _same_value(left: object, right: object) -> bool:
             and isinstance(right, _SEQUENCE_TYPES)
             and type(left) is type(right)
             and len(left) == len(right)
-            and all(_same_value(a, b) for a, b in zip(left, right))
+            and all(_same_value(a, b) for a, b in zip(left, right, strict=True))
         )
     if _is_nan(left) and _is_nan(right):
         return True
