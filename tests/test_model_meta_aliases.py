@@ -213,3 +213,115 @@ def test_level_offs_spelled_with_a_space_rejects_a_bad_entry(direction):
     message = "level_offs needs two values (rms, peak), got 'ab'"
     with pytest.raises(ValueError, match=re.escape(message)):
         direction({"level offs": "ab"})
+
+
+def _from_legacy_marker_modes(modes, **legacy):
+    return meta_from_legacy(Meta(no_defaults=True, marker_mode=modes, **legacy), "wv")
+
+
+def _to_legacy_marker_modes(modes):
+    return meta_to_legacy({"marker_mode": modes})
+
+
+MARKER_DIRECTIONS = [
+    pytest.param(_from_legacy_marker_modes, id="from-legacy"),
+    pytest.param(_to_legacy_marker_modes, id="to-legacy"),
+]
+
+
+@pytest.mark.parametrize("direction", MARKER_DIRECTIONS)
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param(0, id="zero"),
+        pytest.param(5, id="five"),
+        pytest.param("x", id="letters"),
+        pytest.param("0", id="zero-string"),
+        pytest.param("5", id="five-string"),
+        pytest.param(1.0, id="float"),
+        pytest.param(True, id="bool"),
+        pytest.param(None, id="none"),
+    ],
+)
+def test_marker_mode_key_outside_1_to_4_raises_and_names_the_key(direction, key):
+    message = f"marker_mode key {key!r} must be an int or int-like string from 1 to 4"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        direction({key: "TRIGGERED"})
+
+
+@pytest.mark.parametrize("key", [1, "1", " 2 "], ids=["int", "string", "padded"])
+def test_marker_mode_key_as_int_or_int_like_string_maps_to_legacy_key(key):
+    expected = {f"marker_mode_{int(key)}": "TRIGGERED"}
+    assert dict(_to_legacy_marker_modes({key: "TRIGGERED"}).items()) == expected
+
+
+@pytest.mark.parametrize("key", [1, "1", " 2 "], ids=["int", "string", "padded"])
+def test_marker_mode_legacy_key_folds_to_int_dict_key(key):
+    legacy = Meta(no_defaults=True, **{f"marker_mode_{int(key)}": "TRIGGERED"})
+    result = meta_from_legacy(legacy, "wv")
+    assert result == {"marker_mode": {int(key): "TRIGGERED"}}
+
+
+def test_marker_mode_int_and_string_keys_for_one_number_must_agree():
+    message = (
+        "conflicting marker_mode_1: 'marker_mode'[1] is 'TRIGGERED' but "
+        "'marker_mode'['1'] gives 'GATED'"
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_to_legacy({"marker_mode": {1: "TRIGGERED", "1": "GATED"}})
+
+
+def test_marker_mode_int_and_string_keys_for_one_number_may_agree():
+    result = meta_to_legacy({"marker_mode": {1: "TRIGGERED", "1": "TRIGGERED"}})
+    assert dict(result.items()) == {"marker_mode_1": "TRIGGERED"}
+
+
+@pytest.mark.parametrize(
+    ("legacy", "expected"),
+    [
+        pytest.param(
+            {"marker_mode": {1: "TRIGGERED"}, "marker_mode_1": "TRIGGERED"},
+            {"marker_mode": {1: "TRIGGERED"}},
+            id="same-value",
+        ),
+        pytest.param(
+            {"marker_mode": {1: None}, "marker_mode_1": "GATED"},
+            {"marker_mode": {1: "GATED"}},
+            id="dict-entry-none-takes-legacy",
+        ),
+        pytest.param(
+            {"marker_mode": {1: "TRIGGERED"}, "marker_mode_2": "GATED"},
+            {"marker_mode": {1: "TRIGGERED", 2: "GATED"}},
+            id="different-numbers-both-kept",
+        ),
+        pytest.param(
+            {"marker_mode": {"1": "TRIGGERED"}, "marker_mode_1": "TRIGGERED"},
+            {"marker_mode": {1: "TRIGGERED"}},
+            id="string-key-and-legacy-agree",
+        ),
+        pytest.param(
+            {"marker_mode": {}, "marker_mode_4": "GATED"},
+            {"marker_mode": {4: "GATED"}},
+            id="empty-dict-and-legacy-key",
+        ),
+    ],
+)
+@pytest.mark.parametrize("fmt", ["wv", "wvs"])
+def test_marker_mode_dict_merges_with_legacy_keys_without_error(fmt, legacy, expected):
+    result = meta_from_legacy(Meta(no_defaults=True, **legacy), fmt)
+    assert result == expected
+
+
+def test_marker_mode_dict_and_legacy_key_with_different_values_raise_on_the_way_in():
+    message = (
+        "conflicting marker_mode_1: 'marker_mode'[1] is 'TRIGGERED' but "
+        "'marker_mode_1' gives 'GATED'"
+    )
+    legacy = Meta(no_defaults=True, marker_mode={1: "TRIGGERED"}, marker_mode_1="GATED")
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_from_legacy(legacy, "wv")
+
+
+def test_marker_mode_dict_with_string_keys_is_normalized_on_the_way_in():
+    legacy = Meta(no_defaults=True, marker_mode={"2": "GATED"})
+    assert meta_from_legacy(legacy, "wv") == {"marker_mode": {2: "GATED"}}

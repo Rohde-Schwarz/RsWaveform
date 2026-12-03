@@ -4,12 +4,24 @@ Both functions are pure: they return new objects and leave their input unchanged
 Values are shared, not copied, so mutable values such as ``marker`` and
 ``unknown_tags`` are the same objects on both sides.
 
-Each mapping raises ``ValueError`` instead of overwriting a key that already exists.
-Two spellings of one value may both be present: a ``level_offs`` entry with the
-``rms`` and ``peak`` keys, and ``marker_mode_<n>`` keys with the ``marker_mode``
-dict. The typed form wins, and the other spelling fills only a value that is None.
-Two different values raise ``ValueError``. ``meta_to_legacy`` accepts ``WvsMeta``
-values too: their ``mwv_*`` keys pass through unchanged.
+A rename raises ``ValueError`` instead of overwriting a key that already exists under
+its new name. Several spellings of one value may be present at once: the ``rms`` and
+``peak`` keys, the ``level_offs`` and ``level offs`` entries, the ``marker_mode`` dict
+and the ``marker_mode_<n>`` keys. Each value is taken from the first source that is
+not None, in this order: the typed key or dict entry, then the ``level_offs`` entry,
+then the ``level offs`` entry. A ``marker_mode_<n>`` key is merged after the dict
+entry for its number. Two values that are not the same raise ``ValueError`` that
+names both sources.
+
+Two values are the same when both convert with ``float`` and are equal (two NaNs
+are the same), so ``"0.5"`` and ``0.5`` do not conflict. Other values are compared
+with ``==``. The marker modes are numbered 1 to 4; a ``marker_mode`` dict key must be
+an int, or an int-like string such as ``"1"``, from 1 to 4. A ``level_offs`` or
+``level offs`` entry is a two-value tuple, list, one-dimensional ndarray, or a string
+or bytes with two comma-separated numbers.
+
+``meta_to_legacy`` accepts ``WvsMeta`` values too: their ``mwv_*`` keys pass through
+unchanged.
 """
 
 import math
@@ -56,8 +68,8 @@ def meta_from_legacy(meta: Meta, fmt: str) -> WaveformMeta:
 
     Raises:
         ValueError: If ``fmt`` is not one of the five format names, if a rename
-            target already exists, or if ``rms`` or ``peak`` conflicts with
-            ``level_offs``.
+            target already exists, if a level entry is malformed, or if two values
+            of ``rms``, ``peak`` or a marker mode conflict.
     """
     typed: dict[str, Any] = dict(meta.items())
     if fmt == "iqtar":
@@ -81,8 +93,9 @@ def meta_to_legacy(meta: WaveformMeta) -> Meta:
     ``marker_mode_<n>`` keys.
 
     Raises:
-        ValueError: If a rename target already exists, or if a level or marker mode
-            conflicts with its other spelling.
+        ValueError: If a rename target already exists, if a level entry is malformed,
+            if a ``marker_mode`` key is not 1 to 4, or if two values of ``rms``,
+            ``peak`` or a marker mode conflict.
     """
     items: dict[str, Any] = dict(meta)
     _rename(items, "full_scale_volts", "scalingfactor")
@@ -163,27 +176,72 @@ def _level_error(entry: Any) -> ValueError:
 
 
 def _fold_marker_modes(items: dict[str, Any]) -> None:
-    """Replace the ``marker_mode_<n>`` keys with one ``marker_mode`` dict, in place."""
-    modes = {}
+    """Merge the ``marker_mode_<n>`` keys into the ``marker_mode`` dict, in place.
+
+    An existing ``marker_mode`` dict comes first in the merge, so its value wins over
+    a ``marker_mode_<n>`` key that is not None.
+    """
+    legacy_present = any(
+        f"marker_mode_{number}" in items for number in _MARKER_MODE_NUMBERS
+    )
+    if not legacy_present and not items.get("marker_mode"):
+        return
+    typed = items.pop("marker_mode", None) or {}
+    sources = _marker_mode_sources(typed)
     for number in _MARKER_MODE_NUMBERS:
         key = f"marker_mode_{number}"
         if key in items:
-            modes[number] = items.pop(key)
-    if modes:
-        _ensure_free(items, "marker_mode")
-        items["marker_mode"] = modes
+            sources.setdefault(number, []).append((repr(key), items.pop(key)))
+    items["marker_mode"] = {
+        number: _choose(f"marker_mode_{number}", found)
+        for number, found in sorted(sources.items())
+    }
 
 
 def _unfold_marker_modes(items: dict[str, Any]) -> None:
-    """Replace the ``marker_mode`` dict with ``marker_mode_<n>`` keys, in place."""
+    """Replace the ``marker_mode`` dict with ``marker_mode_<n>`` keys, in place.
+
+    The ``marker_mode_<n>`` key that a dict entry maps to is an alias of that entry.
+    """
     if "marker_mode" not in items:
         return
     modes = items.pop("marker_mode") or {}
-    for number, mode in modes.items():
+    for number, found in sorted(_marker_mode_sources(modes).items()):
         key = f"marker_mode_{number}"
-        items[key] = _choose(
-            key, [(f"'marker_mode'[{number}]", mode), (repr(key), items.get(key))]
+        items[key] = _choose(key, [*found, (repr(key), items.get(key))])
+
+
+def _marker_mode_sources(modes: dict[Any, Any]) -> dict[int, list[tuple[str, Any]]]:
+    """Group the entries of a ``marker_mode`` dict by marker number."""
+    sources: dict[int, list[tuple[str, Any]]] = {}
+    for key, mode in modes.items():
+        sources.setdefault(_marker_number(key), []).append(
+            (f"'marker_mode'[{key!r}]", mode)
         )
+    return sources
+
+
+def _marker_number(key: Any) -> int:
+    """Return the marker number of a ``marker_mode`` dict key: 1 to 4.
+
+    The key is an int, or an int-like string such as ``"1"``.
+
+    Raises:
+        ValueError: If the key is not one of those forms or is outside 1 to 4.
+    """
+    number = None
+    if isinstance(key, str):
+        try:
+            number = int(key)
+        except ValueError:
+            number = None
+    elif isinstance(key, int) and not isinstance(key, bool):
+        number = key
+    if number not in _MARKER_MODE_NUMBERS:
+        raise ValueError(
+            f"marker_mode key {key!r} must be an int or int-like string from 1 to 4"
+        )
+    return number
 
 
 def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
