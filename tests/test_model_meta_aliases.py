@@ -15,17 +15,17 @@ from RsWaveform.meta import Meta
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 
 
-def _from_legacy_level(entry):
-    return meta_from_legacy(Meta(no_defaults=True, level_offs=entry), "wv")
+def _from_legacy(legacy):
+    return meta_from_legacy(Meta(no_defaults=True, **legacy), "wv")
 
 
-def _to_legacy_level(entry):
-    return meta_to_legacy({"level_offs": entry})
+def _to_legacy(typed):
+    return meta_to_legacy(typed)
 
 
-LEVEL_DIRECTIONS = [
-    pytest.param(_from_legacy_level, id="from-legacy"),
-    pytest.param(_to_legacy_level, id="to-legacy"),
+DIRECTIONS = [
+    pytest.param(_from_legacy, id="from-legacy"),
+    pytest.param(_to_legacy, id="to-legacy"),
 ]
 
 
@@ -41,28 +41,28 @@ LEVEL_DIRECTIONS = [
         pytest.param(("0.5", "1.0"), id="tuple-of-strings"),
     ],
 )
-@pytest.mark.parametrize("direction", LEVEL_DIRECTIONS)
+@pytest.mark.parametrize("direction", DIRECTIONS)
 def test_level_offs_accepts_each_form_as_two_floats(direction, entry):
-    result = direction(entry)
+    result = direction({"level_offs": entry})
     assert result == {"rms": 0.5, "peak": 1.0}
     assert type(result["rms"]) is float
     assert type(result["peak"]) is float
 
 
-@pytest.mark.parametrize("direction", LEVEL_DIRECTIONS)
+@pytest.mark.parametrize("direction", DIRECTIONS)
 def test_level_offs_none_entry_gives_none_levels(direction):
-    assert direction(None) == {"rms": None, "peak": None}
+    assert direction({"level_offs": None}) == {"rms": None, "peak": None}
 
 
-@pytest.mark.parametrize("direction", LEVEL_DIRECTIONS)
+@pytest.mark.parametrize("direction", DIRECTIONS)
 def test_level_offs_none_member_stays_none(direction):
-    assert direction((None, 1.0)) == {"rms": None, "peak": 1.0}
-    assert direction((0.5, None)) == {"rms": 0.5, "peak": None}
+    assert direction({"level_offs": (None, 1.0)}) == {"rms": None, "peak": 1.0}
+    assert direction({"level_offs": (0.5, None)}) == {"rms": 0.5, "peak": None}
 
 
-@pytest.mark.parametrize("direction", LEVEL_DIRECTIONS)
+@pytest.mark.parametrize("direction", DIRECTIONS)
 def test_level_offs_nan_member_is_kept_as_nan(direction):
-    result = direction((math.nan, 1.0))
+    result = direction({"level_offs": (math.nan, 1.0)})
     assert math.isnan(result["rms"])
     assert result["peak"] == 1.0
 
@@ -92,8 +92,75 @@ def test_level_offs_nan_member_is_kept_as_nan(direction):
         pytest.param(b"\xff,1.0", id="bytes-not-decodable"),
     ],
 )
-@pytest.mark.parametrize("direction", LEVEL_DIRECTIONS)
+@pytest.mark.parametrize("direction", DIRECTIONS)
 def test_level_offs_rejects_other_forms_and_counts(direction, entry):
     message = f"level_offs needs two values (rms, peak), got {entry!r}"
     with pytest.raises(ValueError, match=re.escape(message)):
-        direction(entry)
+        direction({"level_offs": entry})
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+@pytest.mark.parametrize("key", ["level offs", "level_offs"])
+def test_both_level_offs_spellings_fold_to_rms_and_peak(direction, key):
+    assert direction({key: (0.5, 1.0)}) == {"rms": 0.5, "peak": 1.0}
+
+
+@pytest.mark.parametrize("fmt", ["wv", "wvs"])
+def test_level_offs_spelled_with_a_space_folds_for_each_wv_format(fmt):
+    legacy = Meta(no_defaults=True, **{"level offs": (0.5, 1.0)})
+    assert meta_from_legacy(legacy, fmt) == {"rms": 0.5, "peak": 1.0}
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        pytest.param(
+            {"level_offs": (0.5, None), "level offs": (None, 1.0)},
+            id="spellings-fill-each-other",
+        ),
+        pytest.param(
+            {"level_offs": (0.5, 1.0), "level offs": (0.5, 1.0)},
+            id="spellings-equal",
+        ),
+        pytest.param(
+            {"rms": 0.5, "level offs": (0.5, 1.0)},
+            id="typed-rms-equal-to-level-offs-spelling",
+        ),
+    ],
+)
+def test_both_spellings_merge_without_conflict(direction, legacy):
+    assert direction(legacy) == {"rms": 0.5, "peak": 1.0}
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+@pytest.mark.parametrize(
+    ("legacy", "message"),
+    [
+        pytest.param(
+            {"level_offs": (0.5, 1.0), "level offs": (0.7, 1.0)},
+            "conflicting rms: 'level_offs' is 0.5 but 'level offs' gives 0.7",
+            id="spellings-rms",
+        ),
+        pytest.param(
+            {"level_offs": (0.5, 1.0), "level offs": (0.5, 2.0)},
+            "conflicting peak: 'level_offs' is 1.0 but 'level offs' gives 2.0",
+            id="spellings-peak",
+        ),
+        pytest.param(
+            {"rms": 0.2, "level offs": (0.5, 1.0)},
+            "conflicting rms: 'rms' is 0.2 but 'level offs' gives 0.5",
+            id="typed-rms-and-level-offs-spelling",
+        ),
+    ],
+)
+def test_conflicting_spellings_raise_in_both_directions(direction, legacy, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        direction(legacy)
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+def test_level_offs_spelled_with_a_space_rejects_a_bad_entry(direction):
+    message = "level_offs needs two values (rms, peak), got 'ab'"
+    with pytest.raises(ValueError, match=re.escape(message)):
+        direction({"level offs": "ab"})

@@ -98,17 +98,22 @@ def _rename(items: dict[str, Any], old: str, new: str) -> None:
         items[new] = items.pop(old)
 
 
+_LEVEL_OFFS_KEYS = ("level_offs", "level offs")
+
+
 def _fold_level_offs(items: dict[str, Any]) -> None:
-    """Replace a ``level_offs`` entry with ``rms`` and ``peak`` values, in place."""
-    if "level_offs" not in items:
+    """Replace the level entries with ``rms`` and ``peak`` values, in place.
+
+    The saver reads both spellings of the key, ``level_offs`` and ``level offs``.
+    """
+    entries = [(key, items.pop(key)) for key in _LEVEL_OFFS_KEYS if key in items]
+    if not entries:
         return
-    level_rms, level_peak = _parse_level_offs(items.pop("level_offs"))
-    items["rms"] = _choose(
-        "rms", [("'rms'", items.get("rms")), ("'level_offs'", level_rms)]
-    )
-    items["peak"] = _choose(
-        "peak", [("'peak'", items.get("peak")), ("'level_offs'", level_peak)]
-    )
+    parsed = [(repr(key), _parse_level_offs(entry)) for key, entry in entries]
+    entry_rms = [(label, levels[0]) for label, levels in parsed]
+    entry_peak = [(label, levels[1]) for label, levels in parsed]
+    items["rms"] = _choose("rms", [("'rms'", items.get("rms")), *entry_rms])
+    items["peak"] = _choose("peak", [("'peak'", items.get("peak")), *entry_peak])
 
 
 def _parse_level_offs(entry: Any) -> tuple[float | None, float | None]:
