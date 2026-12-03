@@ -145,6 +145,23 @@ def test_rejects_iq_that_is_not_a_numpy_array(iq):
         Waveform(iq, 1e9)
 
 
+def test_rejects_a_masked_array_because_the_mask_would_be_lost():
+    samples = np.ma.masked_array(_samples(), mask=[0, 1, 0, 0])
+
+    with pytest.raises(TypeError, match="masked array"):
+        Waveform(samples, 1e9)
+
+
+def test_accepts_a_memmap_and_keeps_it_as_is(tmp_path):
+    path = tmp_path / "samples.dat"
+    samples = np.memmap(path, dtype=np.complex64, mode="w+", shape=(4,))
+
+    waveform = Waveform(samples, 1e9)
+
+    assert waveform.iq is samples
+    assert isinstance(waveform.iq, np.memmap)
+
+
 @pytest.mark.parametrize("shape", [(2, 2), (1, 4)])
 def test_rejects_iq_that_is_not_one_dimensional(shape):
     with pytest.raises(ValueError, match="iq must be 1-D"):
