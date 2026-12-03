@@ -229,19 +229,23 @@ def _marker_number(key: Any) -> int:
     Raises:
         ValueError: If the key is not one of those forms or is outside 1 to 4.
     """
-    number = None
-    if isinstance(key, str):
-        try:
-            number = int(key)
-        except ValueError:
-            number = None
-    elif isinstance(key, int) and not isinstance(key, bool):
-        number = key
-    if number not in _MARKER_MODE_NUMBERS:
+    number = _int_or_none(key)
+    if number is None or number not in _MARKER_MODE_NUMBERS:
         raise ValueError(
             f"marker_mode key {key!r} must be an int or int-like string from 1 to 4"
         )
     return number
+
+
+def _int_or_none(key: Any) -> int | None:
+    if isinstance(key, str):
+        try:
+            return int(key)
+        except ValueError:
+            return None
+    if isinstance(key, int) and not isinstance(key, bool):
+        return key
+    return None
 
 
 def _choose(name: str, sources: list[tuple[str, Any]]) -> Any:
