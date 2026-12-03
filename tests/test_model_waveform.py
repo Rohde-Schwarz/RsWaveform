@@ -285,6 +285,91 @@ def test_comparison_with_another_type_is_unequal():
     assert not (waveform == None)  # noqa: E711
 
 
+def test_equal_arrays_nested_in_a_list_compare_equal_without_raising():
+    first = Waveform(_samples(), 1e9, {"x": [np.zeros(2)]})
+    second = Waveform(_samples(), 1e9, {"x": [np.zeros(2)]})
+
+    assert first == second
+
+
+def test_different_arrays_nested_in_a_dict_and_tuple_compare_unequal():
+    first = Waveform(_samples(), 1e9, {"x": {"y": (np.arange(2),)}})
+    other_shape = Waveform(_samples(), 1e9, {"x": {"y": (np.arange(3),)}})
+    other_values = Waveform(_samples(), 1e9, {"x": {"y": (np.array([0, 5]),)}})
+
+    assert first != other_shape
+    assert first != other_values
+
+
+def test_list_and_tuple_with_equal_items_compare_unequal():
+    first = Waveform(_samples(), 1e9, {"x": [1, 2]})
+    second = Waveform(_samples(), 1e9, {"x": (1, 2)})
+
+    assert first != second
+
+
+def test_array_and_list_with_equal_values_compare_unequal_without_raising():
+    first = Waveform(_samples(), 1e9, {"x": np.zeros(2)})
+    second = Waveform(_samples(), 1e9, {"x": [0.0, 0.0]})
+
+    assert first != second
+    assert second != first
+
+
+def test_nested_dict_with_different_keys_compares_unequal():
+    first = Waveform(_samples(), 1e9, {"x": {"y": 1}})
+    second = Waveform(_samples(), 1e9, {"x": {"z": 1}})
+
+    assert first != second
+
+
+def test_nan_in_nested_meta_floats_compares_equal():
+    first = Waveform(_samples(), 1e9, {"x": [float("nan")]})
+    second = Waveform(_samples(), 1e9, {"x": [np.float32("nan")]})
+
+    assert first == second
+
+
+def test_nan_in_meta_arrays_compares_equal_at_any_depth():
+    first = Waveform(_samples(), 1e9, {"x": np.array([1.0, np.nan])})
+    second = Waveform(_samples(), 1e9, {"x": np.array([1.0, np.nan])})
+    nested = Waveform(_samples(), 1e9, {"x": [np.array([np.nan])]})
+    nested_again = Waveform(_samples(), 1e9, {"x": [np.array([np.nan])]})
+
+    assert first == second
+    assert nested == nested_again
+
+
+def test_mixed_types_in_meta_compare_by_value():
+    def build(text: str, array: np.ndarray) -> Waveform:
+        meta: WaveformMeta = {"x": [1, text, None, array, {"y": (2.5,)}]}
+        return Waveform(_samples(), 1e9, meta)
+
+    assert build("a", np.arange(2)) == build("a", np.arange(2))
+    assert build("a", np.arange(2)) != build("b", np.arange(2))
+    assert build("a", np.arange(2)) != build("a", np.arange(3))
+
+
+def test_string_arrays_in_meta_compare_without_error():
+    first = Waveform(_samples(), 1e9, {"names": np.array(["a", "b"])})
+    second = Waveform(_samples(), 1e9, {"names": np.array(["a", "b"])})
+    other = Waveform(_samples(), 1e9, {"names": np.array(["a", "c"])})
+
+    assert first == second
+    assert first != other
+
+
+def test_object_arrays_in_meta_compare_element_by_element():
+    def build(first_item: np.ndarray) -> Waveform:
+        items = np.empty(2, dtype=object)
+        items[0] = first_item
+        items[1] = float("nan")
+        return Waveform(_samples(), 1e9, {"items": items})
+
+    assert build(np.zeros(2)) == build(np.zeros(2))
+    assert build(np.zeros(2)) != build(np.ones(2))
+
+
 def test_is_not_hashable_because_it_is_mutable():
     with pytest.raises(TypeError):
         hash(Waveform(_samples(), 1e9))

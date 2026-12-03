@@ -10,6 +10,7 @@ import math
 import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -39,11 +40,11 @@ class Waveform:
         meta: The metadata of the segment, a plain dict. Each instance gets its own
             empty dict when no value is given. The keys are not checked.
 
-    Equality compares the clock, the meta and the samples by value. Samples compare
-    with ``numpy.array_equal(..., equal_nan=True)``, so two waveforms that hold NaN
-    samples at the same positions are equal. Meta values compare with ``==``, except
-    values that are arrays, which compare with ``numpy.array_equal``. Comparing
-    never raises on arrays.
+    Equality compares the clock, the meta and the samples by value. It never raises
+    on arrays, including arrays nested in dicts, lists, tuples or object arrays. A NaN
+    equals a NaN in the samples, in meta floats and in meta arrays. An array equals
+    only an array, and a list never equals a tuple. Other meta values compare with
+    ``==``.
 
     Raises:
         TypeError: If ``iq`` is not a numpy array or is not complex, if ``clock`` is
@@ -68,9 +69,9 @@ class Waveform:
         if not isinstance(other, Waveform):
             return NotImplemented
         return (
-            self.clock == other.clock
+            bool(self.clock == other.clock)
             and _same_meta(self.meta, other.meta)
-            and bool(np.array_equal(self.iq, other.iq, equal_nan=True))
+            and _same_array(self.iq, other.iq)
         )
 
     def __repr__(self) -> str:
@@ -109,19 +110,64 @@ def _check_clock(clock: object) -> None:
         raise ValueError(f"clock must be finite and greater than 0, got {clock!r}")
 
 
-def _same_meta(left: Mapping[str, object], right: Mapping[str, object]) -> bool:
-    """Return True if both metadata dicts hold the same keys and equal values."""
+_SEQUENCE_TYPES = (list, tuple)
+
+
+def _same_array(left: np.ndarray, right: np.ndarray) -> bool:
+    """Return True if both arrays have the same shape and equal values.
+
+    NaN equals NaN in inexact arrays. Object arrays compare element by element, so
+    the elements may be containers or arrays themselves.
+    """
+    if left.shape != right.shape:
+        return False
+    if left.dtype == object or right.dtype == object:
+        return all(_same_value(a, b) for a, b in zip(left.flat, right.flat))
+    both_inexact = np.issubdtype(left.dtype, np.inexact) and np.issubdtype(
+        right.dtype, np.inexact
+    )
+    return bool(np.array_equal(left, right, equal_nan=both_inexact))
+
+
+def _same_meta(left: Mapping[Any, Any], right: Mapping[Any, Any]) -> bool:
+    """Return True if both mappings hold the same keys and equal values."""
     if left.keys() != right.keys():
         return False
     return all(_same_value(left[key], right[key]) for key in left)
 
 
+def _is_nan(value: object) -> bool:
+    """Return True for a float, complex or numpy inexact scalar that is NaN."""
+    return isinstance(value, (float, complex, np.inexact)) and bool(np.isnan(value))
+
+
 def _same_value(left: object, right: object) -> bool:
-    """Compare two metadata values; arrays compare element-wise without raising."""
+    """Compare two metadata values, recursing into containers and arrays.
+
+    An array equals only an array. Mappings compare by keys and values; lists and
+    tuples compare only with the same type, as ``==`` does. A NaN equals a NaN.
+    Any other value compares with ``==``.
+    """
     if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
         return (
             isinstance(left, np.ndarray)
             and isinstance(right, np.ndarray)
-            and bool(np.array_equal(left, right))
+            and _same_array(left, right)
         )
+    if isinstance(left, Mapping) or isinstance(right, Mapping):
+        return (
+            isinstance(left, Mapping)
+            and isinstance(right, Mapping)
+            and _same_meta(left, right)
+        )
+    if isinstance(left, _SEQUENCE_TYPES) or isinstance(right, _SEQUENCE_TYPES):
+        return (
+            isinstance(left, _SEQUENCE_TYPES)
+            and isinstance(right, _SEQUENCE_TYPES)
+            and type(left) is type(right)
+            and len(left) == len(right)
+            and all(_same_value(a, b) for a, b in zip(left, right))
+        )
+    if _is_nan(left) and _is_nan(right):
+        return True
     return bool(left == right)
