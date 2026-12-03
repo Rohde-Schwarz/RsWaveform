@@ -440,7 +440,8 @@ def test_replace_with_a_zero_clock_raises_value_error():
 def test_pickle_round_trip_compares_equal():
     waveform = Waveform(_samples(), 1e9, {"x": [np.arange(2)], "comment": "burst"})
 
-    restored = pickle.loads(pickle.dumps(waveform))
+    # The payload is produced in this test; it is never read from outside.
+    restored = pickle.loads(pickle.dumps(waveform))  # noqa: S301
 
     assert restored == waveform
     assert restored is not waveform
