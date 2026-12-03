@@ -421,7 +421,7 @@ _WV_KEYS = {
         pytest.param(WvMeta, _WV_KEYS, id="wv"),
         pytest.param(
             WvsMeta,
-            _WV_KEYS | {"mwv_segment_clock_mode", "mwv_segment_level_mode"},
+            _WV_KEYS | {"mwv_segment_clock_mode", "mwv_segment_level_mode", "filename"},
             id="wvs",
         ),
         pytest.param(

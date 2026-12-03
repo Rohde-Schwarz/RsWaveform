@@ -29,6 +29,14 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
 
     The keys of a multi-segment file that only exist there are in ``WvsMeta``.
     ``rms`` and ``peak`` are not named: the wv file stores them as ``level_offs``.
+
+    Manual tags that are not stored as keys: ``EMPTYTAG`` is dropped on load, and
+    ``WAVEFORM`` is decoded into the samples. The list tags ``BURST LIST``,
+    ``CW MODE LIST``, ``HOP LIST``, ``LEVATT LIST``, ``MAP LIST``, ``[TRACE] LIST``
+    and ``MARKER LIST`` with an index other than 1 to 4 are kept verbatim in
+    ``unknown_tags``. The saver does not write ``unknown_tags`` back. The manual
+    defines ``MARKER MODE`` 1 to 3. ``marker_mode_4`` is legacy only: it is used when
+    the mode is translated into marker settings.
     """
 
     type: str | tuple[str, int]
@@ -50,14 +58,48 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
 
 
 class WvsMeta(WvMeta, total=False, extra_items=Any):
-    """Metadata of a multi-segment wv file: the segment keys plus the mode keys."""
+    """Metadata of a multi-segment wv file: the segment keys plus the mode keys.
 
-    mwv_segment_clock_mode: str
-    mwv_segment_level_mode: str
+    ``MWV_SEGMENT_CLOCK``, ``MWV_SEGMENT_LEVEL_OFFS`` and ``MWV_SEGMENTx_COMMENT`` are
+    read per segment into ``clock``, ``rms``/``peak`` and ``comment``. Manual tags that
+    are not stored: ``MWV_SEGMENT_COUNT`` (the number of storages),
+    ``MWV_SEGMENT_START`` (computed from the segment lengths on save),
+    ``MWV_SEGMENT_LENGTH`` (not kept as a list), and ``MWV_SEGMENT_DURATION`` and
+    ``MWV_SEGMENT_SETTINGS_FILE`` (dropped on load). Each segment's ``samples`` holds
+    the SAMPLES total, not the segment length, because the loader pops
+    ``MWV_SEGMENT_LENGTH`` before it fills the segments.
+    """
+
+    mwv_segment_clock_mode: str  # MWV_SEGMENT_CLOCK_MODE; absent means UNCHANGED
+    mwv_segment_level_mode: str  # MWV_SEGMENT_LEVEL_MODE; absent means UNCHANGED
+    # MWV_SEGMENT_FILES, one name per segment. The saver writes it; the loader drops it.
+    filename: str
 
 
 class IqTarMeta(CommonMeta, total=False, extra_items=Any):
-    """Metadata of an iq.tar file."""
+    """Metadata of an iq.tar file.
+
+    The loader keeps these XML elements: ``Name``, ``Comment``, ``DateTime`` (as
+    ``date``), ``Samples``, ``Clock``, ``Format``, ``DataType``, ``ScalingFactor`` (as
+    ``scalingfactor``, typed as ``full_scale_volts``) and ``CenterFrequency`` under
+    ``UserData`` (as ``center_frequency``). The saver writes ``ScalingFactor`` from its
+    ``scale`` argument, not from this metadata.
+
+    Not stored: ``NumberOfChannels`` (the loader uses it for the number of storages),
+    ``DataFilename`` (the loader reads the member it names), ``PreviewData`` (not read)
+    and ``FirmwareVersion``. The loader drops every ``UserData`` element except
+    ``CenterFrequency``, so the optional ``Ch<n>_*`` keys of the VSE manual are not
+    stored either: ``RefLevel[dBm]``, ``RefLevelOffset[dB]``, ``AttenuMech[dB]``,
+    ``AttenuElecState``, ``AttenuElecValue[dB]``, ``PreampState``, ``PreampGain[dB]``,
+    ``PreSelectorState``, ``PreSelectorType``, ``Impedance[Ohm]``, ``InputCoupling``,
+    ``DeviceId``, ``DeviceOptions``, ``DeviceHwInfo``, ``DeviceVersions``,
+    ``CalibrationState``, ``RefOscillatorInput``, ``RefOscillatorFreq[Hz]``,
+    ``InputPath``, ``InputSelection``, ``HighPassFilterState``, ``YigPreSelectorState``,
+    ``ExtMixerState``, ``MeasBandwidth[Hz]``, ``FilterSettings``, ``TrgSource``,
+    ``TrgLevel[dB]``, ``TrgHysteresis[dB]``, ``TrgTpis[s]``, ``TrgOffset[s]``,
+    ``TrgSlope``, ``TrgHoldoff[s]``, ``TrgDropOut[s]``, ``NumberOfPostSamples``,
+    ``NumberOfPreSamples``.
+    """
 
     samples: int | float
     clock: float
@@ -71,8 +113,10 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
 class IqwMeta(CommonMeta, total=False, extra_items=Any):
     """Metadata of an iqw file.
 
-    The iqw file holds no metadata. The full load stores none, and the keys of
-    ``load_in_chunks`` come only from the defaults. Only the common keys are named.
+    The iqw file holds no metadata: it is raw interleaved float32 I and Q values with
+    no header (the ReadIqw MATLAB example of the CMA180, CMP200, CMX500 and PVT360A
+    manuals). The full load stores none, and the keys of ``load_in_chunks`` come only
+    from the defaults. Only the common keys are named.
     """
 
 

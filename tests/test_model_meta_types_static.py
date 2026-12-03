@@ -14,6 +14,7 @@ wrong_iqtar_clock: IqTarMeta = {"clock": "fast"}  # ty: ignore[invalid-argument-
 wrong_segment_clock_mode: WvsMeta = {"mwv_segment_clock_mode": 3}  # ty: ignore[invalid-argument-type]
 wrong_segment_level_mode: WvsMeta = {"mwv_segment_level_mode": 3}  # ty: ignore[invalid-argument-type]
 wrong_segment_clock: WvsMeta = {"clock": "fast"}  # ty: ignore[invalid-argument-type]
+wrong_segment_filename: WvsMeta = {"filename": 3}  # ty: ignore[invalid-argument-type]
 wrong_npz_scalingfactor: NpzMeta = {"scalingfactor": "loud"}  # ty: ignore[invalid-argument-type]
 wrong_iqw_comment: IqwMeta = {"comment": 3}  # ty: ignore[invalid-argument-type]
 

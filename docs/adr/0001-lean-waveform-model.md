@@ -116,6 +116,8 @@ type is the receiving class.
   - `WvMeta` names one wv segment. `WvsMeta(WvMeta)` (multi-segment) adds
     `mwv_segment_clock_mode` and `mwv_segment_level_mode`. Per-segment comments load
     as `comment`, so `WvsMeta` does not name `mwv_segment<n>_comment`.
+    `WvsMeta` also names `filename`: the saver writes it as `MWV_SEGMENT_FILES`, and
+    the loader drops it.
   - `IqTarMeta` names the iq.tar keys. `ScalingFactor` is `full_scale_volts`.
   - `IqwMeta` names only the common keys, because an iqw file has no metadata.
   - `NpzMeta` names `clock`, `samples`, `scalingfactor`, `rms` and `peak`. npz keeps

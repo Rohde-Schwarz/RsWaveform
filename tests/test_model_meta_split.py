@@ -7,7 +7,7 @@ from RsWaveform import wv
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 from RsWaveform.model.meta_types import WvMeta, WvsMeta
 
-MULTI_SEGMENT_KEYS = {"mwv_segment_clock_mode", "mwv_segment_level_mode"}
+MULTI_SEGMENT_KEYS = {"mwv_segment_clock_mode", "mwv_segment_level_mode", "filename"}
 DATA_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data")
 MULTI_SEGMENT_FILE = os.path.join(DATA_DIR, "dummy_mwv.wv")
 
@@ -61,7 +61,7 @@ def test_wvs_mapping_applies_the_same_level_offs_rule_as_wv(tmp_path):
         assert "peak" not in typed
 
 
-def test_default_multi_segment_file_has_no_mode_keys():
+def test_default_multi_segment_file_has_no_multi_segment_keys():
     parent = wv.Load().load(MULTI_SEGMENT_FILE)
     for storage in parent.storages:
         assert not MULTI_SEGMENT_KEYS & set(meta_from_legacy(storage.meta, "wvs"))
