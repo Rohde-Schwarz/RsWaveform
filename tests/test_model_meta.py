@@ -402,10 +402,7 @@ _WV_KEYS = {
     "control_length",
     "control_list",
     "marker",
-    "marker_mode_1",
-    "marker_mode_2",
-    "marker_mode_3",
-    "marker_mode_4",
+    "marker_mode",
     "encryption_flag",
     "unknown_tags",
 }
@@ -576,6 +573,40 @@ def test_default_meta_typed_keys_follow_the_format():
     assert "scalingfactor" not in iqtar_typed
     npz_typed = meta_from_legacy(Meta(), "npz")
     assert npz_typed["scalingfactor"] == 1
+
+
+@pytest.mark.parametrize("fmt", ["wv", "wvs"])
+def test_marker_mode_keys_map_to_the_marker_mode_dict(fmt):
+    legacy = Meta(no_defaults=True, marker_mode_1="TRIGGERED", marker_mode_4="GATED")
+    assert meta_from_legacy(legacy, fmt) == {
+        "marker_mode": {1: "TRIGGERED", 4: "GATED"}
+    }
+
+
+def test_marker_mode_dict_maps_to_the_legacy_keys():
+    typed: WvMeta = {"marker_mode": {1: "TRIGGERED", 4: "GATED"}}
+    expected = {"marker_mode_1": "TRIGGERED", "marker_mode_4": "GATED"}
+    assert dict(meta_to_legacy(typed).items()) == expected
+
+
+def test_marker_mode_round_trip_keeps_the_legacy_keys():
+    legacy = Meta(no_defaults=True, marker_mode_2="GATED")
+    assert meta_to_legacy(meta_from_legacy(legacy, "wv")) == legacy
+
+
+def test_marker_mode_dict_and_legacy_key_with_different_values_raise():
+    typed: WvMeta = {"marker_mode": {1: "TRIGGERED"}, "marker_mode_1": "GATED"}
+    message = (
+        "conflicting marker_mode_1: 'marker_mode'[1] is 'TRIGGERED' but "
+        "'marker_mode_1' gives 'GATED'"
+    )
+    with pytest.raises(ValueError, match=re.escape(message)):
+        meta_to_legacy(typed)
+
+
+def test_marker_mode_dict_and_legacy_key_with_equal_values_do_not_raise():
+    typed: WvMeta = {"marker_mode": {1: "TRIGGERED"}, "marker_mode_1": "TRIGGERED"}
+    assert dict(meta_to_legacy(typed).items()) == {"marker_mode_1": "TRIGGERED"}
 
 
 def test_full_scale_volts_collision_on_the_way_out_raises():

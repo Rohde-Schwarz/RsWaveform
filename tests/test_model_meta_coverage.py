@@ -131,7 +131,8 @@ def test_marker_mode_is_stored_by_the_loader_and_mapped_to_wv_meta(tmp_path, ind
     meta = _loaded_meta(_wv_with_inserted_tag(tmp_path, tag))
     assert meta[key] == "TRIGGERED"
     typed = meta_from_legacy(meta, "wv")
-    assert key in typed
+    assert typed["marker_mode"] == {index: "TRIGGERED"}
+    assert key not in typed
     assert meta_to_legacy(typed) == meta
 
 

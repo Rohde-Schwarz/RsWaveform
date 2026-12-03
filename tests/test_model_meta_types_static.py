@@ -10,6 +10,8 @@ from RsWaveform.model.meta_types import IqTarMeta, IqwMeta, NpzMeta, WvMeta, Wvs
 wrong_clock: WvMeta = {"clock": "fast"}  # ty: ignore[invalid-argument-type]
 wrong_rms: WvMeta = {"rms": "loud"}  # ty: ignore[invalid-argument-type]
 wrong_peak: WvsMeta = {"peak": "loud"}  # ty: ignore[invalid-argument-type]
+wrong_marker_mode: WvMeta = {"marker_mode": {1: 3}}  # ty: ignore[invalid-argument-type]
+wrong_marker_mode_key: WvMeta = {"marker_mode": {"1": "TRIGGERED"}}  # ty: ignore[invalid-argument-type]
 wrong_samples: WvMeta = {"samples": "many"}  # ty: ignore[invalid-argument-type]
 wrong_full_scale: IqTarMeta = {"full_scale_volts": "loud"}  # ty: ignore[invalid-argument-type]
 wrong_iqtar_clock: IqTarMeta = {"clock": "fast"}  # ty: ignore[invalid-argument-type]
