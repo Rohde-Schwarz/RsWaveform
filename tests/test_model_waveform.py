@@ -11,6 +11,8 @@ import math
 
 import numpy as np
 import pytest
+
+from RsWaveform.model.meta_types import WaveformMeta
 from RsWaveform.model.waveform import Waveform
 
 
@@ -23,7 +25,7 @@ def _samples(count: int = 4, dtype=np.complex64) -> np.ndarray:
 
 def test_keeps_iq_clock_and_meta_as_given():
     samples = _samples()
-    meta = {"comment": "burst"}
+    meta: WaveformMeta = {"comment": "burst"}
 
     waveform = Waveform(samples, 1e9, meta)
 

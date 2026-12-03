@@ -9,9 +9,9 @@ true and pytest does not execute, so the module imports at runtime.
 import typing
 
 import numpy as np
-from RsWaveform.model.waveform import Waveform
 
 from RsWaveform.model.meta_types import WaveformMeta
+from RsWaveform.model.waveform import Waveform
 
 samples = np.zeros(4, dtype=np.complex64)
 
@@ -31,4 +31,4 @@ if typing.TYPE_CHECKING:
     wrong_meta = Waveform(samples, 1e9, [])  # ty: ignore[invalid-argument-type]
     wrong_iq_assignment = ok.iq = [1 + 0j]  # ty: ignore[invalid-assignment]
     wrong_clock_assignment = ok.clock = "fast"  # ty: ignore[invalid-assignment]
-    wrong_attribute = ok.data  # ty: ignore[unresolved-attribute]
+    wrong_attribute = ok.data  # ty: ignore[missing-attribute]
