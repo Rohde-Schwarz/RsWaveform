@@ -8,16 +8,19 @@ The collections do no file I/O. They keep the parts they are given, without copy
 them, and they check the rules of their type when they are built.
 """
 
+import operator
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 
 from typing_extensions import Self
 
-from .meta_types import WaveformMeta
-from .waveform import Waveform, _same_clock, _same_meta
+from ._equality import _same_clock, _same_meta
+from .meta_types import IqTarMeta, WvsMeta
+from .waveform import Waveform
 
-# Metadata of the whole file: the keys that the container holds, not one part.
-FileMeta = WaveformMeta
+# Metadata of the whole file: the keys that the container holds, not one part. A
+# multi-segment wv file holds WvsMeta keys and an iq.tar file holds IqTarMeta keys.
+FileMeta = WvsMeta | IqTarMeta
 
 
 def _empty_meta() -> FileMeta:
@@ -130,13 +133,13 @@ class _WaveformCollection:
         """Return the part at ``index``.
 
         Negative indices count from the end. An index out of range raises
-        ``IndexError``. A ``bool`` index raises ``TypeError``; bool indices are
-        removed in 1.0. Only an integer index is part of the contract: a slice
-        currently returns a list of parts, and that behavior is not promised.
+        ``IndexError``. An index that is not an integer raises ``TypeError``: a
+        ``bool`` (removed in 1.0), a slice, a float or a string. Integer types of
+        numpy are accepted.
         """
         if isinstance(index, bool):
             raise TypeError("index must be an int, not bool")
-        return self.parts_[index]
+        return self.parts_[operator.index(index)]
 
     def __eq__(self, other: object) -> bool:
         """Compare by type, file metadata and parts; see the class docstring."""

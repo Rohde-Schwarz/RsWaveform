@@ -101,7 +101,8 @@ collection is built. `join()` builds through the same constructor. Later changes
 `parts_` or to a part are not checked. The exceptions are:
 
 - `TypeError`: `parts_` is not a list; a part is not a `Waveform`; `meta` is not a
-  dict; the argument of `join()` is not iterable; an index is a `bool`.
+  dict; the argument of `join()` is not iterable; an index is a `bool`, a slice or another
+  non-integer. NumPy integers are accepted as indices.
 - `ValueError`: `parts_` is empty; a channel differs from the first channel in length
   or in clock. The message names the channel index.
 

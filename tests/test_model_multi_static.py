@@ -45,5 +45,6 @@ if typing.TYPE_CHECKING:
     wrong_meta = MultiSegmentWaveform([part], [])  # ty: ignore[invalid-argument-type]
     wrong_join_items = MultiChannelWaveform.join([samples])  # ty: ignore[invalid-argument-type]
     wrong_index = segments["0"]  # ty: ignore[invalid-argument-type]
-    wrong_assignment = segments.parts_ = (part,)  # ty: ignore[invalid-assignment]
+    segments.parts_ = (part,)  # ty: ignore[invalid-assignment]
+    wrong_file_key_type: int = segments.meta["mwv_segment_clock_mode"]  # ty: ignore[invalid-assignment]
     wrong_join_result = assert_type(joined_segments, MultiChannelWaveform)  # ty: ignore[type-assertion-failure]

@@ -8,14 +8,13 @@ own keys winning, and compare by type, metadata and parts. ``join()`` builds a
 collection of the receiving class from any iterable of parts.
 """
 
-import dataclasses
 from typing import Any
 
 import numpy as np
 import pytest
 
 from RsWaveform.meta.defaults import DefaultClock
-from RsWaveform.model.meta_types import WaveformMeta
+from RsWaveform.model.meta_types import WvsMeta
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
 
@@ -33,19 +32,6 @@ def _part(count: int = 4, clock: Any = 1e6, offset: int = 0, meta=None) -> Wavef
 # --------------------------------------------------------------------------- #
 # Construction: fields, storage, defaults
 # --------------------------------------------------------------------------- #
-
-
-@pytest.mark.parametrize("collection", COLLECTIONS)
-def test_fields_are_parts_and_meta_in_this_order(collection):
-    """Provisional implementation choice: the field names and their order.
-
-    The ADR does not fix the attribute names beyond the plan's ``parts_`` and ``meta``.
-    This pins the current layout; the test may change with the layout.
-    """
-    assert [field.name for field in dataclasses.fields(collection)] == [
-        "parts_",
-        "meta",
-    ]
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
@@ -267,7 +253,7 @@ def test_join_without_meta_gives_a_fresh_empty_dict():
 
 
 def test_join_stores_the_given_meta_dict_as_is():
-    meta: WaveformMeta = {"comment": "file"}
+    meta: WvsMeta = {"comment": "file"}
 
     joined = MultiSegmentWaveform.join([_part()], meta)
 
@@ -339,6 +325,27 @@ def test_a_bool_index_is_rejected_with_type_error(collection):
         built[True]
     with pytest.raises(TypeError, match="bool"):
         built[False]
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+@pytest.mark.parametrize(
+    "index", [slice(0, 1), slice(None, None, -1), 1.0, "0"], ids=repr
+)
+def test_a_non_integer_index_is_rejected_with_type_error(collection, index):
+    """A slice is refused: ``__getitem__`` returns one part, so the index is an int."""
+    built = collection.join([_part(offset=0), _part(offset=5)])
+
+    with pytest.raises(TypeError):
+        built[index]
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_a_numpy_integer_index_selects_the_part(collection):
+    parts = [_part(offset=0), _part(offset=5)]
+    built = collection.join(parts)
+
+    assert built[np.int64(1)] is parts[1]
+    assert built[np.int32(-2)] is parts[0]
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
@@ -446,7 +453,6 @@ def test_split_does_not_change_the_collection():
     built.split()
 
     assert (list(built.parts_), dict(built.meta), built[0].meta) == before
-    assert built.meta is not None
     assert "comment" not in built[0].meta
 
 
