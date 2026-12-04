@@ -25,6 +25,10 @@
   must share one length and one clock, compared as float64 values; `join()` and the
   constructor raise `ValueError` on a mismatch. `split()` merges the file metadata into
   each part, and a key the part already holds wins.
+- Private format adapter registry in `RsWaveform._registry`, not exported and not used
+  by the public API yet. A `FormatAdapter` holds the `decode`, `encode` and `read_meta`
+  functions of one format and the model types it accepts; an unknown format name raises
+  the same `ValueError` as the format lookup in `convert()`.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
