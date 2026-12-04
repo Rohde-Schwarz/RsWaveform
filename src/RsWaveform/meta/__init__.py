@@ -1,18 +1,9 @@
-"""Meta data for Storage container."""
+"""Alias of `RsWaveform.legacy.meta`, kept for the old import path."""
 
-from .meta_iqtar import MetaIqtar
-from .meta_wv import MetaWv
+from .._alias import forward_to
+from ..legacy import meta as _target
 
+__getattr__ = forward_to(__name__, _target)
 
-class Meta(MetaWv, MetaIqtar):
-    """Meta data for Storage container.
-
-    Args:
-        no_defaults (bool, optional): Storage meta data should have no defaults at
-            initialization. Defaults to False.
-    """
-
-    def __init__(self, no_defaults: bool = False, **kwargs):
-        """Initialize Meta class."""
-        MetaWv.__init__(self, no_defaults, **kwargs)
-        MetaIqtar.__init__(self, no_defaults, **kwargs)
+# The old submodules, imported so that `RsWaveform.meta.meta_wv` resolves as before.
+from . import defaults, meta_base, meta_iqtar, meta_wv  # noqa: E402, F401, I001

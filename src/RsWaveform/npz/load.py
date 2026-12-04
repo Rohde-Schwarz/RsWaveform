@@ -9,10 +9,10 @@ import typing
 import numpy as np
 import numpy.typing as npt
 
-from ..load_interface import LoadInterface
-from ..meta import Meta
-from ..parent_storage import ParentStorage
-from ..storage import Storage
+from ..legacy.load_interface import LoadInterface
+from ..legacy.meta import Meta
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.storage import Storage
 from . import meta_json
 from .npz_inteface import NpzInterface, checked_dtype
 from .save import FORMAT_IDS

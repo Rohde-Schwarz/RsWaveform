@@ -8,8 +8,8 @@ import typing
 import numpy as np
 
 from ..formats.float32_iq import decode_float_iq
-from ..load_interface import LoadInterface
-from ..parent_storage import ParentStorage
+from ..legacy.load_interface import LoadInterface
+from ..legacy.parent_storage import ParentStorage
 from ..utility.file_handling import open_buffer, read_file_handle
 
 if typing.TYPE_CHECKING:

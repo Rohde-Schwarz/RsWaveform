@@ -17,10 +17,10 @@ from xml.parsers import expat
 import numpy as np
 
 from ..errors import IqTarParseError, IqTarSpecWarning
-from ..load_interface import LoadInterface
-from ..meta import Meta
-from ..parent_storage import ParentStorage
-from ..storage import Storage
+from ..legacy.load_interface import LoadInterface
+from ..legacy.meta import Meta
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.storage import Storage
 from ..utility.file_handling import read_file_handle_tar
 from ..utility.meta_utils import map_meta_information_name
 

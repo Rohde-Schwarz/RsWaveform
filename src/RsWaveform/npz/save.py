@@ -6,8 +6,8 @@ import typing
 
 import numpy as np
 
-from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface, warn_gain_and_scale_ignored
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.save_interface import SaveInterface, warn_gain_and_scale_ignored
 from . import meta_json
 from .npz_inteface import NpzInterface
 

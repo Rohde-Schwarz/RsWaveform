@@ -16,8 +16,8 @@ from ..formats.int16_iq import (
     gain_level_shift_db,
     resolve_wv_scale,
 )
-from ..parent_storage import ParentStorage
-from ..storage import Storage
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.storage import Storage
 from ..utility.samples import require_one_dimensional
 from .save import Save
 

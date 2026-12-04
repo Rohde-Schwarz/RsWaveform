@@ -22,14 +22,14 @@ import numpy as np
 from .errors import ReadManyError, WriteManyError
 from .formats.int16_iq import gain_level_shift_db, resolve_wv_scale
 from .iqw.save import check_single_segment
-from .parent_storage import ParentStorage
-from .save_interface import warn_gain_and_scale_ignored
-from .storage import Storage
+from .legacy.parent_storage import ParentStorage
+from .legacy.save_interface import warn_gain_and_scale_ignored
+from .legacy.storage import Storage
 from .utility.file_handling import replace_with_staged
 from .utility.samples import require_one_dimensional
 
 if typing.TYPE_CHECKING:
-    from . import RsWaveform
+    from .legacy import RsWaveform
 
 Job = typing.TypeVar("Job")
 Failure = tuple[int, Exception]
@@ -299,7 +299,7 @@ def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
         ValueError: If the item is neither a WaveformItem nor a waveform instance, or
             if its keys or values are malformed.
     """
-    from . import RsWaveform  # lazy: the package imports this module first
+    from .legacy import RsWaveform  # lazy: the package imports this module first
 
     if isinstance(item, ParentStorage):
         parent = item

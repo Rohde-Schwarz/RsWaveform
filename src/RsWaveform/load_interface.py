@@ -1,29 +1,6 @@
-"""Load R&S waveform files."""
+"""Alias of `RsWaveform.legacy.load_interface`, kept for the old import path."""
 
-from __future__ import annotations
+from ._alias import forward_to
+from .legacy import load_interface as _target
 
-import abc
-import typing
-
-from .parent_storage import ParentStorage
-
-if typing.TYPE_CHECKING:
-    from pathlib import Path
-
-
-class LoadInterface(abc.ABC):
-    """Load R&S waveform implementation."""
-
-    @abc.abstractmethod
-    def load(self, file: str | typing.IO | Path) -> ParentStorage:
-        """Abstract load implementation."""
-
-    @abc.abstractmethod
-    def load_in_chunks(
-        self, file: str | typing.IO | Path, samples: int, offset: int
-    ) -> ParentStorage:
-        """Abstract load implementation for chunks."""
-
-    @abc.abstractmethod
-    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
-        """Abstract load implementation for meta information only."""
+__getattr__ = forward_to(__name__, _target)

@@ -5,7 +5,7 @@ import numbers
 import typing
 import warnings
 
-from ..meta.defaults import DefaultClock
+from ..legacy.meta.defaults import DefaultClock
 
 DEFAULT_CLOCK_WARNING = "no clock set; writing the default 1 GHz clock"
 
