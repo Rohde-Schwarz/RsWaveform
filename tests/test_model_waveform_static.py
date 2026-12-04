@@ -20,7 +20,7 @@ ok: Waveform = Waveform(samples, 1e9)
 ok_int_clock: Waveform = Waveform(samples, 1)
 ok_meta: Waveform = Waveform(samples, 1e9, {"comment": "x"})
 iq_view: np.ndarray = ok.iq
-clock_view: float = ok.clock
+clock_view: typing.SupportsFloat = ok.clock
 meta_view: WaveformMeta = ok.meta
 ok.meta = {"copyright": "x"}
 ok.iq = np.zeros(2, dtype=np.complex128)

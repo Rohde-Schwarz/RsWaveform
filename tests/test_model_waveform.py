@@ -108,8 +108,8 @@ def test_plain_int_clock_is_stored_unchanged():
 def test_numpy_float32_clock_keeps_its_type():
     clock = np.float32(2.5e9)
 
-    # The runtime accepts any real number; the declared type stays float.
-    waveform = Waveform(_samples(), clock)  # ty: ignore[invalid-argument-type]
+    # np.float32 has __float__, so it matches the SupportsFloat annotation.
+    waveform = Waveform(_samples(), clock)
 
     assert waveform.clock is clock
     assert type(waveform.clock) is np.float32
