@@ -15,6 +15,7 @@ import importlib
 import io
 import multiprocessing
 import pickle
+import sys
 import threading
 import types
 import warnings
@@ -462,9 +463,10 @@ def test_vars_of_an_alias_follows_writes_to_the_target(monkeypatch):
 def test_vars_of_an_alias_package_keeps_its_own_submodules():
     from RsWaveform import meta
 
+    submodule = importlib.import_module("RsWaveform.meta.defaults")
     namespace = vars(meta)
     assert namespace["Meta"] is legacy.Meta
-    assert namespace["defaults"] is importlib.import_module("RsWaveform.meta.defaults")
+    assert namespace["defaults"] is submodule
     assert namespace["defaults"] is not legacy_defaults
 
 
@@ -475,6 +477,189 @@ def test_none_written_through_an_alias_reaches_the_target(monkeypatch):
     assert vars(legacy.parent_storage)["extra_name"] is None
     monkeypatch.undo()
     assert not hasattr(legacy.parent_storage, "extra_name")
+
+
+def test_direct_writes_to_the_target_and_concurrent_alias_reads_do_not_fail():
+    # Code may write the target module directly while others read the alias. The
+    # refresh of the alias namespace must not iterate a dictionary that changes.
+    old = _module("RsWaveform.parent_storage")
+    target_namespace = vars(legacy.parent_storage)
+
+    barrier = threading.Barrier(8)
+    errors: list[BaseException] = []
+    keys = [f"direct_write_{index}" for index in range(8)]
+
+    def write(index: int) -> None:
+        barrier.wait()
+        try:
+            for step in range(2000):
+                target_namespace[f"{keys[index]}_{step % 40}"] = step
+                target_namespace.pop(f"{keys[index]}_{(step + 20) % 40}", None)
+        except BaseException as error:  # noqa: BLE001 - reported below
+            errors.append(error)
+
+    def read(_: int) -> None:
+        barrier.wait()
+        try:
+            for _step in range(2000):
+                vars(old)
+                hasattr(old, "no_such_name")
+                getattr(old, DATETIME)
+                dir(old)
+        except BaseException as error:  # noqa: BLE001 - reported below
+            errors.append(error)
+
+    threads = [
+        threading.Thread(target=write if index < 4 else read, args=(index,))
+        for index in range(8)
+    ]
+    switch_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(switch_interval)
+        for name in [
+            n for n in list(target_namespace) if n.startswith("direct_write_")
+        ]:
+            del target_namespace[name]
+    assert errors == []
+    assert not [name for name in vars(old) if name.startswith("direct_write_")]
+
+
+# Writes into ``vars(alias)`` act like writes into the namespace of a plain module ###
+
+
+def _observe_namespace_patches(module: types.ModuleType, patch_tool: str) -> list:
+    """Patch ``datetime`` through the namespace, and record what is visible."""
+    namespace = vars(module)
+    seen: list[object] = []
+    if patch_tool == "patch.dict":
+        with mock.patch.dict(namespace, {DATETIME: "patched", "extra_name": 1}):
+            seen += [getattr(module, DATETIME), getattr(module, "extra_name")]  # noqa: B009
+    else:
+        with pytest.MonkeyPatch.context() as patcher:
+            patcher.setitem(namespace, DATETIME, "patched")
+            patcher.setitem(namespace, "extra_name", 1)
+            seen += [getattr(module, DATETIME), getattr(module, "extra_name")]  # noqa: B009
+    seen += [hasattr(module, "extra_name"), "extra_name" in vars(module)]
+    return seen
+
+
+@pytest.mark.parametrize("patch_tool", ["patch.dict", "monkeypatch.setitem"])
+def test_patching_the_namespace_acts_like_on_a_plain_module(patch_tool):
+    old = _module("RsWaveform.parent_storage")
+    plain = types.ModuleType("plain")
+    original = legacy.parent_storage.datetime
+    setattr(plain, DATETIME, original)
+
+    expected = _observe_namespace_patches(plain, patch_tool)
+    actual = _observe_namespace_patches(old, patch_tool)
+
+    assert actual == expected == ["patched", 1, False, False]
+    assert old.datetime is original
+    assert legacy.parent_storage.datetime is original
+    assert not hasattr(legacy.parent_storage, "extra_name")
+
+
+def test_namespace_patch_reaches_the_legacy_code(monkeypatch):
+    old = _module("RsWaveform.parent_storage")
+    marker = object()
+
+    with mock.patch.dict(vars(old), {DATETIME: marker}):
+        assert legacy.parent_storage.datetime is marker
+    assert legacy.parent_storage.datetime is not marker
+
+
+def test_namespace_is_one_object_and_the_module_dict():
+    old = _module("RsWaveform.parent_storage")
+
+    assert vars(old) is vars(old)
+    assert vars(old) is old.__dict__
+    assert vars(old)["__name__"] == "RsWaveform.parent_storage"
+
+
+def test_namespace_methods_forward_to_the_target():
+    old = _module("RsWaveform.parent_storage")
+    namespace = vars(old)
+
+    try:
+        namespace["first_name"] = 1
+        namespace.update({"second_name": 2}, third_name=3)
+        namespace |= {"fourth_name": 4}
+        assert namespace.setdefault("fifth_name", 5) == 5
+        assert namespace.setdefault("fifth_name", 6) == 5
+        for name, value in [("first_name", 1), ("second_name", 2), ("third_name", 3)]:
+            assert getattr(legacy.parent_storage, name) == value
+        assert namespace.pop("first_name") == 1
+        assert namespace.pop("first_name", "default") == "default"
+        with pytest.raises(KeyError):
+            namespace.pop("first_name")
+        with pytest.raises(KeyError):
+            del namespace["first_name"]
+        del namespace["second_name"]
+        assert not hasattr(legacy.parent_storage, "second_name")
+        assert not hasattr(legacy.parent_storage, "first_name")
+    finally:
+        for name in ("first_name", "second_name", "third_name", "fourth_name"):
+            vars(legacy.parent_storage).pop(name, None)
+        vars(legacy.parent_storage).pop("fifth_name", None)
+
+
+def test_namespace_popitem_and_clear_restore_through_update():
+    old = _module("RsWaveform.parent_storage")
+    namespace = vars(old)
+    saved = dict(namespace)
+
+    try:
+        namespace.clear()
+        assert not hasattr(legacy.parent_storage, "ParentStorage")
+        assert "__name__" in namespace
+        namespace.update(saved)
+        name, value = namespace.popitem()
+        assert value is saved[name]
+        assert not hasattr(legacy.parent_storage, name)
+    finally:
+        namespace.update(saved)
+    assert legacy.parent_storage.ParentStorage is legacy.ParentStorage
+    assert dict(vars(old)) == saved
+
+
+def test_namespace_write_of_a_dunder_stays_on_the_alias():
+    old = _module("RsWaveform.parent_storage")
+    namespace = vars(old)
+
+    try:
+        namespace["__fixture_marker__"] = 1
+        assert old.__fixture_marker__ == 1
+        assert not hasattr(legacy.parent_storage, "__fixture_marker__")
+        del namespace["__fixture_marker__"]
+        assert not hasattr(old, "__fixture_marker__")
+    finally:
+        old.__dict__.pop("__fixture_marker__", None)
+
+
+def test_exec_in_the_namespace_assigns_like_in_a_plain_module():
+    old = _module("RsWaveform.parent_storage")
+
+    try:
+        exec("exec_assigned = 5", vars(old))  # noqa: S102
+        assert vars(old)["exec_assigned"] == 5
+        assert vars(legacy.parent_storage)["exec_assigned"] == 5
+    finally:
+        vars(legacy.parent_storage).pop("exec_assigned", None)
+
+
+def test_reload_does_not_write_helper_names_to_the_target():
+    old = _module("RsWaveform.storage")
+
+    importlib.reload(old)
+
+    assert not {"forward_to", "_target"} & set(vars(legacy.storage))
+    assert not {"typing", "forward_to", "_target"} & set(vars(old))
 
 
 # The forwarded root names cannot drift ##############################################

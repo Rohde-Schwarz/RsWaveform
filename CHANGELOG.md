@@ -45,9 +45,11 @@
   `LoadInterface`, `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings` still changes
   what the legacy classes do, as before the move. `vars()` of an old module lists the
   names of the classes, and `unittest.mock.patch` and pytest's `monkeypatch` undo
-  exactly as before, in any order. One small difference remains: the dictionary that
-  `vars()` returns for an old module is refreshed on each call, so a dictionary kept
-  from an earlier call does not follow later writes.
+  exactly as before, in any order. Writes into `vars()` of an old module, such as
+  `mock.patch.dict(vars(module), ...)` and `monkeypatch.setitem(vars(module), ...)`,
+  take effect and are restored. Two small differences remain: `vars()` of an old
+  module returns a `dict` subclass, not a plain `dict`, and it is refreshed on each
+  call, so a dictionary kept from an earlier call does not follow later writes.
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
 

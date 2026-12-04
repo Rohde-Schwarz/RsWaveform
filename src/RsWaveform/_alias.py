@@ -22,40 +22,51 @@ class _AliasModule(types.ModuleType):
     """Module type that mirrors a target module and forwards writes to it.
 
     The alias keeps only dunder names and its own submodules (which the import
-    system attaches). Every other name is read from, written to and deleted from the
-    target.
+    system attaches) in its real namespace. Every other name is read from, written
+    to and deleted from the target.
 
-    ``vars(alias)`` lists the names of the target with their current values, as it
-    did in 0.6.0. The dictionary is refreshed each time it is asked for, so a
-    dictionary that someone keeps does not follow later writes to the target until
-    they ask for ``__dict__`` again.
+    ``vars(alias)`` (and ``alias.__dict__``) returns a view of the namespace that a
+    plain module would have: it lists the names of the target with their current
+    values, as in 0.6.0, and it is the same object on every call. The view is
+    refreshed each time it is asked for, so a view that someone keeps does not follow
+    later writes to the target until they ask for ``vars()`` again. Writes into the
+    view (``mock.patch.dict(vars(alias), ...)``, ``monkeypatch.setitem``) are
+    forwarded to the target, so they take effect and their restore works.
 
-    That refresh gives the patch tools what they need to restore exactly, as they
-    did in 0.6.0: they read the previous value from ``alias.__dict__`` and write it
-    back. Out-of-order undo, nested patches and a delete after a write all end in
-    the same state as in 0.6.0. A write is a plain write and a delete is a plain
+    That gives the patch tools what they need to restore exactly, as they did in
+    0.6.0: they read the previous value from the namespace and write it back.
+    Out-of-order undo, nested patches and a delete after a write all end in the
+    same state as in 0.6.0. A write is a plain write and a delete is a plain
     delete, so the alias holds no undo state of its own.
+
+    The view also forwards assignments by code that runs with it as its globals
+    (``exec(code, vars(alias))``). The import machinery is the exception: it gets
+    the real namespace, so that ``importlib.reload`` re-runs the alias module without
+    writing its helper names to the target.
+
+    The difference left: the view is a ``dict`` subclass, not a plain ``dict``, and
+    it holds a copy of the names, so it is not the namespace that module code uses
+    as ``globals()``.
     """
 
     _alias_target: types.ModuleType
-    _alias_lock: threading.Lock
+    _alias_lock: threading.RLock
+    _alias_namespace: _AliasNamespace
 
     def __getattribute__(self, name: str) -> typing.Any:
         """Read own submodules and dunders locally, the rest from the target."""
         get = types.ModuleType.__getattribute__
         if name.startswith("__"):
-            if name == "__dict__":
+            if name == "__dict__" and not _asked_by_import_machinery():
                 _refresh(self)
+                return type(self)._alias_namespace
             return get(self, name)
-        target = type(self)._alias_target
         local = get(self, "__dict__").get(name)
         if _is_own_submodule(self, name, local):
             return local
         try:
-            return getattr(target, name)
+            return getattr(type(self)._alias_target, name)
         except AttributeError:
-            # A name that left the target must not survive in the alias namespace.
-            _refresh(self)
             return get(self, name)
 
     def __setattr__(self, name: str, value: typing.Any) -> None:
@@ -85,38 +96,146 @@ def _is_own_submodule(alias: types.ModuleType, name: str, value: typing.Any) -> 
     return module is not None and value is module
 
 
-def _refresh(alias: _AliasModule) -> None:
-    """Make the namespace of ``alias`` list the names of its target.
+def _asked_by_import_machinery() -> bool:
+    """Tell whether the caller of ``__dict__`` is importlib, which runs module code.
 
-    Dunders and own submodules stay as they are. A submodule of the target is not
-    copied: the alias package has its own module for that name.
+    ``importlib.reload`` executes the module code in ``module.__dict__``. That code
+    must assign into the real namespace, not into the view (which forwards writes to
+    the target), so the import machinery gets the real one.
     """
-    get = types.ModuleType.__getattribute__
-    namespace = get(alias, "__dict__")
-    target = type(alias)._alias_target
+    filename = sys._getframe(2).f_code.co_filename
+    return "importlib" in filename and "_bootstrap" in filename
+
+
+def _real_namespace(alias: types.ModuleType) -> dict[str, typing.Any]:
+    """Return the real namespace of ``alias``: dunders and own submodules."""
+    return types.ModuleType.__getattribute__(alias, "__dict__")
+
+
+class _AliasNamespace(dict[str, typing.Any]):
+    """The view that ``vars(alias)`` returns; writes into it reach the target.
+
+    Dunders and own submodules are written to the real namespace of the alias, every
+    other name to the target. The view itself is refreshed by ``_refresh``.
+    """
+
+    def __init__(self, alias: _AliasModule) -> None:
+        super().__init__()
+        self._alias = alias
+
+    def _lock(self) -> threading.RLock:
+        return type(self._alias)._alias_lock
+
+    def _forwards_to_target(self, name: str, value: typing.Any) -> bool:
+        return not name.startswith("__") and not _is_own_submodule(
+            self._alias, name, value
+        )
+
+    def __setitem__(self, name: str, value: typing.Any) -> None:
+        """Write the name to the target, or to the alias for a dunder."""
+        with self._lock():
+            if self._forwards_to_target(name, value):
+                setattr(type(self._alias)._alias_target, name, value)
+            else:
+                _real_namespace(self._alias)[name] = value
+            super().__setitem__(name, value)
+
+    def __delitem__(self, name: str) -> None:
+        """Delete the name from the target, or from the alias for a dunder."""
+        with self._lock():
+            _refresh(self._alias)
+            if name not in self:
+                raise KeyError(name)
+            if self._forwards_to_target(name, self[name]):
+                delattr(type(self._alias)._alias_target, name)
+            else:
+                del _real_namespace(self._alias)[name]
+            super().__delitem__(name)
+
+    def update(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        """Write every given pair through ``__setitem__``."""
+        for name, value in dict(*args, **kwargs).items():
+            self[name] = value
+
+    def __ior__(self, other: typing.Any) -> _AliasNamespace:
+        """Update in place."""
+        self.update(other)
+        return self
+
+    def setdefault(self, name: str, default: typing.Any = None) -> typing.Any:
+        """Return the value of ``name``; write ``default`` first if it is missing."""
+        with self._lock():
+            _refresh(self._alias)
+            if name not in self:
+                self[name] = default
+            return self[name]
+
+    def pop(self, name: typing.Any, *default: typing.Any) -> typing.Any:
+        """Remove ``name`` and return its value, or the default if it is missing."""
+        with self._lock():
+            _refresh(self._alias)
+            if name in self:
+                value = self[name]
+                del self[name]
+                return value
+        if default:
+            return default[0]
+        raise KeyError(name)
+
+    def popitem(self) -> tuple[str, typing.Any]:
+        """Remove and return the last pair."""
+        with self._lock():
+            _refresh(self._alias)
+            # The dunders of the alias keep the view from ever being empty.
+            name = next(reversed(self))
+            value = self[name]
+            del self[name]
+            return name, value
+
+    def clear(self) -> None:
+        """Delete every name of the target. Dunders and own submodules stay."""
+        with self._lock():
+            _refresh(self._alias)
+            for name, value in list(self.items()):
+                if self._forwards_to_target(name, value):
+                    del self[name]
+
+
+def _refresh(alias: _AliasModule) -> None:
+    """Make the view of ``alias`` list the names of its target.
+
+    The real namespace of the alias (dunders and own submodules) comes first. A
+    submodule of the target is not copied: the alias package has its own module for
+    that name. Both dictionaries can change in other threads while this runs, so it
+    works on snapshots, and it changes the view only where something differs.
+    """
+    cls = type(alias)
+    target = cls._alias_target
+    view = cls._alias_namespace
     prefix = f"{target.__name__}."
-    with type(alias)._alias_lock:
-        current = {
-            name: value
-            for name, value in vars(target).items()
-            if not name.startswith("__")
+    real = list(_real_namespace(alias).items())
+    current = {
+        name: value
+        for name, value in real
+        if name.startswith("__") or _is_own_submodule(alias, name, value)
+    }
+    for name, value in list(vars(target).items()):
+        if (
+            not name.startswith("__")
+            and name not in current
             and not (
                 isinstance(value, types.ModuleType)
                 and value.__name__ == f"{prefix}{name}"
             )
-        }
-        for name in list(namespace):
-            if (
-                not name.startswith("__")
-                and name not in current
-                and not _is_own_submodule(alias, name, namespace[name])
-            ):
-                del namespace[name]
+        ):
+            current[name] = value
+    with cls._alias_lock:
+        for name in list(view):
+            if name not in current:
+                dict.__delitem__(view, name)
         for name, value in current.items():
-            if name not in namespace or not _is_own_submodule(
-                alias, name, namespace[name]
-            ):
-                namespace[name] = value
+            if name not in view or view[name] is not value:
+                dict.__setitem__(view, name, value)
 
 
 def forward_to(
@@ -134,19 +253,21 @@ def forward_to(
     """
     module = sys.modules[alias_name]
     if not isinstance(module, _AliasModule):
-        module.__class__ = type(
+        module.__class__ = cls = type(
             "_AliasModule",
             (_AliasModule,),
-            {"_alias_target": target, "_alias_lock": threading.Lock()},
+            {"_alias_target": target, "_alias_lock": threading.RLock()},
         )
-    for name, value in list(module.__dict__.items()):
+        cls._alias_namespace = _AliasNamespace(typing.cast("_AliasModule", module))
+    real = _real_namespace(module)
+    for name, value in list(real.items()):
         if not name.startswith("__") and value is not sys.modules.get(
             f"{alias_name}.{name}"
         ):
-            del module.__dict__[name]
-    module.__dict__["__all__"] = list(
+            del real[name]
+    real["__all__"] = list(
         getattr(target, "__all__", None)
-        or [name for name in vars(target) if not name.startswith("_")]
+        or [name for name in list(vars(target)) if not name.startswith("_")]
     )
 
     def module_getattr(name: str) -> typing.Any:
