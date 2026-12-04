@@ -1,8 +1,7 @@
 """Spec tests for the ``Waveform`` dataclass, written from the spec only.
 
-Sources: ADR 0001 ("The lean model"), the plan sections "Target model (0.7.0)",
-"Decisions (fixed)" and "Decisions (confirmed by user)", the plan addendum, and the
-legacy clock contract (``require_clock``, ``DefaultClock``, ``warn_default_clock``).
+Sources: ADR 0001 ("The lean model") and the legacy clock contract (``require_clock``,
+``DefaultClock``, ``warn_default_clock``).
 
 The file uses the public interface plus the legacy savers and loaders for integration
 tests: ``from RsWaveform.model.waveform import Waveform`` with the fields ``iq``,

@@ -71,6 +71,12 @@ class MultiChannelWaveform(_WaveformCollection): ...   # parallel channels
 - `Waveform.clock` is validated (a real number, finite and above zero) but stored as
   given, so its type is kept. For example, the `DefaultClock` of the legacy meta
   defaults stays a `DefaultClock`, which the savers use to warn that no clock was set.
+- There is one clock rule. A clock is a sample rate, and legacy writers store it as a
+  float, so clocks are equal when `float(a) == float(b)`. `Waveform` equality and the
+  channel check of `MultiChannelWaveform` both use this rule through one helper. A
+  float32 clock compares with the float64 value it stores, so `np.float32(1e6 + 0.1)`
+  is not equal to `1e6 + 0.1`. Integers above 2**53 that round to the same float64,
+  such as `10**17 + 1` and `1e17`, are equal.
 - `_WaveformCollection` holds the shared logic: `parts()`, `split()`, sequence access,
   the metadata merge and the `join()` classmethod.
 - Segments and channels are separate types because their rules differ. Segment lengths
@@ -87,6 +93,45 @@ class MultiChannelWaveform(_WaveformCollection): ...   # parallel channels
 | npz     | yes        | yes                    | yes                    |
 
 Saving a type that a format does not accept raises `TypeError`, naming the accepted types.
+
+### Collection checks, exceptions and split
+
+The constructor of each collection checks the parts and the metadata once, when the
+collection is built. `join()` builds through the same constructor. Later changes to
+`parts_` or to a part are not checked. The exceptions are:
+
+- `TypeError`: `parts_` is not a list; a part is not a `Waveform`; `meta` is not a
+  dict; the argument of `join()` is not iterable; an index is a `bool`, a slice or another
+  non-integer. NumPy integers are accepted as indices.
+- `ValueError`: `parts_` is empty; a channel differs from the first channel in length
+  or in clock. The message names the channel index.
+
+`split()` returns plain `Waveform` objects, also for a subclass part. The subclass is
+kept only by `parts()`. The merge in `split()` is shallow: nested values are shared
+with the collection and with the parts. `join(c.parts(), c.meta)` rebuilds a collection
+equal to `c`; `join(c.split(), c.meta)` does not, because the merged file keys stay on
+the parts.
+
+`join()` with `meta=None` means "no file metadata": the result gets an empty dict. The
+constructor does not accept `None`; it raises `TypeError`. A `MultiSegmentWaveform`
+passed as the parts of `MultiChannelWaveform.join()` is read as an iterable of its
+parts, and the channel checks still run.
+
+### Equality
+
+- `Waveform` equality compares the clock (the float64 rule above), the metadata and the
+  samples. A subclass instance equals a `Waveform` with the same values, in either order;
+  the subclass type is not compared.
+- Collection equality compares the metadata and the parts in order. The types must match
+  exactly: a subclass of `MultiSegmentWaveform` never equals `MultiSegmentWaveform`, and
+  collections of different types are never equal. The two rules differ. Both are kept
+  for now; unifying them is a later decision.
+- Checks run at construction only. If a part's clock is later set to a value that
+  `float()` cannot convert, such as `None`, `c == c` is still `True`, because both sides
+  hold the same objects and the identity shortcut skips the values. Comparing `c` with a
+  collection that holds a different part object raises, and comparing the part with
+  itself raises too. A value that `float()` accepts, such as `0` or `nan`, compares by
+  value.
 
 ### The `WaveformLike` protocol
 

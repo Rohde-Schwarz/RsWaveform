@@ -254,6 +254,32 @@ def test_different_clocks_compare_unequal():
     assert Waveform(_samples(), 1e9) != Waveform(_samples(), 2e9)
 
 
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        pytest.param(1_000_000, 1e6, id="int-equals-float"),
+        pytest.param(DefaultClock(1e6), 1e6, id="default-clock-equals-float"),
+        pytest.param(DefaultClock(1e6), 1_000_000, id="default-clock-equals-int"),
+        pytest.param(np.int64(1_000_000), 1_000_000, id="numpy-int-equals-int"),
+        pytest.param(
+            np.float32(0.5), np.float64(0.5), id="float32-exact-equals-float64"
+        ),
+        pytest.param(10**17 + 1, 1e17, id="ints-rounding-to-one-float64-are-equal"),
+    ],
+)
+def test_clocks_with_one_float64_value_make_waveforms_equal(left, right):
+    assert Waveform(_samples(), left) == Waveform(_samples(), right)
+    assert Waveform(_samples(), right) == Waveform(_samples(), left)
+
+
+def test_float32_clock_is_unequal_when_its_float64_value_differs():
+    """``np.float32(1e6 + 0.1)`` stores 1000000.125, not the float64 value 1000000.1."""
+    stored = np.float32(1e6 + 0.1)
+
+    assert Waveform(_samples(), stored) != Waveform(_samples(), 1e6 + 0.1)
+    assert Waveform(_samples(), 1e6 + 0.1) != Waveform(_samples(), stored)
+
+
 def test_different_meta_compares_unequal():
     first = Waveform(_samples(), 1e9, {"comment": "a"})
     second = Waveform(_samples(), 1e9, {"comment": "b"})
