@@ -39,7 +39,15 @@
   are aliases of the same objects and emit no warning. `RsWaveform.Storage` is now
   available at the package root, as the other legacy names already were. Pickles written
   by 0.6.0 still load. Pickles written from now on name the `RsWaveform.legacy` module
-  paths and do not load in 0.6.0 or earlier.
+  paths and do not load in 0.6.0 or earlier. Every name of the 0.6.0 package root
+  stays available, including `META_WV_DEFAULTS`, `META_IQTAR_DEFAULTS` and
+  `_KNOWN_META_KEYS`. Assigning to an old module or to `RsWaveform.ParentStorage`,
+  `LoadInterface`, `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings` still changes
+  what the legacy classes do, as before the move. One difference remains: after writing
+  a name on an old module, `del` restores the value from before the last write instead
+  of removing the name (test tooling relies on this).
+- The deprecation message of `IntegerIndexedProperty` now names
+  `RsWaveform.legacy.IndexedAccessor`.
 
 #### Deprecated
 

@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import io  # noqa: F401 - a name of the 0.6.0 root namespace
 import typing
 import warnings
 from importlib.metadata import PackageNotFoundError, version
+
+import numpy as np  # noqa: F401 - a name of the 0.6.0 root namespace
 
 # The legacy package must come first. It imports the format packages for the default
 # loaders, and those import the legacy base classes back.
 # isort: split
 from . import legacy  # noqa: F401, I001
+
+from ._alias import forward_writes
 
 # isort: split
 # The old module paths keep their submodule attributes (``RsWaveform.storage``) by
@@ -50,6 +55,8 @@ from .legacy import (  # noqa: F401
     SaveInterface,
     Storage,
 )
+from .legacy.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS  # noqa: F401
+from .legacy.rswaveform import _KNOWN_META_KEYS  # noqa: F401
 from .utility.dsp import (
     calculate_par,
     calculate_peak,
@@ -67,6 +74,11 @@ except PackageNotFoundError:
     pass
 
 
+def __dir__() -> list[str]:
+    """List the module names, including the deprecated ``IntegerIndexedProperty``."""
+    return sorted({*globals(), "IntegerIndexedProperty"})
+
+
 def __getattr__(name: str) -> typing.Any:
     """Return the deprecated ``IntegerIndexedProperty`` alias; other names raise.
 
@@ -76,7 +88,7 @@ def __getattr__(name: str) -> typing.Any:
     if name == "IntegerIndexedProperty":
         warnings.warn(
             "RsWaveform.IntegerIndexedProperty is deprecated and will be removed in "
-            "1.0; use RsWaveform.utility.indexed_access.IndexedAccessor instead",
+            "1.0; use RsWaveform.legacy.IndexedAccessor instead",
             DeprecationWarning,
             stacklevel=2,
         )
@@ -114,3 +126,18 @@ __all__ = [
     "WvSpecWarning",
     "IqTarSpecWarning",
 ]
+
+# The legacy classes read these names from their own module now. In 0.6.0 they read
+# them from this namespace, so a write here must reach them too.
+forward_writes(
+    __name__,
+    legacy.rswaveform,
+    (
+        "ParentStorage",
+        "LoadInterface",
+        "SaveInterface",
+        "_KNOWN_META_KEYS",
+        "io",
+        "warnings",
+    ),
+)
