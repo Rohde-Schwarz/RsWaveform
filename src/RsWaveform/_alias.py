@@ -56,11 +56,12 @@ class _AliasModule(types.ModuleType):
     takes about 3 to 4 us (roughly 70 to 130 times). The old paths are meant for
     compatibility, not for hot loops; library code uses ``RsWaveform.legacy``.
 
-    Note for R15 (deprecation of the old paths): the module-level ``__getattr__``
-    that ``forward_to`` installs is never reached, because ``__getattribute__``
-    resolves every name first. R15 must issue the per-name ``DeprecationWarning`` in
-    ``_AliasModule.__getattribute__``, skip the callers that are the import
-    machinery, and decide whether ``vars()`` warns or stays silent.
+    Note for the step that deprecates the old paths: the module-level
+    ``__getattr__`` that ``forward_to`` installs is never reached, because
+    ``__getattribute__`` resolves every name first. The deprecation step must issue
+    the per-name ``DeprecationWarning`` in ``_AliasModule.__getattribute__``, skip
+    the callers that are the import machinery, and decide whether ``vars()`` warns
+    or stays silent.
     """
 
     _alias_target: types.ModuleType
