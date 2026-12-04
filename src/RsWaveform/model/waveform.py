@@ -147,7 +147,12 @@ def _same_array(left: np.ndarray, right: np.ndarray) -> bool:
 
 
 def _same_meta(left: Mapping[Any, Any], right: Mapping[Any, Any]) -> bool:
-    """Return True if both mappings hold the same keys and equal values."""
+    """Return True if both mappings hold the same keys and equal values.
+
+    An identical mapping is equal to itself without comparing its values.
+    """
+    if left is right:
+        return True
     if left.keys() != right.keys():
         return False
     return all(_same_value(left[key], right[key]) for key in left)
@@ -165,8 +170,11 @@ def _same_value(left: object, right: object) -> bool:
     tuples compare only with the same concrete type, which is stricter than ``==``
     for subclasses such as namedtuple. Two float, complex or numpy inexact NaN values
     are equal. Any other value compares with ``==``, which may raise if it does not
-    return a truth value.
+    return a truth value. An identical object is equal to itself without being
+    compared.
     """
+    if left is right:
+        return True
     if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
         return (
             isinstance(left, np.ndarray)

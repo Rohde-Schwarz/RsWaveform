@@ -10,6 +10,8 @@ import copy
 import dataclasses
 import math
 import pickle
+import sys
+from typing import Any
 
 import numpy as np
 import pytest
@@ -295,6 +297,40 @@ def test_waveform_with_nan_samples_equals_itself():
     second = Waveform(samples.copy(), 1e9)
 
     assert first == second
+
+
+def test_cyclic_meta_equals_itself_without_recursing():
+    cyclic: Any = {}
+    cyclic["self"] = cyclic
+    waveform = Waveform(_samples(), 1e9, cyclic)
+
+    assert waveform == waveform
+
+
+def test_distinct_cyclic_meta_raises_recursion_error():
+    first: Any = {}
+    first["self"] = first
+    second: Any = {}
+    second["self"] = second
+    first_waveform = Waveform(_samples(), 1e9, first)
+    second_waveform = Waveform(_samples(), 1e9, second)
+
+    with pytest.raises(RecursionError):
+        assert first_waveform == second_waveform
+
+
+def test_meta_nested_beyond_the_recursion_limit_raises_recursion_error():
+    depth = sys.getrecursionlimit() + 100
+    first: Any = []
+    second: Any = []
+    for _ in range(depth):
+        first = [first]
+        second = [second]
+    first_waveform = Waveform(_samples(), 1e9, {"x": first})
+    second_waveform = Waveform(_samples(), 1e9, {"x": second})
+
+    with pytest.raises(RecursionError):
+        assert first_waveform == second_waveform
 
 
 def test_comparison_with_another_type_is_unequal():
