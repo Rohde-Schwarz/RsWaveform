@@ -10,7 +10,7 @@ import math
 import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, SupportsFloat
+from typing import Any
 
 import numpy as np
 
@@ -65,7 +65,7 @@ class Waveform:
     """
 
     iq: np.ndarray
-    clock: SupportsFloat
+    clock: float | np.floating[Any] | np.integer[Any]
     meta: WaveformMeta = field(default_factory=_empty_meta)
 
     def __post_init__(self) -> None:
