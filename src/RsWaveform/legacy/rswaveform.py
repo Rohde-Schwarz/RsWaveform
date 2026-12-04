@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import typing
 import warnings
+from pathlib import Path
 
 import numpy as np
 
@@ -15,9 +16,6 @@ from .meta import Meta
 from .meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
 from .parent_storage import ParentStorage
 from .save_interface import SaveInterface
-
-if typing.TYPE_CHECKING:
-    from pathlib import Path
 
 # Metadata keywords of the constructor. The defaults cover every Meta property.
 # The other names are written or read by the loaders and savers.

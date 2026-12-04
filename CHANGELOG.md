@@ -24,7 +24,7 @@
 #### Changed
 
 - The `indexedproperty` dependency is dropped. `wf.data` and `wf.meta` use the new
-  `RsWaveform.utility.indexed_access.IndexedAccessor`. Out-of-range keys still raise
+  `RsWaveform.legacy.IndexedAccessor`. Out-of-range keys still raise
   `IndexError`, with a message that includes the index and the number of items.
 - The getter functions behind `wf.data` and `wf.meta` no longer default `index` to `0`.
   Call them with an explicit index.
@@ -34,10 +34,13 @@
   with its submodules, `LoadInterface`, `SaveInterface`, `IndexedAccessor` and
   `IntegerIndexedProperty`) now live in the new package `RsWaveform.legacy`. The old
   import paths (`RsWaveform.storage`, `RsWaveform.parent_storage`, `RsWaveform.meta` and
-  its submodules, `RsWaveform.load_interface`, `RsWaveform.save_interface`,
-  `RsWaveform.utility.indexed_access` and `RsWaveform.utility.integer_indexedproperty`)
-  are aliases of the same objects and emit no warning. `RsWaveform.Storage` is now
-  available at the package root, as the other legacy names already were. Pickles written
+  its submodules, `RsWaveform.load_interface`, `RsWaveform.save_interface` and
+  `RsWaveform.utility.integer_indexedproperty`) are aliases of the same objects and
+  emit no warning. `RsWaveform.utility.indexed_access` was added after 0.6.0 and never
+  released; it also resolves to `RsWaveform.legacy.IndexedAccessor`, only because
+  existing tests import it, and it is no part of the compatibility promise.
+  `RsWaveform.Storage` is now available at the package root, as the other legacy names
+  already were. Pickles written
   by 0.6.0 still load. Pickles written from now on name the `RsWaveform.legacy` module
   paths and do not load in 0.6.0 or earlier. Every name of the 0.6.0 package root
   stays available, including `META_WV_DEFAULTS`, `META_IQTAR_DEFAULTS` and
@@ -47,10 +50,11 @@
   names of the classes, and `unittest.mock.patch` and pytest's `monkeypatch` undo
   exactly as before, in any order. Writes into `vars()` of an old module, such as
   `mock.patch.dict(vars(module), ...)` and `monkeypatch.setitem(vars(module), ...)`,
-  take effect and are restored. Three small differences remain: `vars()` of an old
+  take effect and are restored. Four small differences remain: `vars()` of an old
   module returns a `dict` subclass, not a plain `dict` (`copy.copy` of it gives a
   plain `dict`); it is refreshed on each call, so a dictionary kept from an earlier
-  call does not follow later writes; and the old paths are slower than a plain
+  call does not follow later writes; `type(module).__name__` of an old module is
+  `_AliasModule`, which error messages show; and the old paths are slower than a plain
   module: an attribute read takes about 0.3 microseconds instead of 0.02 (roughly 12
   to 15 times) and `vars()` about 3 to 4 microseconds (roughly 70 to 130 times).
 - The deprecation message of `IntegerIndexedProperty` now names
@@ -67,6 +71,9 @@
 
 #### Fixed
 
+- `typing.get_type_hints` works for the methods of the legacy classes. It raised
+  `NameError` for `Path` before (also in 0.6.0), because the name was imported only for
+  type checkers.
 - Loading an encrypted `.wv` through a `wv.Load` subclass that overrides `_extract_iq` no
   longer logs a warning that the payload is not decrypted. The core cannot tell whether the
   override decrypts, so the message is now a debug record.

@@ -22,7 +22,7 @@ class IntegerIndexedProperty(IndexedAccessor):
         """Warn that the alias is deprecated and create the accessor."""
         warnings.warn(
             "IntegerIndexedProperty is deprecated and will be removed in 1.0; "
-            "use IndexedAccessor from RsWaveform.legacy instead",
+            "use RsWaveform.legacy.IndexedAccessor instead",
             DeprecationWarning,
             stacklevel=2,
         )

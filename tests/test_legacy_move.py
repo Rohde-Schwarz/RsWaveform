@@ -10,12 +10,14 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib
+import inspect
 import io
 import pickle
 import re
 import subprocess
 import sys
 import types
+import typing
 import warnings
 from pathlib import Path
 
@@ -331,6 +333,34 @@ def test_alias_package_keeps_its_old_submodules():
     assert meta.meta_wv.__name__ == "RsWaveform.meta.meta_wv"
     assert meta.meta_wv.MetaWv is legacy_meta.meta_wv.MetaWv
     assert meta.defaults.META_WV_DEFAULTS is legacy_defaults.META_WV_DEFAULTS
+
+
+def test_alias_module_type_is_named_in_error_messages():
+    assert type(_module("RsWaveform.storage")).__name__ == "_AliasModule"
+
+
+def test_the_unreleased_indexed_access_path_resolves_to_the_legacy_class():
+    old = _module("RsWaveform.utility.indexed_access")
+
+    assert old.IndexedAccessor is legacy.IndexedAccessor
+
+
+def test_type_hints_of_the_legacy_classes_resolve():
+    failures = {}
+    for name in legacy.__all__:
+        cls = getattr(legacy, name)
+        if not isinstance(cls, type):
+            continue
+        for member_name, member in vars(cls).items():
+            member = getattr(member, "__func__", member)
+            member = member.fget if isinstance(member, property) else member
+            if not inspect.isfunction(member):
+                continue
+            try:
+                typing.get_type_hints(member)
+            except Exception as error:  # noqa: BLE001 - collected for the message
+                failures[f"{name}.{member_name}"] = repr(error)
+    assert failures == {}
 
 
 # Library code uses the new path #####################################################

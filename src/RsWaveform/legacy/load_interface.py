@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import abc
 import typing
+from pathlib import Path
 
 from .parent_storage import ParentStorage
-
-if typing.TYPE_CHECKING:
-    from pathlib import Path
 
 
 class LoadInterface(abc.ABC):

@@ -1,4 +1,8 @@
-"""Alias of `RsWaveform.legacy.indexed_access`, kept for old imports."""
+"""Alias of `RsWaveform.legacy.indexed_access`.
+
+This path was added after 0.6.0 and never released. It stays only because existing
+tests import it; use `RsWaveform.legacy.IndexedAccessor`.
+"""
 
 import typing
 
