@@ -17,6 +17,12 @@
   Equality compares values and does not raise on arrays, including arrays nested in
   containers; NaN equals NaN in float, complex and numpy inexact values and arrays, and
   lists and tuples are equal only with the same concrete type.
+- Provisional internal `MultiSegmentWaveform` and `MultiChannelWaveform` in
+  `RsWaveform.model`, not exported yet. Both hold a list of `Waveform` parts and file
+  metadata, and they support `len()`, iteration and indexing. Segments may differ in
+  length and clock. Channels must share one length and one clock, compared as float64
+  values; `join()` and the constructor raise `ValueError` on a mismatch. `split()`
+  merges the file metadata into each part, and a key the part already holds wins.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
