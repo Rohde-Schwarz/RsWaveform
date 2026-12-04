@@ -994,7 +994,7 @@ def test_pr_comparison_with_an_unrelated_object_is_false_not_an_error(
 def test_pr_equality_follows_the_waveform_value_rules_for_parts(collection_type):
     """PR: parts compare as Waveform values; a copy of the array is equal."""
     part = make_part()
-    copy = Waveform(iq=part.iq.copy(), clock=part.clock, meta=dict(part.meta))
+    copy = Waveform(iq=part.iq.copy(), clock=part.clock, meta=part.meta.copy())
     assert collection_type([part]) == collection_type([copy])
 
 
