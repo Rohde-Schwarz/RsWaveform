@@ -8,6 +8,7 @@ without a copy, so a change to the caller's array is visible in the waveform.
 
 import math
 import numbers
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -98,6 +99,14 @@ class Waveform:
             and _same_meta(self.meta, other.meta)
             and _same_array(self.iq, other.iq)
         )
+
+    def parts(self) -> "Sequence[Waveform]":
+        """Return the parts of this waveform: a tuple that holds only itself.
+
+        This is the single-part case of ``WaveformLike``; a collection returns one
+        part per segment or channel.
+        """
+        return (self,)
 
     def __repr__(self) -> str:
         """Show the dtype and shape of the samples, not the samples themselves."""
