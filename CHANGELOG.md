@@ -16,7 +16,8 @@
   rejected), `clock` (finite and above zero, stored as given) and `meta` (a dict).
   Equality compares values and does not raise on arrays, including arrays nested in
   containers; NaN equals NaN in float, complex and numpy inexact values and arrays, and
-  lists and tuples are equal only with the same concrete type.
+  lists and tuples are equal only with the same concrete type. Clocks compare as float64
+  values, `float(a) == float(b)`, the same rule as the channel check.
 - Provisional internal `MultiSegmentWaveform` and `MultiChannelWaveform` in
   `RsWaveform.model`, not exported yet. Both hold a list of `Waveform` parts and file
   metadata, and they support `len()`, iteration and indexing. Segments may differ in
