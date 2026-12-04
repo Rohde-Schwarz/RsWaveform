@@ -4,10 +4,11 @@ Sources: ADR 0001 ("The lean model"), the plan sections "Target model (0.7.0)",
 "Decisions (fixed)" and "Decisions (confirmed by user)", the plan addendum, and the
 legacy clock contract (``require_clock``, ``DefaultClock``, ``warn_default_clock``).
 
-The tests use only the public interface:
-``from RsWaveform.model.waveform import Waveform`` with the fields ``iq``, ``clock``
-and ``meta``. Error messages are matched on key words only, because the spec fixes
-the exception types but not the wording.
+The file uses the public interface plus the legacy savers and loaders for integration
+tests: ``from RsWaveform.model.waveform import Waveform`` with the fields ``iq``,
+``clock`` and ``meta``, and ``wv``, ``iqtar`` and ``RsWaveform`` for the round trips.
+Error messages are matched on key words only, because the spec fixes the exception
+types but not the wording.
 
 Points where the spec is silent or open are marked ``SPEC-AMBIGUOUS`` in a comment.
 """
@@ -273,7 +274,7 @@ def test_bad_clock_raises_value_error(clock):
         Waveform(_iq(), bad)
 
 
-def test_a_bad_clock_does_not_depend_on_the_iq_being_valid():
+def test_bad_clock_raises_when_meta_is_given():
     # The clock is checked even when meta is given and iq is fine.
     bad: Any = float("nan")
     with pytest.raises(ValueError, match="(?i)clock"):
@@ -676,8 +677,7 @@ EQUALITY_CASES = [
 def test_equality_is_by_value_and_never_raises(build, expected):
     first, second = build()
     result = _eq(first, second)
-    assert isinstance(result, (bool, np.bool_))
-    assert bool(result) is expected
+    assert result is expected
 
 
 @pytest.mark.parametrize(("build", "expected"), EQUALITY_CASES)
