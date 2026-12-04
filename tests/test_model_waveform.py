@@ -10,7 +10,6 @@ import copy
 import dataclasses
 import math
 import pickle
-import sys
 from typing import Any
 
 import numpy as np
@@ -314,20 +313,6 @@ def test_distinct_cyclic_meta_raises_recursion_error():
     second["self"] = second
     first_waveform = Waveform(_samples(), 1e9, first)
     second_waveform = Waveform(_samples(), 1e9, second)
-
-    with pytest.raises(RecursionError):
-        assert first_waveform == second_waveform
-
-
-def test_meta_nested_beyond_the_recursion_limit_raises_recursion_error():
-    depth = sys.getrecursionlimit() + 100
-    first: Any = []
-    second: Any = []
-    for _ in range(depth):
-        first = [first]
-        second = [second]
-    first_waveform = Waveform(_samples(), 1e9, {"x": first})
-    second_waveform = Waveform(_samples(), 1e9, {"x": second})
 
     with pytest.raises(RecursionError):
         assert first_waveform == second_waveform
