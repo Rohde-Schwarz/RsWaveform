@@ -61,13 +61,16 @@ Three mutable dataclasses in a new `RsWaveform.model` package:
 @dataclass
 class Waveform:              # one segment, the common case
     iq: np.ndarray           # 1-D complex
-    clock: float             # sample rate, finite and > 0
+    clock: float | np.floating | np.integer  # sample rate, finite and > 0 (runtime check is authoritative)
     meta: WaveformMeta = field(default_factory=dict)
 
 class MultiSegmentWaveform(_WaveformCollection): ...  # sequential segments
 class MultiChannelWaveform(_WaveformCollection): ...   # parallel channels
 ```
 
+- `Waveform.clock` is validated (a real number, finite and above zero) but stored as
+  given, so its type is kept. For example, the `DefaultClock` of the legacy meta
+  defaults stays a `DefaultClock`, which the savers use to warn that no clock was set.
 - `_WaveformCollection` holds the shared logic: `parts()`, `split()`, sequence access,
   the metadata merge and the `join()` classmethod.
 - Segments and channels are separate types because their rules differ. Segment lengths

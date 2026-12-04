@@ -11,6 +11,12 @@
   the legacy `level_offs` and `marker_mode_1` to `marker_mode_4` keys are still accepted
   when mapping from `Meta`. `level_offs` may also be spelled `level offs`; as in the
   saver, `level_offs` takes precedence when its key is present.
+- Provisional internal `Waveform` dataclass in `RsWaveform.model`, not exported yet: one
+  segment with `iq` (a 1-D complex array, kept without a copy; masked arrays are
+  rejected), `clock` (finite and above zero, stored as given) and `meta` (a dict).
+  Equality compares values and does not raise on arrays, including arrays nested in
+  containers; NaN equals NaN in float, complex and numpy inexact values and arrays, and
+  lists and tuples are equal only with the same concrete type.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
