@@ -48,9 +48,9 @@ class Waveform:
     only when they have the same concrete type, which is stricter than ``==`` for
     subclasses such as namedtuple. Other meta values compare with ``==``; if that
     comparison does not return a single truth value, equality raises. Comparing two
-    distinct cyclic structures, or meta nested deeper than the recursion limit, raises
-    ``RecursionError``. Comparing large object arrays in meta is slow (about 1 s for
-    10**6 elements); meta is meant for metadata, not bulk data.
+    distinct cyclic structures raises ``RecursionError``. Comparing large object arrays
+    in meta is slow (about 1 s for 10**6 elements); meta is meant for metadata, not
+    bulk data.
 
     Equality ignores the complex dtype when the values are equal: a ``complex64``
     and a ``complex128`` array with the same samples compare equal. Code and tests
