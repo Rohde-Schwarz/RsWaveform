@@ -37,6 +37,11 @@ def _part(count: int = 4, clock: Any = 1e6, offset: int = 0, meta=None) -> Wavef
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
 def test_fields_are_parts_and_meta_in_this_order(collection):
+    """Provisional implementation choice: the field names and their order.
+
+    The ADR does not fix the attribute names beyond the plan's ``parts_`` and ``meta``.
+    This pins the current layout; the test may change with the layout.
+    """
     assert [field.name for field in dataclasses.fields(collection)] == [
         "parts_",
         "meta",
@@ -76,6 +81,11 @@ def test_a_single_part_is_accepted(collection):
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
 def test_a_tuple_of_parts_is_rejected(collection):
+    """Provisional implementation choice: ``parts_`` must be a list.
+
+    The plan types the field as a list. A tuple is refused here, not converted; a
+    later change may accept any sequence and would change this test.
+    """
     with pytest.raises(TypeError, match="parts_"):
         collection((_part(),))
 
@@ -185,6 +195,40 @@ def test_segments_do_not_check_the_clock_or_length_of_other_parts():
     MultiSegmentWaveform([_part(4, np.float32(1e6)), _part(4, 1e6 + 0.1)])
 
 
+def test_integer_clocks_that_round_to_one_float64_are_accepted_by_the_channel_rule():
+    """Known disagreement, provisional: the channel rule compares float64 values.
+
+    ``10**17 + 1`` rounds to the same float64 as ``1e17``, so the channel rule accepts
+    the pair. The rule must be unified with ``Waveform.__eq__`` before R11; see the
+    ``MultiChannelWaveform`` docstring.
+    """
+    channels = MultiChannelWaveform([_part(4, 10**17 + 1), _part(4, 1e17)])
+
+    assert len(channels) == 2
+
+
+def test_waveform_equality_keeps_integer_clocks_above_2_53_apart():
+    """Known disagreement, provisional: ``Waveform.__eq__`` compares the exact values.
+
+    This is the other side of the pair in the test above: the waveforms built from
+    these clocks are unequal, although the channel rule accepts them.
+    """
+    assert _part(4, 10**17 + 1) != _part(4, 1e17)
+
+
+def test_float32_clock_rule_disagrees_with_waveform_equality():
+    """Known disagreement, provisional, in the other direction.
+
+    The channel rule rejects ``np.float32(1e6 + 0.1)`` next to ``1e6 + 0.1``, but
+    ``Waveform.__eq__`` (numpy weak promotion) reports the two clocks as equal.
+    """
+    stored = np.float32(1e6 + 0.1)
+
+    assert _part(4, stored) == _part(4, 1e6 + 0.1)
+    with pytest.raises(ValueError, match="clock"):
+        MultiChannelWaveform([_part(4, stored), _part(4, 1e6 + 0.1)])
+
+
 # --------------------------------------------------------------------------- #
 # join(): the receiving class, the parts and the metadata
 # --------------------------------------------------------------------------- #
@@ -275,6 +319,20 @@ def test_index_access_returns_the_part_and_negative_indices_count_from_the_end(
 
     assert built[0] is parts[0]
     assert built[-1] is parts[1]
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_a_bool_index_is_rejected_with_type_error(collection):
+    """A bool is an int in Python, but it is not a valid index here.
+
+    Bool indices are removed in 1.0, so they are refused now.
+    """
+    built = collection.join([_part(offset=0), _part(offset=5)])
+
+    with pytest.raises(TypeError, match="bool"):
+        built[True]
+    with pytest.raises(TypeError, match="bool"):
+        built[False]
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
@@ -384,6 +442,70 @@ def test_split_does_not_change_the_collection():
     assert (list(built.parts_), dict(built.meta), built[0].meta) == before
     assert built.meta is not None
     assert "comment" not in built[0].meta
+
+
+def test_split_shares_nested_metadata_values_with_the_collection():
+    """The merge is shallow: nested values are the same objects, not copies."""
+    table: list[int] = [1, 2]
+    built = MultiSegmentWaveform.join([_part()], {"table": table})
+
+    piece = built.split()[0]
+    piece.meta["table"].append(3)
+
+    assert piece.meta["table"] is table
+    assert table == [1, 2, 3]
+    assert built.meta["table"] is table
+
+
+def test_split_shares_nested_values_of_the_part_metadata_too():
+    """A nested value of the part's own meta is shared with the split piece."""
+    nested: dict[str, int] = {"gain": 1}
+    part = _part(meta={"settings": nested})
+    built = MultiSegmentWaveform.join([part], {"comment": "file"})
+
+    piece = built.split()[0]
+    piece.meta["settings"]["gain"] = 2
+
+    assert part.meta["settings"]["gain"] == 2
+    assert nested["gain"] == 2
+
+
+def test_split_returns_plain_waveforms_for_a_subclass_part():
+    class TaggedWaveform(Waveform):
+        """A subclass of the model that adds nothing for this test."""
+
+    part = TaggedWaveform(_iq(), 1e6, {"comment": "tagged"})
+    built = MultiSegmentWaveform.join([part])
+
+    piece = built.split()[0]
+
+    assert type(piece) is Waveform
+    assert built.parts()[0] is part
+    assert type(built.parts()[0]) is TaggedWaveform
+
+
+def test_join_of_parts_and_meta_round_trips_to_an_equal_collection():
+    built = MultiSegmentWaveform.join(
+        [_part(offset=1), _part(offset=2)], {"comment": "f"}
+    )
+
+    rebuilt = MultiSegmentWaveform.join(built.parts(), built.meta)
+
+    assert rebuilt == built
+
+
+def test_join_of_split_parts_does_not_round_trip_to_the_original():
+    """The merged file keys stay on the parts, so the rebuilt parts differ."""
+    built = MultiSegmentWaveform.join(
+        [_part(offset=1), _part(offset=2)], {"comment": "f"}
+    )
+
+    rebuilt = MultiSegmentWaveform.join(built.split(), built.meta)
+
+    assert rebuilt != built
+    assert rebuilt.meta == built.meta
+    assert rebuilt[0].meta == {"comment": "f"}
+    assert built[0].meta == {}
 
 
 def test_split_with_no_file_metadata_gives_equal_parts():

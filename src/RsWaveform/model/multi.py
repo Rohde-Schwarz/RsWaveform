@@ -37,10 +37,10 @@ class _WaveformCollection:
 
     The constructor checks the parts and the metadata. It raises ``TypeError`` if
     ``parts_`` is not a list, if a part is not a ``Waveform``, or if ``meta`` is not a
-    dict. It raises ``ValueError`` if ``parts_`` is empty, and the subclass rules of
-    the parts (see ``MultiChannelWaveform``). ``join()`` builds the collection through
-    the same constructor. The checks run once, when the collection is built; later
-    changes to ``parts_`` or to a part are not checked.
+    dict. It raises ``ValueError`` if ``parts_`` is empty or the parts break the rules
+    of the subclass. ``join()`` builds the collection through the same constructor. The
+    checks run once, when the collection is built; later changes to ``parts_`` or to a
+    part are not checked.
 
     Equality compares the file metadata and the parts in order, with the equality of
     ``Waveform``. Collections of different types are never equal, even with the same
@@ -90,17 +90,27 @@ class _WaveformCollection:
     def parts(self) -> Sequence[Waveform]:
         """Return the parts in order, as stored: their metadata is not merged.
 
-        The sequence is a new tuple that holds the same part objects.
+        The sequence is a new tuple that holds the same part objects, so a
+        ``Waveform`` subclass instance comes back as that subclass.
         """
         return tuple(self.parts_)
 
     def split(self) -> list[Waveform]:
-        """Return one ``Waveform`` per part, with the file metadata merged into it.
+        """Return one plain ``Waveform`` per part, with the file metadata merged in.
 
-        Each returned part has its own metadata dict: the file metadata with the
-        part's own keys on top, so a key the part already holds wins. The samples and
-        the clock objects are the same objects as in the collection, without a copy.
+        The merge is shallow. Each returned part gets a new top-level dict that holds
+        the file metadata, with the part's own keys on top, so a key the part already
+        holds wins. Nested values (lists, dicts, arrays) are not copied: a returned
+        part shares them with the collection's metadata and with the part's own
+        metadata, and changing one changes all of them.
+
+        The samples and the clock objects are the same objects as in the collection.
+        Each returned object is a ``Waveform``, even when the part was a subclass.
         The collection itself does not change.
+
+        Round trip: ``join(c.parts(), c.meta)`` rebuilds a collection equal to ``c``.
+        ``join(c.split(), c.meta)`` does not: the merged file keys stay on the parts,
+        so its parts differ from the original parts.
         """
         return [
             Waveform(part.iq, part.clock, {**self.meta, **part.meta})
@@ -119,8 +129,12 @@ class _WaveformCollection:
         """Return the part at ``index``.
 
         Negative indices count from the end. An index out of range raises
-        ``IndexError``. Only an integer index is part of the contract.
+        ``IndexError``. A ``bool`` index raises ``TypeError``; bool indices are
+        removed in 1.0. Only an integer index is part of the contract: a slice
+        currently returns a list of parts, and that behavior is not promised.
         """
+        if isinstance(index, bool):
+            raise TypeError("index must be an int, not bool")
         return self.parts_[index]
 
     def __eq__(self, other: object) -> bool:
@@ -148,6 +162,14 @@ class MultiChannelWaveform(_WaveformCollection):
     value is equal to the others. A float32 clock is compared with the float64 value it
     stores: ``np.float32(1e6 + 0.1)`` stores 1000000.125, so it is not equal to the
     Python float ``1e6 + 0.1``.
+
+    The channel rule and ``Waveform.__eq__`` disagree, in both directions, and this is
+    open. ``Waveform.__eq__`` compares clocks with ``==``. Under numpy's weak promotion
+    ``np.float32(1e6 + 0.1) == 1e6 + 0.1`` is True, so two waveforms the channel rule
+    keeps apart compare equal. An integer above 2**53 is the other way round: ``10**17
+    + 1`` and ``1e17`` round to the same float64, so the channel rule accepts them,
+    while ``10**17 + 1 == 1e17`` is False in Python, so the waveforms compare unequal.
+    The rule must be unified before the public API (R11).
 
     The constructor and ``join()`` raise ``ValueError`` when a channel differs from the
     first channel in length or clock. The message names the channel index. The first
