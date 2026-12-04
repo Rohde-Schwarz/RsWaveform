@@ -28,6 +28,10 @@
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
+- Internal `RsWaveform._legacy_view.legacy_view`, not used by other code yet: builds the
+  legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
+  or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
+  objects are built through the typed-meta mapping.
 
 #### Changed
 
