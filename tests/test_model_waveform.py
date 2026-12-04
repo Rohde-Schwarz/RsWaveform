@@ -82,7 +82,7 @@ def test_accepts_an_empty_one_dimensional_array():
 def test_accepts_positive_finite_real_clocks(clock):
     waveform = Waveform(_samples(), clock)
 
-    assert waveform.clock == pytest.approx(float(clock))
+    assert waveform.clock is clock
 
 
 def test_default_clock_is_stored_as_the_same_object():
