@@ -336,7 +336,7 @@ def test_given_meta_keeps_all_keys_and_values_including_unknown_keys():
 def test_given_meta_array_values_are_preserved():
     control = np.array([1, 2, 3])
     waveform = Waveform(_iq(), 1e6, {"control_list": control})
-    assert np.array_equal(waveform.meta["control_list"], control)
+    assert np.array_equal(np.asarray(waveform.meta["control_list"]), control)
 
 
 def test_meta_is_mutable_after_construction():
