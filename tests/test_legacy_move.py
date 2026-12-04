@@ -21,6 +21,8 @@ import pytest
 
 import RsWaveform
 from RsWaveform import legacy
+from RsWaveform.legacy import meta as legacy_meta
+from RsWaveform.legacy.meta import defaults as legacy_defaults
 from RsWaveform.legacy.meta.meta_base import MetaBase
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -286,7 +288,7 @@ def test_new_name_written_through_an_alias_is_removed_again(monkeypatch):
     import RsWaveform.parent_storage as old
 
     monkeypatch.setattr(old, "extra_name", 5, raising=False)
-    assert legacy.parent_storage.extra_name == 5
+    assert vars(legacy.parent_storage)["extra_name"] == 5
     monkeypatch.undo()
     assert not hasattr(legacy.parent_storage, "extra_name")
 
@@ -294,7 +296,7 @@ def test_new_name_written_through_an_alias_is_removed_again(monkeypatch):
 def test_deleting_a_name_that_was_not_written_deletes_it_from_the_target():
     import RsWaveform.parent_storage as old
 
-    legacy.parent_storage.temporary_name = 1
+    vars(legacy.parent_storage)["temporary_name"] = 1
     del old.temporary_name
     assert not hasattr(legacy.parent_storage, "temporary_name")
     assert not hasattr(old, "temporary_name")
@@ -316,8 +318,8 @@ def test_alias_package_keeps_its_old_submodules():
     from RsWaveform import meta
 
     assert meta.meta_wv.__name__ == "RsWaveform.meta.meta_wv"
-    assert meta.meta_wv.MetaWv is legacy.meta.meta_wv.MetaWv
-    assert meta.defaults.META_WV_DEFAULTS is legacy.meta.defaults.META_WV_DEFAULTS
+    assert meta.meta_wv.MetaWv is legacy_meta.meta_wv.MetaWv
+    assert meta.defaults.META_WV_DEFAULTS is legacy_defaults.META_WV_DEFAULTS
 
 
 # Library code uses the new path #####################################################
@@ -472,7 +474,7 @@ def test_060_pickles_load_as_the_legacy_classes():
     assert type(load("rswaveform")) is legacy.RsWaveform
     assert type(load("iqw")) is legacy.Iqw
     assert type(load("iqtar")) is legacy.IqTar
-    assert type(load("meta").clock) is legacy.meta.defaults.DefaultClock
+    assert type(load("meta").clock) is legacy_defaults.DefaultClock
 
 
 def test_loaded_060_waveform_still_works():

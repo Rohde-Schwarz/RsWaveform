@@ -74,7 +74,7 @@ def forward_to(
         (_AliasModule,),
         {"_alias_target": target, "_alias_overrides": {}},
     )
-    module.__all__ = list(  # ty: ignore[unresolved-attribute]
+    module.__dict__["__all__"] = list(
         getattr(target, "__all__", None)
         or [name for name in vars(target) if not name.startswith("_")]
     )
