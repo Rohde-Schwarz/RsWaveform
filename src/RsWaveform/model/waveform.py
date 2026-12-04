@@ -51,10 +51,11 @@ class Waveform:
     that depend on the dtype must check ``iq.dtype`` themselves.
 
     Raises:
-        TypeError: If ``iq`` is not a numpy array or is not complex, if ``clock`` is
-            not a real number, or if ``meta`` is not a dict.
-        ValueError: If ``iq`` is not one-dimensional, or if ``clock`` is not finite
-            or not greater than zero.
+        TypeError: If ``iq`` is not a numpy array or is not complex, or if ``meta``
+            is not a dict.
+        ValueError: If ``iq`` is not one-dimensional, or if ``clock`` is not a real
+            number, is not finite or is not greater than zero. The check follows the
+            legacy ``require_clock``.
     """
 
     iq: np.ndarray
@@ -107,7 +108,7 @@ def _check_clock(clock: object) -> None:
     The value is checked, not converted: the caller keeps the object it gave.
     """
     if isinstance(clock, bool) or not isinstance(clock, numbers.Real):
-        raise TypeError(f"clock must be a real number, got {type(clock).__name__}")
+        raise ValueError(f"clock must be a finite number above zero, got {clock!r}")
     try:
         number = float(clock)
     except OverflowError as exc:

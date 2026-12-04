@@ -208,9 +208,9 @@ def test_rejects_non_finite_clock(clock):
         Waveform(_samples(), clock)
 
 
-@pytest.mark.parametrize("clock", ["1e9", None, True, 1 + 2j])
-def test_rejects_clock_that_is_not_a_real_number(clock):
-    with pytest.raises(TypeError, match="clock must be a real number"):
+@pytest.mark.parametrize("clock", ["1e9", b"1e9", None, [1e9], 1 + 2j, True, False])
+def test_rejects_clock_that_is_not_a_real_number_with_value_error(clock):
+    with pytest.raises(ValueError, match="clock must be a finite number above zero"):
         Waveform(_samples(), clock)
 
 
