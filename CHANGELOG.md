@@ -47,9 +47,12 @@
   names of the classes, and `unittest.mock.patch` and pytest's `monkeypatch` undo
   exactly as before, in any order. Writes into `vars()` of an old module, such as
   `mock.patch.dict(vars(module), ...)` and `monkeypatch.setitem(vars(module), ...)`,
-  take effect and are restored. Two small differences remain: `vars()` of an old
-  module returns a `dict` subclass, not a plain `dict`, and it is refreshed on each
-  call, so a dictionary kept from an earlier call does not follow later writes.
+  take effect and are restored. Three small differences remain: `vars()` of an old
+  module returns a `dict` subclass, not a plain `dict` (`copy.copy` of it gives a
+  plain `dict`); it is refreshed on each call, so a dictionary kept from an earlier
+  call does not follow later writes; and the old paths are slower than a plain
+  module: an attribute read takes about 0.3 microseconds instead of 0.02 (roughly 12
+  to 15 times) and `vars()` about 3 to 4 microseconds (roughly 70 to 130 times).
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
 

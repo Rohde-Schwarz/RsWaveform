@@ -8,16 +8,22 @@ patching them.
 
 from __future__ import annotations
 
+import _thread
 import builtins
+import contextlib
 import copy
 import dis
+import functools
 import importlib
 import io
 import multiprocessing
+import os
 import pickle
+import runpy
 import sys
 import threading
 import types
+import typing
 import warnings
 from pathlib import Path
 from unittest import mock
@@ -660,6 +666,154 @@ def test_reload_does_not_write_helper_names_to_the_target():
 
     assert not {"forward_to", "_target"} & set(vars(legacy.storage))
     assert not {"typing", "forward_to", "_target"} & set(vars(old))
+
+
+# Edge cases of the namespace view ###################################################
+
+
+@contextlib.contextmanager
+def _without_getframe():
+    """Remove ``sys._getframe`` and put it back, whatever happens."""
+    saved = sys._getframe
+    del sys._getframe
+    try:
+        yield
+    finally:
+        sys._getframe = saved
+
+
+def test_vars_gives_the_view_without_sys_getframe():
+    old = _module("RsWaveform.parent_storage")
+
+    with _without_getframe():
+        namespace = vars(old)
+
+    assert type(namespace) is not dict
+    assert namespace["ParentStorage"] is legacy.ParentStorage
+    assert hasattr(sys, "_getframe")
+
+
+def test_dict_access_without_a_python_caller_gives_the_view():
+    # A C function started as a thread has no Python frame below the alias.
+    old = _module("RsWaveform.parent_storage")
+    done = _thread.allocate_lock()
+    done.acquire()
+    # Only C functions run: ``getattr`` has no Python frame below it. If it raises,
+    # the lock is never released and the test fails after the timeout.
+    steps = [
+        functools.partial(getattr, old, "__dict__"),
+        functools.partial(done.release),
+    ]
+    _thread.start_new_thread(tuple, (map(functools.partial.__call__, steps),))
+    assert done.acquire(timeout=10)
+
+
+def test_namespace_copy_is_a_plain_dict_that_is_not_tied_to_the_alias():
+    old = _module("RsWaveform.parent_storage")
+    plain = types.ModuleType("plain")
+
+    for module in (plain, old):
+        duplicate = copy.copy(vars(module))
+        assert type(duplicate) is dict
+        assert duplicate == vars(module)
+    duplicate = copy.copy(vars(old))
+    duplicate[DATETIME] = "copy only"
+    duplicate["copy_only_name"] = 1
+
+    assert legacy.parent_storage.datetime is not duplicate[DATETIME]
+    assert not hasattr(legacy.parent_storage, "copy_only_name")
+    assert vars(old).__reduce__()[0] is dict
+
+
+def test_namespace_deepcopy_fails_like_the_namespace_of_a_plain_module():
+    old = _module("RsWaveform.parent_storage")
+    plain = types.ModuleType("plain")
+    setattr(plain, "os", os)  # noqa: B010 - a module among the names, as in 0.6.0
+
+    with pytest.raises(TypeError) as plain_error:
+        copy.deepcopy(vars(plain))
+    with pytest.raises(TypeError) as alias_error:
+        copy.deepcopy(vars(old))
+
+    assert str(alias_error.value) == str(plain_error.value)
+
+
+def test_namespace_accepts_a_key_that_is_not_a_string():
+    old = _module("RsWaveform.parent_storage")
+    namespace: typing.Any = vars(old)
+    saved = dict(namespace)
+
+    try:
+        namespace[1] = 2
+        assert namespace[1] == 2
+        assert namespace is vars(old)
+        assert 1 in vars(old)
+        assert 1 not in vars(legacy.parent_storage)
+        assert namespace.pop(1) == 2
+        namespace[3] = 4
+        namespace.clear()
+        assert 3 not in vars(old)
+        assert not hasattr(legacy.parent_storage, "ParentStorage")
+    finally:
+        namespace.pop(1, None)
+        namespace.pop(3, None)
+        namespace.update(saved)
+    assert legacy.parent_storage.ParentStorage is legacy.ParentStorage
+    assert dict(vars(old)) == saved
+
+
+# ``forward_to`` outside the import system and the import machinery check ############
+
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules:RuntimeWarning")
+def test_alias_module_runs_under_runpy_without_being_in_sys_modules():
+    namespace = runpy.run_module("RsWaveform.storage", run_name="not_in_sys_modules")
+
+    assert namespace["__getattr__"]("Storage") is legacy.Storage
+    with pytest.raises(AttributeError, match="no_such_name"):
+        namespace["__getattr__"]("no_such_name")
+    assert sys.modules["RsWaveform.storage"] is _module("RsWaveform.storage")
+    assert vars(_module("RsWaveform.storage"))["Storage"] is legacy.Storage
+
+
+def _namespace_seen_from(filename: str) -> typing.Any:
+    """Run ``alias.__dict__`` in code that claims to come from ``filename``."""
+    scope: dict[str, typing.Any] = {"alias": _module("RsWaveform.parent_storage")}
+    exec(compile("seen = alias.__dict__", filename, "exec"), scope)  # noqa: S102
+    return scope["seen"]
+
+
+def test_a_user_file_named_like_importlib_gets_the_view(tmp_path):
+    folder = tmp_path / "importlib_helpers"
+    folder.mkdir()
+    path = folder / "_bootstrap_user.py"
+    path.write_text("seen = alias.__dict__\n", encoding="utf-8")
+    scope = {"alias": _module("RsWaveform.parent_storage")}
+
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)  # noqa: S102
+
+    assert type(scope["seen"]) is not dict
+    assert scope["seen"] is vars(_module("RsWaveform.parent_storage"))
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "<frozen importlib._bootstrap>",
+        "<frozen importlib._bootstrap_external>",
+        str(Path(importlib.__file__).parent / "_bootstrap_external.py"),
+    ],
+)
+def test_the_files_of_importlib_get_the_real_namespace(filename):
+    assert type(_namespace_seen_from(filename)) is dict
+
+
+def test_reload_still_gets_the_real_namespace_from_importlib():
+    old = _module("RsWaveform.parent_storage")
+
+    importlib.reload(old)
+
+    assert "forward_to" not in vars(legacy.parent_storage)
 
 
 # The forwarded root names cannot drift ##############################################

@@ -12,6 +12,8 @@ The same goes for a few names of the package root, see ``forward_writes``.
 
 from __future__ import annotations
 
+import importlib
+import os
 import sys
 import threading
 import types
@@ -46,7 +48,19 @@ class _AliasModule(types.ModuleType):
 
     The difference left: the view is a ``dict`` subclass, not a plain ``dict``, and
     it holds a copy of the names, so it is not the namespace that module code uses
-    as ``globals()``.
+    as ``globals()``. ``copy.copy`` of the view gives a plain ``dict`` that is no
+    longer tied to the alias.
+
+    Cost: every attribute read goes through Python code. It takes about 0.3 us
+    instead of 0.02 us on a plain module (roughly 12 to 15 times), and ``vars()``
+    takes about 3 to 4 us (roughly 70 to 130 times). The old paths are meant for
+    compatibility, not for hot loops; library code uses ``RsWaveform.legacy``.
+
+    Note for R15 (deprecation of the old paths): the module-level ``__getattr__``
+    that ``forward_to`` installs is never reached, because ``__getattribute__``
+    resolves every name first. R15 must issue the per-name ``DeprecationWarning`` in
+    ``_AliasModule.__getattribute__``, skip the callers that are the import
+    machinery, and decide whether ``vars()`` warns or stays silent.
     """
 
     _alias_target: types.ModuleType
@@ -96,15 +110,33 @@ def _is_own_submodule(alias: types.ModuleType, name: str, value: typing.Any) -> 
     return module is not None and value is module
 
 
+_IMPORTLIB_DIRECTORY = os.path.dirname(importlib.__file__ or "")
+_IMPORTLIB_FILES = frozenset(
+    os.path.normcase(path)
+    for path in (
+        "<frozen importlib._bootstrap>",
+        "<frozen importlib._bootstrap_external>",
+        os.path.join(_IMPORTLIB_DIRECTORY, "_bootstrap.py"),
+        os.path.join(_IMPORTLIB_DIRECTORY, "_bootstrap_external.py"),
+    )
+)
+
+
 def _asked_by_import_machinery() -> bool:
     """Tell whether the caller of ``__dict__`` is importlib, which runs module code.
 
     ``importlib.reload`` executes the module code in ``module.__dict__``. That code
     must assign into the real namespace, not into the view (which forwards writes to
-    the target), so the import machinery gets the real one.
+    the target), so the import machinery gets the real one. Only the frozen and the
+    real files of ``importlib._bootstrap`` and ``importlib._bootstrap_external``
+    count. Without a Python caller or without ``sys._getframe`` the answer is no,
+    which gives the view, the safe default.
     """
-    filename = sys._getframe(2).f_code.co_filename
-    return "importlib" in filename and "_bootstrap" in filename
+    try:
+        filename = sys._getframe(2).f_code.co_filename
+    except (AttributeError, ValueError):
+        return False
+    return os.path.normcase(filename) in _IMPORTLIB_FILES
 
 
 def _real_namespace(alias: types.ModuleType) -> dict[str, typing.Any]:
@@ -126,12 +158,23 @@ class _AliasNamespace(dict[str, typing.Any]):
     def _lock(self) -> threading.RLock:
         return type(self._alias)._alias_lock
 
-    def _forwards_to_target(self, name: str, value: typing.Any) -> bool:
-        return not name.startswith("__") and not _is_own_submodule(
-            self._alias, name, value
+    def _forwards_to_target(self, name: typing.Any, value: typing.Any) -> bool:
+        """Tell whether a pair belongs to the target (a public string name)."""
+        return (
+            isinstance(name, str)
+            and not name.startswith("__")
+            and not _is_own_submodule(self._alias, name, value)
         )
 
-    def __setitem__(self, name: str, value: typing.Any) -> None:
+    def __copy__(self) -> dict[str, typing.Any]:
+        """Return a plain ``dict`` that is not tied to the alias."""
+        return dict(self)
+
+    def __reduce__(self) -> tuple[typing.Any, ...]:
+        """Reduce to a plain ``dict``, as the namespace of a plain module does."""
+        return (dict, (dict(self),))
+
+    def __setitem__(self, name: typing.Any, value: typing.Any) -> None:
         """Write the name to the target, or to the alias for a dunder."""
         with self._lock():
             if self._forwards_to_target(name, value):
@@ -140,7 +183,7 @@ class _AliasNamespace(dict[str, typing.Any]):
                 _real_namespace(self._alias)[name] = value
             super().__setitem__(name, value)
 
-    def __delitem__(self, name: str) -> None:
+    def __delitem__(self, name: typing.Any) -> None:
         """Delete the name from the target, or from the alias for a dunder."""
         with self._lock():
             _refresh(self._alias)
@@ -197,7 +240,7 @@ class _AliasNamespace(dict[str, typing.Any]):
         with self._lock():
             _refresh(self._alias)
             for name, value in list(self.items()):
-                if self._forwards_to_target(name, value):
+                if self._forwards_to_target(name, value) or not isinstance(name, str):
                     del self[name]
 
 
@@ -217,7 +260,9 @@ def _refresh(alias: _AliasModule) -> None:
     current = {
         name: value
         for name, value in real
-        if name.startswith("__") or _is_own_submodule(alias, name, value)
+        if not isinstance(name, str)
+        or name.startswith("__")
+        or _is_own_submodule(alias, name, value)
     }
     for name, value in list(vars(target).items()):
         if (
@@ -251,24 +296,6 @@ def forward_to(
 
     Running it again (``importlib.reload``) keeps the module type.
     """
-    module = sys.modules[alias_name]
-    if not isinstance(module, _AliasModule):
-        module.__class__ = cls = type(
-            "_AliasModule",
-            (_AliasModule,),
-            {"_alias_target": target, "_alias_lock": threading.RLock()},
-        )
-        cls._alias_namespace = _AliasNamespace(typing.cast("_AliasModule", module))
-    real = _real_namespace(module)
-    for name, value in list(real.items()):
-        if not name.startswith("__") and value is not sys.modules.get(
-            f"{alias_name}.{name}"
-        ):
-            del real[name]
-    real["__all__"] = list(
-        getattr(target, "__all__", None)
-        or [name for name in list(vars(target)) if not name.startswith("_")]
-    )
 
     def module_getattr(name: str) -> typing.Any:
         if not name.startswith("__"):
@@ -278,6 +305,30 @@ def forward_to(
                 pass
         raise AttributeError(f"module {alias_name!r} has no attribute {name!r}")
 
+    module = sys.modules.get(alias_name)
+    if module is None:
+        # The code runs outside the import system (``runpy.run_module``): there is no
+        # module to turn into an alias, so only the plain ``__getattr__`` remains.
+        return module_getattr
+    if not isinstance(module, _AliasModule):
+        module.__class__ = cls = type(
+            "_AliasModule",
+            (_AliasModule,),
+            {"_alias_target": target, "_alias_lock": threading.RLock()},
+        )
+        cls._alias_namespace = _AliasNamespace(typing.cast("_AliasModule", module))
+    real = _real_namespace(module)
+    for name, value in list(real.items()):
+        if (
+            isinstance(name, str)
+            and not name.startswith("__")
+            and value is not sys.modules.get(f"{alias_name}.{name}")
+        ):
+            del real[name]
+    real["__all__"] = list(
+        getattr(target, "__all__", None)
+        or [name for name in list(vars(target)) if not name.startswith("_")]
+    )
     return module_getattr
 
 
