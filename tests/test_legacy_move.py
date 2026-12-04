@@ -8,11 +8,14 @@ name the old module paths) that still load.
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib
 import io
 import pickle
+import re
 import subprocess
 import sys
+import types
 import warnings
 from pathlib import Path
 
@@ -80,6 +83,14 @@ MOVED_CLASSES = [
     "SaveInterface",
     "IndexedAccessor",
 ]
+
+
+MARKER = "__fixture_marker__"
+
+
+def _module(name: str) -> types.ModuleType:
+    """Import a module as a plain module object, so attribute checks stay dynamic."""
+    return importlib.import_module(name)
 
 
 def _run(code: str, *flags: str) -> subprocess.CompletedProcess:
@@ -226,21 +237,21 @@ def test_import_is_silent_in_a_fresh_interpreter(code):
 
 
 def test_alias_module_raises_attribute_error_for_an_unknown_name():
-    import RsWaveform.storage as storage
+    storage = _module("RsWaveform.storage")
 
     with pytest.raises(AttributeError, match=r"RsWaveform\.storage.*no_such_name"):
         storage.no_such_name  # noqa: B018
 
 
 def test_alias_module_does_not_forward_dunder_lookups():
-    import RsWaveform.storage as storage
+    storage = _module("RsWaveform.storage")
 
     assert not hasattr(storage, "__wrapped__")
     assert storage.__name__ == "RsWaveform.storage"
 
 
 def test_alias_module_lists_the_names_of_the_target():
-    import RsWaveform.storage as storage
+    storage = _module("RsWaveform.storage")
 
     assert {"Storage", "encode_datetime", "msgpack_import"} <= set(dir(storage))
 
@@ -259,7 +270,7 @@ def test_old_names_keep_working_for_a_module_level_constant():
 
 
 def test_patching_an_alias_attribute_changes_the_real_module(monkeypatch):
-    import RsWaveform.parent_storage as old
+    old = _module("RsWaveform.parent_storage")
 
     original = legacy.parent_storage.datetime
     marker = object()
@@ -272,7 +283,7 @@ def test_patching_an_alias_attribute_changes_the_real_module(monkeypatch):
 
 
 def test_nested_patches_are_undone_in_reverse_order():
-    import RsWaveform.parent_storage as old
+    old = _module("RsWaveform.parent_storage")
 
     original = legacy.parent_storage.datetime
     with pytest.MonkeyPatch.context() as outer:
@@ -285,7 +296,7 @@ def test_nested_patches_are_undone_in_reverse_order():
 
 
 def test_new_name_written_through_an_alias_is_removed_again(monkeypatch):
-    import RsWaveform.parent_storage as old
+    old = _module("RsWaveform.parent_storage")
 
     monkeypatch.setattr(old, "extra_name", 5, raising=False)
     assert vars(legacy.parent_storage)["extra_name"] == 5
@@ -294,7 +305,7 @@ def test_new_name_written_through_an_alias_is_removed_again(monkeypatch):
 
 
 def test_deleting_a_name_that_was_not_written_deletes_it_from_the_target():
-    import RsWaveform.parent_storage as old
+    old = _module("RsWaveform.parent_storage")
 
     vars(legacy.parent_storage)["temporary_name"] = 1
     del old.temporary_name
@@ -303,9 +314,9 @@ def test_deleting_a_name_that_was_not_written_deletes_it_from_the_target():
 
 
 def test_dunder_attribute_written_to_an_alias_stays_on_the_alias():
-    import RsWaveform.parent_storage as old
+    old = _module("RsWaveform.parent_storage")
 
-    old.__fixture_marker__ = 1
+    setattr(old, MARKER, 1)
     try:
         assert not hasattr(legacy.parent_storage, "__fixture_marker__")
         del old.__fixture_marker__
@@ -377,9 +388,8 @@ def test_library_code_imports_the_legacy_classes_from_the_legacy_package():
         relative = path.relative_to(src).as_posix()
         if relative in ALIAS_MODULE_FILES or relative.startswith("legacy/"):
             continue
-        if relative == "__init__.py" or relative.startswith("model/"):
-            # The root re-exports the alias modules on purpose; the model package
-            # belongs to another change.
+        if relative == "__init__.py":
+            # The root re-exports the alias modules on purpose.
             continue
         package = ".".join(["RsWaveform", *path.relative_to(src).parts[:-1]])
         offenders += [f"{relative} ({hit})" for hit in _old_path_imports(path, package)]
@@ -419,11 +429,53 @@ def expected_objects():
 
 
 PICKLE_FILES = sorted(path.name for path in PICKLES.glob("*.pkl"))
+EXPECTED_PICKLES = {
+    "iqtar.pkl",
+    "iqw.pkl",
+    "meta.pkl",
+    "meta_no_defaults.pkl",
+    "parent_storage.pkl",
+    "parent_storage_protocol2.pkl",
+    "rswaveform.pkl",
+    "storage.pkl",
+    "storage_default_clock.pkl",
+}
 
 
-def test_pickle_fixtures_exist():
-    assert len(PICKLE_FILES) == 9
-    assert "parent_storage_protocol2.pkl" in PICKLE_FILES
+def _readme_hashes() -> dict[str, str]:
+    rows = re.findall(
+        r"^\| `([^`]+\.pkl)` \| ([0-9a-f]{64}) \|$",
+        (PICKLES / "README.md").read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    return dict(rows)
+
+
+def test_pickle_fixtures_are_the_expected_files():
+    assert set(PICKLE_FILES) == EXPECTED_PICKLES
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED_PICKLES))
+def test_pickle_fixture_matches_the_hash_in_the_readme(name):
+    digest = hashlib.sha256((PICKLES / name).read_bytes()).hexdigest()
+    assert _readme_hashes()[name] == digest
+
+
+def test_readme_lists_exactly_the_fixtures():
+    assert set(_readme_hashes()) == EXPECTED_PICKLES
+
+
+def test_fixtures_load_in_a_fresh_interpreter_with_warnings_as_errors():
+    code = (
+        "import pathlib, pickle\n"
+        f"for path in sorted(pathlib.Path({str(PICKLES)!r}).glob('*.pkl')):\n"
+        "    pickle.loads(path.read_bytes())\n"
+        "print('loaded')\n"
+    )
+    result = _run(code, "-W", "error")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "loaded"
+    assert result.stderr == ""
 
 
 class _RecordingUnpickler(pickle.Unpickler):
