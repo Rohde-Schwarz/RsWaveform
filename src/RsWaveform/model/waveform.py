@@ -40,11 +40,17 @@ class Waveform:
         meta: The metadata of the segment, a plain dict. Each instance gets its own
             empty dict when no value is given. The keys are not checked.
 
-    Equality compares the clock, the meta and the samples by value. It never raises
-    on arrays, including arrays nested in dicts, lists, tuples or object arrays. A NaN
-    equals a NaN in the samples, in meta floats and in meta arrays. An array equals
-    only an array, and a list never equals a tuple. Other meta values compare with
-    ``==``.
+    Equality compares the clock, the meta and the samples by value. Arrays never make
+    it raise, including arrays nested in dicts, lists, tuples or object arrays. NaN
+    equals NaN in float, complex and numpy inexact scalars and in inexact arrays.
+    Other NaN-like values, such as ``Decimal("NaN")`` or ``numpy.datetime64("NaT")``,
+    compare with ``==``. An array equals only an array. Lists and tuples are equal
+    only when they have the same concrete type, which is stricter than ``==`` for
+    subclasses such as namedtuple. Other meta values compare with ``==``; if that
+    comparison does not return a single truth value, equality raises. Comparing two
+    distinct cyclic structures, or meta nested deeper than the recursion limit, raises
+    ``RecursionError``. Comparing large object arrays in meta is slow (about 1 s for
+    10**6 elements); meta is meant for metadata, not bulk data.
 
     Equality ignores the complex dtype when the values are equal: a ``complex64``
     and a ``complex128`` array with the same samples compare equal. Code and tests
@@ -63,7 +69,7 @@ class Waveform:
     meta: WaveformMeta = field(default_factory=_empty_meta)
 
     def __post_init__(self) -> None:
-        """Check the fields and store the clock as a float."""
+        """Check the fields; the clock is stored as given."""
         _check_iq(self.iq)
         _check_clock(self.clock)
         if not isinstance(self.meta, dict):
@@ -155,9 +161,11 @@ def _is_nan(value: object) -> bool:
 def _same_value(left: object, right: object) -> bool:
     """Compare two metadata values, recursing into containers and arrays.
 
-    An array equals only an array. Mappings compare by keys and values; lists and
-    tuples compare only with the same type, as ``==`` does. A NaN equals a NaN.
-    Any other value compares with ``==``.
+    An array equals only an array. Mappings compare by keys and values. Lists and
+    tuples compare only with the same concrete type, which is stricter than ``==``
+    for subclasses such as namedtuple. Two float, complex or numpy inexact NaN values
+    are equal. Any other value compares with ``==``, which may raise if it does not
+    return a truth value.
     """
     if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
         return (

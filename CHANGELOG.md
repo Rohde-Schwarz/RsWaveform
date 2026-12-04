@@ -15,7 +15,8 @@
   segment with `iq` (a 1-D complex array, kept without a copy; masked arrays are
   rejected), `clock` (finite and above zero, stored as given) and `meta` (a dict).
   Equality compares values and does not raise on arrays, including arrays nested in
-  containers; a NaN equals a NaN.
+  containers; NaN equals NaN in float, complex and numpy inexact values and arrays, and
+  lists and tuples are equal only with the same concrete type.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
