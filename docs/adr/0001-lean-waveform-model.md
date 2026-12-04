@@ -61,7 +61,7 @@ Three mutable dataclasses in a new `RsWaveform.model` package:
 @dataclass
 class Waveform:              # one segment, the common case
     iq: np.ndarray           # 1-D complex
-    clock: float             # sample rate, finite and > 0
+    clock: float | np.floating | np.integer  # sample rate, finite and > 0 (runtime check is authoritative)
     meta: WaveformMeta = field(default_factory=dict)
 
 class MultiSegmentWaveform(_WaveformCollection): ...  # sequential segments
