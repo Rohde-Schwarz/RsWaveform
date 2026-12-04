@@ -43,9 +43,11 @@
   stays available, including `META_WV_DEFAULTS`, `META_IQTAR_DEFAULTS` and
   `_KNOWN_META_KEYS`. Assigning to an old module or to `RsWaveform.ParentStorage`,
   `LoadInterface`, `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings` still changes
-  what the legacy classes do, as before the move. One difference remains: after writing
-  a name on an old module, `del` restores the value from before the last write instead
-  of removing the name (test tooling relies on this).
+  what the legacy classes do, as before the move. `vars()` of an old module lists the
+  names of the classes, and `unittest.mock.patch` and pytest's `monkeypatch` undo
+  exactly as before, in any order. One small difference remains: the dictionary that
+  `vars()` returns for an old module is refreshed on each call, so a dictionary kept
+  from an earlier call does not follow later writes.
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
 

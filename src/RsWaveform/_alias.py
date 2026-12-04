@@ -1,9 +1,9 @@
 """Alias modules for the old import paths of the classes in ``RsWaveform.legacy``.
 
 An old module such as ``RsWaveform.storage`` keeps no code. It resolves every name
-through a module ``__getattr__`` to the module in ``RsWaveform.legacy``, so both paths
-give the same objects. The aliases are silent: they emit no warning, and unpickling
-0.6.0 data (which names the old paths) relies on them.
+to the module in ``RsWaveform.legacy``, so both paths give the same objects. The
+aliases are silent: they emit no warning, and unpickling 0.6.0 data (which names the
+old paths) relies on them.
 
 Writes to an alias reach the module that holds the code, because code that patched
 ``RsWaveform.parent_storage.datetime`` in 0.6.0 changed what ``ParentStorage`` did.
@@ -17,61 +17,106 @@ import threading
 import types
 import typing
 
-_MISSING = object()
-
 
 class _AliasModule(types.ModuleType):
-    """Module type that forwards attribute writes and deletes to the target.
+    """Module type that mirrors a target module and forwards writes to it.
 
-    ``monkeypatch.setattr(RsWaveform.parent_storage, "datetime", ...)`` must change
-    the module that holds the code. The alias keeps only dunder names and its own
-    submodules (which the import system attaches); every other name lives in the
+    The alias keeps only dunder names and its own submodules (which the import
+    system attaches). Every other name is read from, written to and deleted from the
     target.
 
-    Deleting a name that was written through the alias undoes that write: the value
-    from before the last write comes back (last in, first out). The test tooling
-    relies on this, because the alias holds no entry of its own for it to restore.
-    This differs from 0.6.0 in one case: there, writing a name and then deleting it
-    removed the name. Deleting a name that was never written through the alias
-    deletes it from the target, as in 0.6.0.
+    ``vars(alias)`` lists the names of the target with their current values, as it
+    did in 0.6.0. The dictionary is refreshed each time it is asked for, so a
+    dictionary that someone keeps does not follow later writes to the target until
+    they ask for ``__dict__`` again.
+
+    That refresh gives the patch tools what they need to restore exactly, as they
+    did in 0.6.0: they read the previous value from ``alias.__dict__`` and write it
+    back. Out-of-order undo, nested patches and a delete after a write all end in
+    the same state as in 0.6.0. A write is a plain write and a delete is a plain
+    delete, so the alias holds no undo state of its own.
     """
 
     _alias_target: types.ModuleType
-    _alias_overrides: dict[str, list[typing.Any]]
     _alias_lock: threading.Lock
 
+    def __getattribute__(self, name: str) -> typing.Any:
+        """Read own submodules and dunders locally, the rest from the target."""
+        get = types.ModuleType.__getattribute__
+        if name.startswith("__"):
+            if name == "__dict__":
+                _refresh(self)
+            return get(self, name)
+        target = type(self)._alias_target
+        local = get(self, "__dict__").get(name)
+        if _is_own_submodule(self, name, local):
+            return local
+        try:
+            return getattr(target, name)
+        except AttributeError:
+            # A name that left the target must not survive in the alias namespace.
+            _refresh(self)
+            return get(self, name)
+
     def __setattr__(self, name: str, value: typing.Any) -> None:
-        """Write to the target, except for names the alias holds itself."""
-        if (
-            name.startswith("__")
-            or name in self.__dict__
-            or value is sys.modules.get(f"{self.__name__}.{name}")
-        ):
+        """Write to the target, except for dunders and own submodules."""
+        if name.startswith("__") or _is_own_submodule(self, name, value):
             super().__setattr__(name, value)
             return
-        target = self._alias_target
-        with self._alias_lock:
-            previous = target.__dict__.get(name, _MISSING)
-            self._alias_overrides.setdefault(name, []).append(previous)
-            setattr(target, name, value)
+        setattr(type(self)._alias_target, name, value)
 
     def __delattr__(self, name: str) -> None:
-        """Undo the last write of ``name`` through the alias, else delete it."""
-        if name in self.__dict__:
+        """Delete from the target, except for dunders and own submodules."""
+        local = types.ModuleType.__getattribute__(self, "__dict__").get(name)
+        if name.startswith("__") or _is_own_submodule(self, name, local):
             super().__delattr__(name)
             return
-        target = self._alias_target
-        with self._alias_lock:
-            saved = self._alias_overrides.get(name)
-            previous = saved.pop() if saved else _MISSING
-            if previous is _MISSING:
-                delattr(target, name)
-            else:
-                setattr(target, name, previous)
+        delattr(type(self)._alias_target, name)
 
     def __dir__(self) -> list[str]:
         """List the names of the alias and of the target."""
-        return sorted(set(super().__dir__()) | set(dir(self._alias_target)))
+        return sorted(set(super().__dir__()) | set(dir(type(self)._alias_target)))
+
+
+def _is_own_submodule(alias: types.ModuleType, name: str, value: typing.Any) -> bool:
+    """Tell whether ``value`` is the submodule ``name`` of the alias package."""
+    alias_name = types.ModuleType.__getattribute__(alias, "__name__")
+    module = sys.modules.get(f"{alias_name}.{name}")
+    return module is not None and value is module
+
+
+def _refresh(alias: _AliasModule) -> None:
+    """Make the namespace of ``alias`` list the names of its target.
+
+    Dunders and own submodules stay as they are. A submodule of the target is not
+    copied: the alias package has its own module for that name.
+    """
+    get = types.ModuleType.__getattribute__
+    namespace = get(alias, "__dict__")
+    target = type(alias)._alias_target
+    prefix = f"{target.__name__}."
+    with type(alias)._alias_lock:
+        current = {
+            name: value
+            for name, value in vars(target).items()
+            if not name.startswith("__")
+            and not (
+                isinstance(value, types.ModuleType)
+                and value.__name__ == f"{prefix}{name}"
+            )
+        }
+        for name in list(namespace):
+            if (
+                not name.startswith("__")
+                and name not in current
+                and not _is_own_submodule(alias, name, namespace[name])
+            ):
+                del namespace[name]
+        for name, value in current.items():
+            if name not in namespace or not _is_own_submodule(
+                alias, name, namespace[name]
+            ):
+                namespace[name] = value
 
 
 def forward_to(
@@ -85,19 +130,14 @@ def forward_to(
     submodules. It also sets ``__all__`` to the public names of ``target``, which is
     what a star import of the old module returned before the move.
 
-    Running it again (``importlib.reload``) keeps the module type and with it the
-    writes that are still active.
+    Running it again (``importlib.reload``) keeps the module type.
     """
     module = sys.modules[alias_name]
     if not isinstance(module, _AliasModule):
         module.__class__ = type(
             "_AliasModule",
             (_AliasModule,),
-            {
-                "_alias_target": target,
-                "_alias_overrides": {},
-                "_alias_lock": threading.Lock(),
-            },
+            {"_alias_target": target, "_alias_lock": threading.Lock()},
         )
     for name, value in list(module.__dict__.items()):
         if not name.startswith("__") and value is not sys.modules.get(

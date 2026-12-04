@@ -8,7 +8,9 @@ patching them.
 
 from __future__ import annotations
 
+import builtins
 import copy
+import dis
 import importlib
 import io
 import multiprocessing
@@ -17,6 +19,7 @@ import threading
 import types
 import warnings
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -343,38 +346,215 @@ def test_write_of_a_former_helper_name_is_visible_and_deletable(monkeypatch):
     assert not hasattr(legacy.parent_storage, "forward_to")
 
 
-def test_write_then_plain_delete_restores_the_value_before_the_last_write():
-    # Differs from 0.6.0, where the delete removed the name. Documented in the
-    # alias module and in the changelog.
+def test_write_then_plain_delete_removes_the_name_like_in_060():
     old = _module("RsWaveform.parent_storage")
+    plain = types.ModuleType("plain")
+    setattr(plain, DATETIME, "original")
 
     original = legacy.parent_storage.datetime
-    setattr(old, DATETIME, 1)
-    setattr(old, DATETIME, 2)
-    del old.datetime
-    assert legacy.parent_storage.datetime == 1
-    del old.datetime
+    try:
+        for module in (old, plain):
+            setattr(module, DATETIME, 1)
+            setattr(module, DATETIME, 2)
+            del module.datetime
+            assert not hasattr(module, DATETIME)
+            assert DATETIME not in vars(module)
+        assert not hasattr(legacy.parent_storage, DATETIME)
+    finally:
+        setattr(old, DATETIME, original)
     assert legacy.parent_storage.datetime is original
 
 
-def test_concurrent_writes_and_deletes_end_in_the_original_state():
+# Patch tools undo each write exactly, in any order ##################################
+
+
+def _record_out_of_order(module: types.ModuleType, start, stop) -> list[object]:
+    """Start two patches, stop the first one first, and record what is visible."""
+    first = start(module, "first")
+    second = start(module, "second")
+    seen = [getattr(module, DATETIME)]
+    stop(first)
+    seen.append(getattr(module, DATETIME))
+    stop(second)
+    seen.append(getattr(module, DATETIME))
+    return seen
+
+
+def _start_mock_patch(module: types.ModuleType, value: str):
+    patcher = mock.patch.object(module, DATETIME, value)
+    patcher.start()
+    return patcher
+
+
+def _start_monkeypatch(module: types.ModuleType, value: str):
+    patcher = pytest.MonkeyPatch()
+    patcher.setattr(module, DATETIME, value)
+    return patcher
+
+
+_STOPPERS = {
+    "mock.patch": (_start_mock_patch, lambda patcher: patcher.stop()),
+    "monkeypatch": (_start_monkeypatch, lambda patcher: patcher.undo()),
+}
+
+
+@pytest.mark.parametrize("tool", _STOPPERS)
+def test_out_of_order_undo_ends_like_on_a_plain_module(tool):
+    # The first patch is stopped while the second one is still active. A plain module
+    # (the old ``RsWaveform.parent_storage`` of 0.6.0) defines what is visible then.
+    start, stop = _STOPPERS[tool]
+    old = _module("RsWaveform.parent_storage")
+    plain = types.ModuleType("plain")
+    setattr(plain, DATETIME, legacy.parent_storage.datetime)
+
+    original = legacy.parent_storage.datetime
+    try:
+        expected = _record_out_of_order(plain, start, stop)
+        actual = _record_out_of_order(old, start, stop)
+    finally:
+        setattr(old, DATETIME, original)
+    assert actual == expected
+    # The second patch is still visible after the first is stopped, and the original
+    # is back in between.
+    assert actual[:2] == ["second", original]
+    assert legacy.parent_storage.datetime is original
+
+
+@pytest.mark.parametrize("tool", _STOPPERS)
+def test_stopping_the_patches_in_reverse_order_restores_the_original(tool):
+    start, stop = _STOPPERS[tool]
+    old = _module("RsWaveform.parent_storage")
+
+    original = legacy.parent_storage.datetime
+    first = start(old, "first")
+    second = start(old, "second")
+    assert legacy.parent_storage.datetime == "second"
+    stop(second)
+    assert legacy.parent_storage.datetime == "first"
+    stop(first)
+    assert legacy.parent_storage.datetime is original
+
+
+# The namespace of an alias ##########################################################
+
+
+def test_vars_of_an_alias_lists_the_names_of_the_class_like_in_060():
+    old = _module("RsWaveform.storage")
+
+    namespace = vars(old)
+    assert namespace["Storage"] is legacy.Storage
+    assert namespace["encode_datetime"] is legacy.storage.encode_datetime
+    assert namespace["__name__"] == "RsWaveform.storage"
+    assert not {"typing", "forward_to", "_target"} & set(namespace)
+
+
+def test_vars_of_an_alias_follows_writes_to_the_target(monkeypatch):
+    old = _module("RsWaveform.parent_storage")
+
+    vars(old)
+    monkeypatch.setattr(legacy.parent_storage, DATETIME, "marker")
+    assert vars(old)[DATETIME] == "marker"
+    monkeypatch.undo()
+    assert vars(old)[DATETIME] is not None
+    assert vars(old)[DATETIME] is legacy.parent_storage.datetime
+
+
+def test_vars_of_an_alias_package_keeps_its_own_submodules():
+    from RsWaveform import meta
+
+    namespace = vars(meta)
+    assert namespace["Meta"] is legacy.Meta
+    assert namespace["defaults"] is importlib.import_module("RsWaveform.meta.defaults")
+    assert namespace["defaults"] is not legacy_defaults
+
+
+def test_none_written_through_an_alias_reaches_the_target(monkeypatch):
+    old = _module("RsWaveform.parent_storage")
+
+    monkeypatch.setattr(old, "extra_name", None, raising=False)
+    assert vars(legacy.parent_storage)["extra_name"] is None
+    monkeypatch.undo()
+    assert not hasattr(legacy.parent_storage, "extra_name")
+
+
+# The forwarded root names cannot drift ##############################################
+
+
+def _globals_read_by(module: types.ModuleType) -> set[str]:
+    """Return the global names that the functions of ``module`` read at run time."""
+
+    def loaded(code: types.CodeType) -> set[str]:
+        names = {
+            instruction.argval
+            for instruction in dis.get_instructions(code)
+            if instruction.opname in {"LOAD_GLOBAL", "LOAD_NAME"}
+        }
+        for constant in code.co_consts:
+            if isinstance(constant, types.CodeType):
+                names |= loaded(constant)
+        return names
+
+    def functions(value: object) -> list[types.FunctionType]:
+        value = getattr(value, "__func__", value)
+        if isinstance(value, property):
+            value = [value.fget, value.fset, value.fdel]
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, types.FunctionType)]
+        return [value] if isinstance(value, types.FunctionType) else []
+
+    names: set[str] = set()
+    for value in vars(module).values():
+        members = vars(value).values() if isinstance(value, type) else [value]
+        for member in members:
+            for function in functions(member):
+                if function.__module__ == module.__name__:
+                    names |= loaded(function.__code__)
+    return names - set(dir(builtins))
+
+
+def test_forwarded_root_names_are_the_globals_the_legacy_classes_read():
+    forwarded = set(getattr(type(RsWaveform), "_forward_names"))  # noqa: B009
+
+    read_at_run_time = _globals_read_by(legacy_module) & set(vars(RsWaveform))
+
+    assert forwarded == read_at_run_time
+    assert forwarded  # the derivation finds something to compare
+
+
+def test_every_forwarded_root_name_exists_in_the_legacy_module():
+    forwarded = set(getattr(type(RsWaveform), "_forward_names"))  # noqa: B009
+
+    assert all(hasattr(legacy_module, name) for name in forwarded)
+
+
+def test_concurrent_writes_and_namespace_reads_do_not_fail():
     old = _module("RsWaveform.parent_storage")
 
     original = legacy.parent_storage.datetime
     barrier = threading.Barrier(8)
+    errors: list[BaseException] = []
 
     def work(index: int) -> None:
         barrier.wait()
-        for step in range(200):
-            setattr(old, DATETIME, (index, step))
-            del old.datetime
+        try:
+            for step in range(200):
+                setattr(old, DATETIME, (index, step))
+                vars(old)[DATETIME]
+                getattr(old, DATETIME)
+                dir(old)
+        except BaseException as error:  # noqa: BLE001 - reported below
+            errors.append(error)
 
     threads = [threading.Thread(target=work, args=(i,)) for i in range(8)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert legacy.parent_storage.datetime is original
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        setattr(old, DATETIME, original)
+    assert errors == []
+    assert vars(old)[DATETIME] is original
 
 
 # Copying and process boundaries #####################################################
