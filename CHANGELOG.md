@@ -30,6 +30,16 @@
   Call them with an explicit index.
 - Type checkers see the item types of `wf.data` (`np.ndarray`) and `wf.meta` (`Meta`)
   when reading. Item assignment is not checked against the type.
+- The legacy classes (`RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`, `Meta`
+  with its submodules, `LoadInterface`, `SaveInterface`, `IndexedAccessor` and
+  `IntegerIndexedProperty`) now live in the new package `RsWaveform.legacy`. The old
+  import paths (`RsWaveform.storage`, `RsWaveform.parent_storage`, `RsWaveform.meta` and
+  its submodules, `RsWaveform.load_interface`, `RsWaveform.save_interface`,
+  `RsWaveform.utility.indexed_access` and `RsWaveform.utility.integer_indexedproperty`)
+  are aliases of the same objects and emit no warning. `RsWaveform.Storage` is now
+  available at the package root, as the other legacy names already were. Pickles written
+  by 0.6.0 still load. Pickles written from now on name the `RsWaveform.legacy` module
+  paths and do not load in 0.6.0 or earlier.
 
 #### Deprecated
 
