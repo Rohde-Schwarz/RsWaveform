@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing_extensions import Self
 
 from .meta_types import WaveformMeta
-from .waveform import Waveform, _same_meta
+from .waveform import Waveform, _same_clock, _same_meta
 
 # Metadata of the whole file: the keys that the container holds, not one part.
 FileMeta = WaveformMeta
@@ -38,9 +38,9 @@ class _WaveformCollection:
     The constructor checks the parts and the metadata. It raises ``TypeError`` if
     ``parts_`` is not a list, if a part is not a ``Waveform``, or if ``meta`` is not a
     dict. It raises ``ValueError`` if ``parts_`` is empty or the parts break the rules
-    of the subclass. ``join()`` builds the collection through the same constructor. The
-    checks run once, when the collection is built; later changes to ``parts_`` or to a
-    part are not checked.
+    of the subclass. ``join()`` builds the collection through the same constructor.
+    Checks run at construction only: replacing ``parts_``, appending an invalid part
+    to it, or changing a part's clock or length later is not checked.
 
     Equality compares the file metadata and the parts in order, with the equality of
     ``Waveform``. Collections of different types are never equal, even with the same
@@ -81,7 +81,8 @@ class _WaveformCollection:
             A new collection of this class that holds the same part objects.
 
         Raises:
-            TypeError: If a part is not a ``Waveform`` or ``meta`` is not a dict.
+            TypeError: If ``parts`` is not iterable, a part is not a ``Waveform``, or
+                ``meta`` is not a dict.
             ValueError: If there are no parts, or the parts break the rules of the
                 class (channel length or clock for ``MultiChannelWaveform``).
         """
@@ -157,19 +158,12 @@ class MultiChannelWaveform(_WaveformCollection):
     """Parallel channels of one file, such as the channels of an iq.tar file.
 
     All channels must have the same number of samples and the same clock. Clocks are
-    compared as float64 values, ``float(a) == float(b)``, not with the numpy promotion
-    rules. An int, a float, a numpy scalar or a ``DefaultClock`` with the same float64
-    value is equal to the others. A float32 clock is compared with the float64 value it
-    stores: ``np.float32(1e6 + 0.1)`` stores 1000000.125, so it is not equal to the
-    Python float ``1e6 + 0.1``.
-
-    The channel rule and ``Waveform.__eq__`` disagree, in both directions, and this is
-    open. ``Waveform.__eq__`` compares clocks with ``==``. Under numpy's weak promotion
-    ``np.float32(1e6 + 0.1) == 1e6 + 0.1`` is True, so two waveforms the channel rule
-    keeps apart compare equal. An integer above 2**53 is the other way round: ``10**17
-    + 1`` and ``1e17`` round to the same float64, so the channel rule accepts them,
-    while ``10**17 + 1 == 1e17`` is False in Python, so the waveforms compare unequal.
-    The rule must be unified before the public API (R11).
+    compared with the same rule as ``Waveform`` equality: ``float(a) == float(b)``, a
+    float64 comparison. An int, a float, a numpy scalar or a ``DefaultClock`` with the
+    same float64 value is equal to the others. A float32 clock is compared with the
+    float64 value it stores: ``np.float32(1e6 + 0.1)`` stores 1000000.125, so it is not
+    equal to the Python float ``1e6 + 0.1``. Integers above 2**53 that round to the same
+    float64, such as ``10**17 + 1`` and ``1e17``, are equal.
 
     The constructor and ``join()`` raise ``ValueError`` when a channel differs from the
     first channel in length or clock. The message names the channel index. The first
@@ -185,7 +179,7 @@ class MultiChannelWaveform(_WaveformCollection):
                     f"channel {index} has {len(part.iq)} samples, "
                     f"channel 0 has {len(first.iq)}"
                 )
-            if float(part.clock) != float(first.clock):
+            if not _same_clock(part.clock, first.clock):
                 raise ValueError(
                     f"channel {index} has clock {part.clock!r}, "
                     f"channel 0 has clock {first.clock!r}"

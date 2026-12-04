@@ -10,7 +10,7 @@ import math
 import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, SupportsFloat
 
 import numpy as np
 
@@ -40,8 +40,14 @@ class Waveform:
         meta: The metadata of the segment, a plain dict. Each instance gets its own
             empty dict when no value is given. The keys are not checked.
 
-    Equality compares the clock, the meta and the samples by value. Arrays never make
-    it raise, including arrays nested in dicts, lists, tuples or object arrays. NaN
+    Equality compares the clock, the meta and the samples by value. The clocks compare
+    as float64 values, ``float(a) == float(b)``, the same rule the channel check of
+    ``MultiChannelWaveform`` uses. An int, a float, a numpy scalar and a
+    ``DefaultClock`` with the same float64 value are equal. A float32 clock is compared
+    with the float64 value it stores: ``np.float32(1e6 + 0.1)`` is not equal to
+    ``1e6 + 0.1``, and integers above 2**53 that round to the same float64, such as
+    ``10**17 + 1`` and ``1e17``, are equal. Arrays never make it raise, including arrays
+    nested in dicts, lists, tuples or object arrays. NaN
     equals NaN in float, complex and numpy inexact scalars and in inexact arrays.
     Other NaN-like values, such as ``Decimal("NaN")`` or ``numpy.datetime64("NaT")``,
     compare with ``==``. An array equals only an array. Lists and tuples are equal
@@ -80,7 +86,7 @@ class Waveform:
         if not isinstance(other, Waveform):
             return NotImplemented
         return (
-            bool(self.clock == other.clock)
+            _same_clock(self.clock, other.clock)
             and _same_meta(self.meta, other.meta)
             and _same_array(self.iq, other.iq)
         )
@@ -123,6 +129,16 @@ def _check_clock(clock: object) -> None:
         ) from exc
     if not math.isfinite(number) or number <= 0:
         raise ValueError(f"clock must be finite and greater than 0, got {clock!r}")
+
+
+def _same_clock(left: SupportsFloat, right: SupportsFloat) -> bool:
+    """Return True if two clocks hold the same float64 value.
+
+    This is the one clock rule of the model: ``Waveform`` equality and the channel
+    check of ``MultiChannelWaveform`` both call it. The float64 conversion makes a
+    float32 clock compare with the value it stores, not with numpy's weak promotion.
+    """
+    return float(left) == float(right)
 
 
 _SEQUENCE_TYPES = (list, tuple)

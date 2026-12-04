@@ -195,36 +195,36 @@ def test_segments_do_not_check_the_clock_or_length_of_other_parts():
     MultiSegmentWaveform([_part(4, np.float32(1e6)), _part(4, 1e6 + 0.1)])
 
 
-def test_integer_clocks_that_round_to_one_float64_are_accepted_by_the_channel_rule():
-    """Known disagreement, provisional: the channel rule compares float64 values.
+def test_integer_clocks_that_round_to_one_float64_form_a_valid_channel_pair():
+    """One clock rule: ``10**17 + 1`` and ``1e17`` are the same float64 value.
 
-    ``10**17 + 1`` rounds to the same float64 as ``1e17``, so the channel rule accepts
-    the pair. The rule must be unified with ``Waveform.__eq__`` before R11; see the
-    ``MultiChannelWaveform`` docstring.
+    The channel rule compares ``float(a) == float(b)``, so the pair is accepted.
+    ``Waveform`` equality uses the same rule; see the next test.
     """
     channels = MultiChannelWaveform([_part(4, 10**17 + 1), _part(4, 1e17)])
 
     assert len(channels) == 2
 
 
-def test_waveform_equality_keeps_integer_clocks_above_2_53_apart():
-    """Known disagreement, provisional: ``Waveform.__eq__`` compares the exact values.
+def test_waveform_equality_treats_integer_clocks_that_round_together_as_equal():
+    """One clock rule: ``Waveform`` equality compares the clocks as float64 values.
 
-    This is the other side of the pair in the test above: the waveforms built from
-    these clocks are unequal, although the channel rule accepts them.
+    The same pair as in the channel test above is equal as waveforms, so the two
+    rules agree.
     """
-    assert _part(4, 10**17 + 1) != _part(4, 1e17)
+    assert _part(4, 10**17 + 1) == _part(4, 1e17)
 
 
-def test_float32_clock_rule_disagrees_with_waveform_equality():
-    """Known disagreement, provisional, in the other direction.
+def test_float32_clock_is_unequal_to_its_float64_source_in_both_rules():
+    """One clock rule: a float32 clock compares with the float64 value it stores.
 
-    The channel rule rejects ``np.float32(1e6 + 0.1)`` next to ``1e6 + 0.1``, but
-    ``Waveform.__eq__`` (numpy weak promotion) reports the two clocks as equal.
+    ``np.float32(1e6 + 0.1)`` stores 1000000.125, so it is not the float64 value
+    1000000.1. The channel rule rejects the pair, and ``Waveform`` equality reports
+    the two waveforms as unequal.
     """
     stored = np.float32(1e6 + 0.1)
 
-    assert _part(4, stored) == _part(4, 1e6 + 0.1)
+    assert _part(4, stored) != _part(4, 1e6 + 0.1)
     with pytest.raises(ValueError, match="clock"):
         MultiChannelWaveform([_part(4, stored), _part(4, 1e6 + 0.1)])
 
@@ -288,6 +288,12 @@ def test_join_does_not_apply_channel_rules_to_segments():
     joined = MultiSegmentWaveform.join([_part(4, 1e6), _part(7, 2e6)])
 
     assert len(joined) == 2
+
+
+def test_join_rejects_a_non_iterable_argument_with_type_error():
+    not_iterable: Any = None
+    with pytest.raises(TypeError):
+        MultiSegmentWaveform.join(not_iterable)
 
 
 def test_join_rejects_a_part_that_is_not_a_waveform():
