@@ -1,29 +1,15 @@
-"""Load R&S waveform files."""
+"""Alias of `RsWaveform.legacy.load_interface`, kept for old imports."""
 
-from __future__ import annotations
-
-import abc
 import typing
 
-from .parent_storage import ParentStorage
+from ._alias import forward_to
+from .legacy import load_interface as _target
 
 if typing.TYPE_CHECKING:
-    from pathlib import Path
-
-
-class LoadInterface(abc.ABC):
-    """Load R&S waveform implementation."""
-
-    @abc.abstractmethod
-    def load(self, file: str | typing.IO | Path) -> ParentStorage:
-        """Abstract load implementation."""
-
-    @abc.abstractmethod
-    def load_in_chunks(
-        self, file: str | typing.IO | Path, samples: int, offset: int
-    ) -> ParentStorage:
-        """Abstract load implementation for chunks."""
-
-    @abc.abstractmethod
-    def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
-        """Abstract load implementation for meta information only."""
+    # Static checkers see exactly the public names, so a typo is an error.
+    from .legacy.load_interface import (
+        LoadInterface as LoadInterface,
+    )
+else:
+    # At run time every name of the legacy module resolves, as it did before.
+    __getattr__ = forward_to(__name__, _target)

@@ -6,7 +6,7 @@ import typing
 from pathlib import Path
 
 from . import iqtar, iqw, npz, wv
-from .parent_storage import ParentStorage
+from .legacy.parent_storage import ParentStorage
 from .utility.file_handling import replace_with_staged
 
 _FORMATS = {

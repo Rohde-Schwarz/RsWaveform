@@ -1,32 +1,21 @@
-"""Defaults for WV meta data."""
+"""Alias of `RsWaveform.legacy.meta.defaults`, kept for old imports."""
 
+import typing
 
-class DefaultClock(float):
-    """The clock that new meta data hold before anyone sets one.
+from .._alias import forward_to
+from ..legacy.meta import defaults as _target
 
-    It reads as 1e9 like any float, so loaded and new objects keep their value.
-    Savers write the value and warn once per save, because no one chose it.
-    """
-
-
-META_WV_DEFAULTS = {
-    "type": ("SMU-WV", 0),
-    "copyright": "Rohde & Schwarz",
-    "comment": "Created with RsWaveform",
-    "clock": DefaultClock(1e9),
-    "marker": {},
-    "control_length": None,
-    "control_list": None,
-    "rms": None,
-    "peak": None,
-    "samples": None,
-    "reflevel": None,
-    "date": None,
-}
-
-META_IQTAR_DEFAULTS = {
-    "center_frequency": 1e9,
-    "comment": "Created with RsWaveform",
-    "clock": DefaultClock(1e9),
-    "scalingfactor": 1,
-}
+if typing.TYPE_CHECKING:
+    # Static checkers see exactly the public names, so a typo is an error.
+    from ..legacy.meta.defaults import (
+        META_IQTAR_DEFAULTS as META_IQTAR_DEFAULTS,
+    )
+    from ..legacy.meta.defaults import (
+        META_WV_DEFAULTS as META_WV_DEFAULTS,
+    )
+    from ..legacy.meta.defaults import (
+        DefaultClock as DefaultClock,
+    )
+else:
+    # At run time every name of the legacy module resolves, as it did before.
+    __getattr__ = forward_to(__name__, _target)

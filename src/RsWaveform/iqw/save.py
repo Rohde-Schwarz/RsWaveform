@@ -7,9 +7,9 @@ import typing
 import numpy as np
 
 from ..formats.float32_iq import encode_float_iq
-from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface, warn_gain_and_scale_ignored
-from ..storage import Storage
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.save_interface import SaveInterface, warn_gain_and_scale_ignored
+from ..legacy.storage import Storage
 from ..utility.file_handling import write_file_handle
 
 if typing.TYPE_CHECKING:

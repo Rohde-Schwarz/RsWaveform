@@ -33,7 +33,7 @@ from typing import Any, Literal, cast, overload
 
 import numpy as np
 
-from ..meta import Meta
+from ..legacy.meta import Meta
 from .meta_types import IqTarMeta, IqwMeta, NpzMeta, WaveformMeta, WvMeta, WvsMeta
 
 _MARKER_MODE_NUMBERS = range(1, 5)

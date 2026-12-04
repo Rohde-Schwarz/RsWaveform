@@ -1,59 +1,21 @@
-"""Save R&S waveform files."""
+"""Alias of `RsWaveform.legacy.save_interface`, kept for old imports."""
 
-from __future__ import annotations
-
-import abc
 import typing
-import warnings
 
-from .parent_storage import ParentStorage
+from ._alias import forward_to
+from .legacy import save_interface as _target
 
 if typing.TYPE_CHECKING:
-    from pathlib import Path
-
-
-def warn_gain_and_scale_ignored(
-    format_name: str, scale: float, gain: float | None
-) -> None:
-    """Warn once when a format without gain receives a gain or scale other than 1.
-
-    The samples are written unchanged; the values are ignored. ``gain=None`` means
-    no gain was given.
-    """
-    if scale == 1.0 and gain in (None, 1.0):
-        return
-    warnings.warn(
-        f"{format_name} stores no gain: the samples are written unchanged and "
-        "the given scale or gain is ignored",
-        UserWarning,
-        stacklevel=3,
+    # Static checkers see exactly the public names, so a typo is an error.
+    from .legacy.save_interface import (
+        SaveInterface as SaveInterface,
     )
-
-
-def warn_gain_ignored(format_name: str, gain: float | None) -> None:
-    """Warn once when a format without gain receives a gain other than 1.
-
-    The samples are written unchanged; the gain is ignored.
-    """
-    if gain in (None, 1.0):
-        return
-    warnings.warn(
-        f"{format_name} stores no gain: the samples are written unchanged and "
-        "the given gain is ignored",
-        UserWarning,
-        stacklevel=3,
+    from .legacy.save_interface import (
+        warn_gain_and_scale_ignored as warn_gain_and_scale_ignored,
     )
-
-
-class SaveInterface(abc.ABC):
-    """Load R&S waveform implementation."""
-
-    @abc.abstractmethod
-    def save(
-        self,
-        file: str | typing.IO | Path,
-        datas: ParentStorage,
-        scale: float = 1.0,
-    ) -> None:
-        """Abstract save implementation."""
-        pass
+    from .legacy.save_interface import (
+        warn_gain_ignored as warn_gain_ignored,
+    )
+else:
+    # At run time every name of the legacy module resolves, as it did before.
+    __getattr__ = forward_to(__name__, _target)

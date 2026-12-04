@@ -17,10 +17,10 @@ from ..formats.int16_iq import (
     gain_level_shift_db,
     resolve_wv_scale,
 )
-from ..meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
-from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface
-from ..storage import Storage
+from ..legacy.meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.save_interface import SaveInterface
+from ..legacy.storage import Storage
 from ..utility.clock import require_clock, warn_default_clock
 from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle

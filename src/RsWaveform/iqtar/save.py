@@ -17,10 +17,10 @@ from xml.sax.saxutils import escape
 import numpy as np
 
 from ..formats.float32_iq import encode_float_iq
-from ..meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
-from ..parent_storage import ParentStorage
-from ..save_interface import SaveInterface, warn_gain_ignored
-from ..storage import Storage
+from ..legacy.meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
+from ..legacy.parent_storage import ParentStorage
+from ..legacy.save_interface import SaveInterface, warn_gain_ignored
+from ..legacy.storage import Storage
 from ..utility.clock import require_clock, warn_default_clock
 from ..utility.file_handling import write_file_handle_tar
 
