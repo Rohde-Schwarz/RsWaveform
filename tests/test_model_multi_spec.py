@@ -112,12 +112,12 @@ def test_pr_join_accepts_any_iterable_of_parts(collection_type, as_iterable):
     assert list(result) == parts
 
 
-def test_plan_join_without_meta_gives_empty_file_meta(collection_type):
+def test_spec_join_without_meta_gives_empty_file_meta(collection_type):
     """Spec: join(parts, meta: FileMeta | None = None); None means no file meta."""
     assert collection_type.join([make_part()]).meta == {}
 
 
-def test_plan_join_without_meta_does_not_share_a_dict_between_results(
+def test_spec_join_without_meta_does_not_share_a_dict_between_results(
     collection_type,
 ):
     """ADR: every collection owns its meta dict, including those from join."""
@@ -127,14 +127,14 @@ def test_plan_join_without_meta_does_not_share_a_dict_between_results(
     assert second.meta == {}
 
 
-def test_plan_join_stores_the_given_file_meta(collection_type):
+def test_spec_join_stores_the_given_file_meta(collection_type):
     """Spec: join(parts, meta) sets the file metadata of the result."""
     file_meta = {"comment": "file", "copyright": "R&S"}
     result = collection_type.join([make_part()], meta=file_meta)
     assert result.meta == file_meta
 
 
-def test_plan_join_accepts_meta_as_second_positional_argument(collection_type):
+def test_spec_join_accepts_meta_as_second_positional_argument(collection_type):
     """Spec: signature join(cls, parts, meta=None)."""
     result = collection_type.join([make_part()], {"comment": "file"})
     assert result.meta == {"comment": "file"}
@@ -408,7 +408,7 @@ def test_pr_split_of_a_single_part_collection(collection_type):
 # --------------------------------------------------------------------------- #
 
 
-def test_plan_constructor_keeps_the_sample_array_without_copy(collection_type):
+def test_spec_constructor_keeps_the_sample_array_without_copy(collection_type):
     """Spec: no copy; the samples of the parts are the arrays the caller gave."""
     part = make_part()
     array = part.iq
@@ -416,7 +416,7 @@ def test_plan_constructor_keeps_the_sample_array_without_copy(collection_type):
     assert collection[0].iq is array
 
 
-def test_plan_join_keeps_the_sample_arrays_without_copy(collection_type):
+def test_spec_join_keeps_the_sample_arrays_without_copy(collection_type):
     """Spec: no copy; join keeps the arrays of the given parts."""
     first, second = make_part(offset=0), make_part(offset=1)
     result = collection_type.join([first, second])
@@ -424,13 +424,13 @@ def test_plan_join_keeps_the_sample_arrays_without_copy(collection_type):
     assert result[1].iq is second.iq
 
 
-def test_plan_join_does_not_convert_the_dtype_of_the_samples(collection_type):
+def test_spec_join_does_not_convert_the_dtype_of_the_samples(collection_type):
     """Spec: no copy and no conversion: complex64 stays complex64."""
     part = make_part(dtype=np.complex64)
     assert collection_type.join([part])[0].iq.dtype == np.complex64
 
 
-def test_plan_a_write_through_the_collection_reaches_the_caller_array(
+def test_spec_a_write_through_the_collection_reaches_the_caller_array(
     collection_type,
 ):
     """Spec: aliasing is visible in both directions."""
@@ -445,13 +445,13 @@ def test_plan_a_write_through_the_collection_reaches_the_caller_array(
 # --------------------------------------------------------------------------- #
 
 
-def test_plan_round_trip_split_join_without_file_meta(collection_type):
+def test_spec_round_trip_split_join_without_file_meta(collection_type):
     """Spec: join(split()) restores a collection that has no file meta."""
     original = collection_type([make_part(meta={"a": 1}), make_part(offset=1)])
     assert collection_type.join(original.split()) == original
 
 
-def test_plan_round_trip_parts_join_with_file_meta(collection_type):
+def test_spec_round_trip_parts_join_with_file_meta(collection_type):
     """Spec: join(parts(), meta) restores a collection (parts() is not merged)."""
     original = collection_type(
         [make_part(meta={"a": 1}), make_part(offset=1)], meta={"comment": "file"}
@@ -459,7 +459,7 @@ def test_plan_round_trip_parts_join_with_file_meta(collection_type):
     assert collection_type.join(original.parts(), original.meta) == original
 
 
-def test_plan_round_trip_split_join_split_is_stable(collection_type):
+def test_spec_round_trip_split_join_split_is_stable(collection_type):
     """Spec: split(join(split(c), c.meta)) equals split(c)."""
     original = collection_type(
         [make_part(meta={"comment": "part"}), make_part(offset=1)],
@@ -469,7 +469,7 @@ def test_plan_round_trip_split_join_split_is_stable(collection_type):
     assert rejoined.split() == original.split()
 
 
-def test_plan_round_trip_pushes_file_meta_into_the_parts(collection_type):
+def test_spec_round_trip_pushes_file_meta_into_the_parts(collection_type):
     """ADR: join(split(c)) has no file meta; the file keys now live on the parts."""
     original = collection_type([make_part()], meta={"comment": "file"})
     rejoined = collection_type.join(original.split())
@@ -477,14 +477,14 @@ def test_plan_round_trip_pushes_file_meta_into_the_parts(collection_type):
     assert rejoined[0].meta == {"comment": "file"}
 
 
-def test_plan_round_trip_keeps_array_identity(collection_type):
+def test_spec_round_trip_keeps_array_identity(collection_type):
     """Spec: split then join never copies the samples."""
     part = make_part()
     rejoined = collection_type.join(collection_type([part], {"x": 1}).split())
     assert rejoined[0].iq is part.iq
 
 
-def test_plan_round_trip_of_segments_with_different_lengths_and_clocks():
+def test_spec_round_trip_of_segments_with_different_lengths_and_clocks():
     """Spec: segments may differ in length and clock, and still round trip."""
     original = MultiSegmentWaveform(
         [make_part(length=3, clock=1e6), make_part(length=7, clock=2e6)],
@@ -680,37 +680,37 @@ def test_adr_empty_channels_of_equal_length_zero_are_valid():
     assert len(result) == 2
 
 
-def test_plan_join_rejects_channels_with_mismatched_length():
+def test_spec_join_rejects_channels_with_mismatched_length():
     """Spec: mismatched channel length raises ValueError."""
     with pytest.raises(ValueError):
         MultiChannelWaveform.join([make_part(length=8), make_part(length=9)])
 
 
-def test_plan_constructor_rejects_channels_with_mismatched_length():
+def test_spec_constructor_rejects_channels_with_mismatched_length():
     """Spec: the constructor and join() check the parts the same way."""
     with pytest.raises(ValueError):
         MultiChannelWaveform([make_part(length=8), make_part(length=9)])
 
 
-def test_plan_join_rejects_channels_when_one_is_empty_and_one_is_not():
+def test_spec_join_rejects_channels_when_one_is_empty_and_one_is_not():
     """Spec: length 0 differs from length 8; ValueError."""
     with pytest.raises(ValueError):
         MultiChannelWaveform.join([make_part(length=0), make_part(length=8)])
 
 
-def test_plan_join_rejects_channels_with_mismatched_clock():
+def test_spec_join_rejects_channels_with_mismatched_clock():
     """Spec: mismatched channel clock raises ValueError."""
     with pytest.raises(ValueError):
         MultiChannelWaveform.join([make_part(clock=1e6), make_part(clock=2e6)])
 
 
-def test_plan_constructor_rejects_channels_with_mismatched_clock():
+def test_spec_constructor_rejects_channels_with_mismatched_clock():
     """Spec: the constructor and join() check the parts the same way."""
     with pytest.raises(ValueError):
         MultiChannelWaveform([make_part(clock=1e6), make_part(clock=2e6)])
 
 
-def test_plan_join_rejects_a_clock_that_differs_in_the_last_digit():
+def test_spec_join_rejects_a_clock_that_differs_in_the_last_digit():
     """Spec: the clock rule is exact equality, not a tolerance."""
     with pytest.raises(ValueError):
         MultiChannelWaveform.join([make_part(clock=1e6), make_part(clock=1e6 + 1e-3)])
@@ -809,7 +809,7 @@ def test_adr_channel_rules_are_not_applied_to_segments():
         "default-default",
     ],
 )
-def test_addendum_channel_clocks_with_equal_float_value_are_equal(left, right):
+def test_clock_rule_channel_clocks_with_equal_float_value_are_equal(left, right):
     """Clock rule: channel clocks are equal when float(a) == float(b)."""
     result = MultiChannelWaveform.join([make_part(clock=left), make_part(clock=right)])
     assert len(result) == 2
@@ -832,7 +832,7 @@ def test_addendum_channel_clocks_with_equal_float_value_are_equal(left, right):
         "float32-0.1-float64",
     ],
 )
-def test_addendum_float32_clock_is_compared_with_the_float64_it_stores(left, right):
+def test_clock_rule_float32_clock_is_compared_with_the_float64_it_stores(left, right):
     """Clock rule: float32(1e6 + 0.1) differs from the float64 1e6 + 0.1 here.
 
     Weak promotion in numpy 2 would call them equal; the channel check compares
@@ -842,7 +842,7 @@ def test_addendum_float32_clock_is_compared_with_the_float64_it_stores(left, rig
         MultiChannelWaveform.join([make_part(clock=left), make_part(clock=right)])
 
 
-def test_addendum_two_equal_float32_values_from_the_same_source_are_equal():
+def test_clock_rule_two_equal_float32_values_from_the_same_source_are_equal():
     """Clock rule: float32 against float32 holds when the stored values match."""
     clock = np.float32(1e6 + 0.1)
     result = MultiChannelWaveform.join(
@@ -851,14 +851,14 @@ def test_addendum_two_equal_float32_values_from_the_same_source_are_equal():
     assert len(result) == 2
 
 
-def test_addendum_channel_clocks_are_compared_with_every_other_channel():
+def test_clock_rule_channel_clocks_are_compared_with_every_other_channel():
     """Clock rule: a mismatch in a later channel is found, not only in the second."""
     parts = [make_part(clock=1e6), make_part(clock=1e6), make_part(clock=1e6 + 1)]
     with pytest.raises(ValueError):
         MultiChannelWaveform.join(parts)
 
 
-def test_addendum_numpy_scalar_clock_is_kept_as_given_after_join():
+def test_clock_rule_numpy_scalar_clock_is_kept_as_given_after_join():
     """ADR: clock is stored as given; join does not convert numpy scalars."""
     clock = np.float64(1e6)
     result = MultiChannelWaveform.join([make_part(clock=clock), make_part(clock=1e6)])
@@ -867,7 +867,7 @@ def test_addendum_numpy_scalar_clock_is_kept_as_given_after_join():
     assert type(result[1].clock) is float
 
 
-def test_addendum_channel_clock_check_does_not_change_the_clock_objects():
+def test_clock_rule_channel_clock_check_does_not_change_the_clock_objects():
     """ADR: validation checks the clock; it does not replace it by a converted one."""
     int_clock = 1_000_000
     parts = [make_part(clock=int_clock), make_part(clock=1e6)]
@@ -876,7 +876,7 @@ def test_addendum_channel_clock_check_does_not_change_the_clock_objects():
     assert type(result[0].clock) is int
 
 
-def test_addendum_segment_clocks_are_not_compared_for_numpy_scalars():
+def test_clock_rule_segment_clocks_are_not_compared_for_numpy_scalars():
     """ADR: segments may differ in clock, also with numpy scalars of any type."""
     result = MultiSegmentWaveform.join(
         [make_part(clock=np.float32(1e6)), make_part(clock=np.int64(2_000_000))]
