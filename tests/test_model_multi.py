@@ -69,7 +69,7 @@ def test_a_single_part_is_accepted(collection):
 def test_a_tuple_of_parts_is_rejected(collection):
     """Provisional implementation choice: ``parts_`` must be a list.
 
-    The plan types the field as a list. A tuple is refused here, not converted; a
+    The declared type of the field is a list. A tuple is refused here, not converted; a
     later change may accept any sequence and would change this test.
     """
     with pytest.raises(TypeError, match="parts_"):

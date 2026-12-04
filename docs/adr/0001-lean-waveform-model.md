@@ -112,6 +112,27 @@ with the collection and with the parts. `join(c.parts(), c.meta)` rebuilds a col
 equal to `c`; `join(c.split(), c.meta)` does not, because the merged file keys stay on
 the parts.
 
+`join()` with `meta=None` means "no file metadata": the result gets an empty dict. The
+constructor does not accept `None`; it raises `TypeError`. A `MultiSegmentWaveform`
+passed as the parts of `MultiChannelWaveform.join()` is read as an iterable of its
+parts, and the channel checks still run.
+
+### Equality
+
+- `Waveform` equality compares the clock (the float64 rule above), the metadata and the
+  samples. A subclass instance equals a `Waveform` with the same values, in either order;
+  the subclass type is not compared.
+- Collection equality compares the metadata and the parts in order. The types must match
+  exactly: a subclass of `MultiSegmentWaveform` never equals `MultiSegmentWaveform`, and
+  collections of different types are never equal. The two rules differ. Both are kept
+  for now; unifying them is a later decision.
+- Checks run at construction only. If a part's clock is later set to a value that
+  `float()` cannot convert, such as `None`, `c == c` is still `True`, because both sides
+  hold the same objects and the identity shortcut skips the values. Comparing `c` with a
+  collection that holds a different part object raises, and comparing the part with
+  itself raises too. A value that `float()` accepts, such as `0` or `nan`, compares by
+  value.
+
 ### The `WaveformLike` protocol
 
 ```python

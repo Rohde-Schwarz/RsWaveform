@@ -11,6 +11,7 @@ them, and they check the rules of their type when they are built.
 import operator
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from typing import SupportsIndex
 
 from typing_extensions import Self
 
@@ -46,8 +47,19 @@ class _WaveformCollection:
     to it, or changing a part's clock or length later is not checked.
 
     Equality compares the file metadata and the parts in order, with the equality of
-    ``Waveform``. Collections of different types are never equal, even with the same
-    parts. The class is mutable and unhashable.
+    ``Waveform``. The types must match exactly: a subclass of a collection never equals
+    its base class, even with the same parts, and collections of different types are
+    never equal. The class is mutable and unhashable.
+
+    ``meta=None`` is not a valid field value: the constructor raises ``TypeError``.
+    ``join()`` treats ``meta=None`` as "no file metadata" and stores an empty dict.
+
+    Checks run at construction only. If a part's clock is later set to a value that
+    ``float()`` cannot convert, such as ``None``, ``c == c`` still returns True,
+    because both sides hold the same objects and the identity shortcut skips the
+    values. Comparing ``c`` with a collection that holds a different part object
+    raises, because the clock is converted with ``float()``. A value that ``float()``
+    accepts, such as ``0`` or ``nan``, compares by value and does not raise.
     """
 
     parts_: list[Waveform]
@@ -77,8 +89,11 @@ class _WaveformCollection:
 
         Args:
             parts: The parts. Any iterable of ``Waveform`` is accepted; it is read once.
+                A ``MultiSegmentWaveform`` passed here is read as an iterable of its
+                parts; the checks of the receiving class still run.
             meta: The metadata of the whole file. The dict is stored as given. If it
-                is None, the collection gets a new empty dict.
+                is None, the collection gets a new empty dict: no file metadata. The
+                constructor does not accept None.
 
         Returns:
             A new collection of this class that holds the same part objects.
@@ -129,13 +144,13 @@ class _WaveformCollection:
         """Iterate over the parts in order."""
         return iter(self.parts_)
 
-    def __getitem__(self, index: int) -> Waveform:
+    def __getitem__(self, index: SupportsIndex) -> Waveform:
         """Return the part at ``index``.
 
         Negative indices count from the end. An index out of range raises
         ``IndexError``. An index that is not an integer raises ``TypeError``: a
         ``bool`` (removed in 1.0), a slice, a float or a string. Integer types of
-        numpy are accepted.
+        numpy are accepted; they support ``__index__``, which the type hint names.
         """
         if isinstance(index, bool):
             raise TypeError("index must be an int, not bool")

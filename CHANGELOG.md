@@ -20,10 +20,11 @@
   values, `float(a) == float(b)`, the same rule as the channel check.
 - Provisional internal `MultiSegmentWaveform` and `MultiChannelWaveform` in
   `RsWaveform.model`, not exported yet. Both hold a list of `Waveform` parts and file
-  metadata, and they support `len()`, iteration and integer indexing; a slice or a `bool`
-  index raises `TypeError`. Segments may differ in length and clock. Channels must share one length and one clock, compared as float64
-  values; `join()` and the constructor raise `ValueError` on a mismatch. `split()`
-  merges the file metadata into each part, and a key the part already holds wins.
+  metadata, and they support `len()`, iteration and integer indexing; a slice or a
+  `bool` index raises `TypeError`. Segments may differ in length and clock. Channels
+  must share one length and one clock, compared as float64 values; `join()` and the
+  constructor raise `ValueError` on a mismatch. `split()` merges the file metadata into
+  each part, and a key the part already holds wins.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.

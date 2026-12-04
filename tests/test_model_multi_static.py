@@ -29,6 +29,7 @@ assert_type(joined_segments, MultiSegmentWaveform)
 assert_type(joined_channels, MultiChannelWaveform)
 
 first_part: Waveform = segments[0]
+numpy_index_part: Waveform = segments[np.int64(0)]
 last_part: Waveform = channels[-1]
 for each_part in channels:
     assert_type(each_part, Waveform)
@@ -45,6 +46,7 @@ if typing.TYPE_CHECKING:
     wrong_meta = MultiSegmentWaveform([part], [])  # ty: ignore[invalid-argument-type]
     wrong_join_items = MultiChannelWaveform.join([samples])  # ty: ignore[invalid-argument-type]
     wrong_index = segments["0"]  # ty: ignore[invalid-argument-type]
+    wrong_float_index = segments[1.0]  # ty: ignore[invalid-argument-type]
     segments.parts_ = (part,)  # ty: ignore[invalid-assignment]
     wrong_file_key_type: int = segments.meta["mwv_segment_clock_mode"]  # ty: ignore[invalid-assignment]
     wrong_join_result = assert_type(joined_segments, MultiChannelWaveform)  # ty: ignore[type-assertion-failure]

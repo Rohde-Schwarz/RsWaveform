@@ -62,6 +62,14 @@ class Waveform:
     and a ``complex128`` array with the same samples compare equal. Code and tests
     that depend on the dtype must check ``iq.dtype`` themselves.
 
+    A subclass instance equals a ``Waveform`` with the same values, in either order;
+    the subclass type is not compared. Collection subclasses are stricter: a subclass
+    of ``MultiSegmentWaveform`` never equals its base class (see that class).
+
+    Checks run at construction only. If ``clock`` is later set to a value that
+    ``float()`` cannot convert, such as ``None``, comparing the waveform raises, even
+    with itself: ``w == w`` has no identity shortcut.
+
     Raises:
         TypeError: If ``iq`` is not a numpy array or is not complex, or if ``meta``
             is not a dict.
