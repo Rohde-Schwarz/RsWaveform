@@ -1,26 +1,52 @@
 """Check the ``offset`` and ``count`` options that select a window of samples.
 
-The module is private. The format adapters share it so that every format rejects a bad
-window with the same exception and message.
+The module is private. It is the single place that decides which values of ``offset``
+and ``count`` the format adapters accept, so that every format rejects a bad window
+with the same exception and the same message.
+
+The rule covers the type and the sign of the two values. What a window that reaches
+past the end of the data does is not part of the rule: that depends on the format (a
+raw format can give the samples that exist, a format with entries can refuse).
+
+The rule accepts every window that the legacy ``load_in_chunks`` methods accept and
+that makes sense: ``samples`` and ``offset`` there are integers that are not negative.
+It differs from the legacy methods in these points:
+
+- ``offset`` and ``count`` may be None, which means "from the start" and "to the end".
+  The legacy methods need both as integers.
+- A ``bool`` is rejected with ``TypeError``. The legacy methods read ``True`` as 1.
+- A value that is neither an integer nor None, such as a float, is rejected with
+  ``TypeError`` before any file is read. The legacy iq.tar method rejects a float
+  later, while reading. The legacy wv method fails on a float count but, by accident,
+  accepts a float offset such as ``1.0``; that is the one legacy call this rule
+  refuses.
+- The message of a negative value names the one option that is negative.
 """
 
 import operator
 
 
-def checked_window(offset: object, count: object) -> tuple[int, int | None]:
+def checked_window(
+    offset: object = None, count: object = None
+) -> tuple[int, int | None]:
     """Return ``(offset, count)`` as built-in ints, ``count`` being None for "all".
 
     Args:
-        offset: The number of samples to skip. Any integer type of numpy is accepted.
-        count: The number of samples to read, or None to read to the end.
+        offset: The number of samples to skip. None means 0. Any integer type of numpy
+            is accepted.
+        count: The number of samples to read, or None to read to the end. Any integer
+            type of numpy is accepted.
+
+    Returns:
+        The offset as an int and the count as an int or None.
 
     Raises:
-        TypeError: If a value is not an integer (``bool`` included) or, for
-            ``offset``, is None.
+        TypeError: If a value is neither None nor an integer (a ``bool`` is not
+            accepted).
         ValueError: If a value is negative.
     """
-    return _checked("offset", offset), None if count is None else _checked(
-        "count", count
+    return 0 if offset is None else _checked("offset", offset), (
+        None if count is None else _checked("count", count)
     )
 
 
