@@ -171,7 +171,7 @@ def read_many(
     names = _format_names(listed, target_format)
 
     def one(index: int) -> ParentStorage:
-        loader = _registry()[names[index]][0]()
+        loader = _convert_formats()[names[index]][0]()
         return loader.load(str(listed[index]), **load_options)
 
     values, failures = _run_many(range(len(listed)), one, workers)
@@ -229,7 +229,7 @@ def _save_staged(
     name: str, staged: Path, parent: ParentStorage, options: _WriteOptions
 ) -> None:
     """Call the saver of one format with the options it accepts."""
-    saver = _registry()[name][1]()
+    saver = _convert_formats()[name][1]()
     if name == "wv":
         _save_wv(saver, staged, parent, options)
     elif name == "npz":  # numpy appends .npz to bare paths, so pass a stream
@@ -367,9 +367,9 @@ def _save_wv(
 
 def _format_names(targets: list[Path], target_format: str | None) -> list[str]:
     """Return the format name of each target; raise before any file is touched."""
-    from .conversion import detect_format  # lazy: see _registry
+    from .conversion import detect_format  # lazy: see _convert_formats
 
-    registry = _registry()
+    registry = _convert_formats()
     names = []
     for target in targets:
         name = detect_format(target) if target_format is None else target_format
@@ -379,8 +379,8 @@ def _format_names(targets: list[Path], target_format: str | None) -> list[str]:
     return names
 
 
-def _registry() -> dict[str, tuple[typing.Any, typing.Any]]:
-    """Return the format registry of :func:`RsWaveform.convert`.
+def _convert_formats() -> dict[str, tuple[typing.Any, typing.Any]]:
+    """Return the format table of :func:`RsWaveform.convert` (``_FORMATS``).
 
     The import is deferred: the conversion module loads the format packages, and
     the wv package imports this module through its ``write_many`` alias.
