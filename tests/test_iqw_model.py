@@ -790,7 +790,8 @@ MAX_SAMPLES = sys.maxsize // 8
 @pytest.mark.parametrize("option", ["offset", "count"])
 @pytest.mark.parametrize("value", [MAX_SAMPLES + 1, 2**62, 2**100])
 def test_decode_rejects_a_window_value_that_overflows_a_file_position(option, value):
-    with pytest.raises(ValueError, match=rf"{option} {value} is too large"):
+    message = rf"{option} {value} is too large: it is more than {MAX_SAMPLES} samples"
+    with pytest.raises(ValueError, match=message):
         decode(str(REFERENCE_FILES[0]), **{option: value})
 
 
@@ -832,3 +833,61 @@ def test_decode_reads_a_count_in_blocks(monkeypatch):
     monkeypatch.setattr(iqw_model, "_READ_BLOCK", 24)  # three samples per block
     waveform = decode(io.BytesIO(_iqw_bytes(samples)), offset=1, count=30)
     np.testing.assert_array_equal(waveform.iq, samples[1:31])
+
+
+class _RecordingStream(io.BytesIO):
+    """A stream that records the size of every read and can cap what a read gives."""
+
+    def __init__(self, content: bytes, cap: int | None = None) -> None:
+        super().__init__(content)
+        self.sizes: list[int] = []
+        self.cap = cap
+
+    def read(self, size: int | None = -1) -> bytes:
+        assert size is not None
+        self.sizes.append(size)
+        if self.cap is not None and size > self.cap:
+            size = self.cap
+        return super().read(size)
+
+
+def test_decode_reads_a_count_in_blocks_of_the_block_size(monkeypatch):
+    samples = _samples(40)
+    monkeypatch.setattr(iqw_model, "_READ_BLOCK", 24)  # three samples per block
+    stream = _RecordingStream(_iqw_bytes(samples))
+    waveform = decode(stream, offset=1, count=30)
+    np.testing.assert_array_equal(waveform.iq, samples[1:31])
+    assert stream.sizes == [24] * 10
+
+
+def test_decode_collects_the_short_reads_of_a_stream():
+    samples = _samples(40)
+    stream = _RecordingStream(_iqw_bytes(samples), cap=5)
+    waveform = decode(stream, count=30)
+    np.testing.assert_array_equal(waveform.iq, samples[:30])
+
+
+def test_decode_the_largest_count_that_fits_from_a_path(tmp_path):
+    samples = _samples(5)
+    path = tmp_path / "five.iqw"
+    path.write_bytes(_iqw_bytes(samples))
+    np.testing.assert_array_equal(decode(str(path), count=MAX_SAMPLES).iq, samples)
+    np.testing.assert_array_equal(
+        decode(str(path), offset=2, count=MAX_SAMPLES).iq, samples[2:]
+    )
+
+
+def test_decode_offset_is_relative_to_the_position_of_a_stream():
+    samples = _samples(6)
+    stream = io.BytesIO(b"\x00" * 16 + _iqw_bytes(samples))
+    stream.seek(16)
+    waveform = decode(stream, offset=2, count=3)
+    np.testing.assert_array_equal(waveform.iq, samples[2:5])
+
+
+def test_decode_leaves_a_stream_at_the_end_of_the_data_for_a_window_past_it():
+    content = b"\x00" * 16 + _iqw_bytes(_samples(3))
+    stream = io.BytesIO(content)
+    stream.seek(16)
+    assert decode(stream, offset=1000).iq.shape == (0,)
+    assert stream.tell() == len(content)
