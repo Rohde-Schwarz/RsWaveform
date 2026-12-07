@@ -41,7 +41,7 @@ def decode(
     *,
     dtype: npt.DTypeLike | None = None,
     clock: float | np.floating[typing.Any] | np.integer[typing.Any] | None = None,
-    offset: int = 0,
+    offset: int | None = 0,
     count: int | None = None,
     extract_iq: typing.Callable[[bytes], np.ndarray] | None = None,
 ) -> Waveform:
@@ -54,13 +54,19 @@ def decode(
         clock: The sample rate of the result in hertz. The file holds none. If it is
             None, the clock is a ``DefaultClock`` of 1 GHz, so a later save can tell
             that nobody set it. A given value is checked by ``Waveform``.
-        offset: The number of samples to skip. The skipped samples are not read.
+        offset: The number of samples to skip, or None for 0. The skipped samples are
+            not read.
         count: The number of samples to read after ``offset``, or None to read to
             the end of the file. A window that reaches past the end of the file gives
             the samples that exist.
         extract_iq: A hook that turns the bytes of the window into the samples, as the
             legacy ``iqw.Load._extract_iq`` does. The hook gets the bytes of the
-            window and replaces the default decoding, so ``dtype`` must stay None.
+            window and replaces the default decoding, so ``dtype`` must be None or
+            ``complex64``, the default of the legacy loader. The hook must return a
+            one-dimensional complex array, and the result is used as it is, without a
+            cast. The legacy ``load_in_chunks`` also stores a real array that the hook
+            returns; here that raises ``TypeError``, because a ``Waveform`` holds
+            complex samples only.
 
     Returns:
         A ``Waveform`` with the samples, the clock and an empty metadata dict. The
@@ -71,8 +77,9 @@ def decode(
             not callable, or if the hook does not return a complex numpy array.
         ValueError: If ``offset`` or ``count`` is negative, if the window does not
             hold whole samples, if ``dtype`` is not complex64 or complex128, if
-            ``dtype`` and ``extract_iq`` are both given, if the result of the hook is
-            not one-dimensional or if ``clock`` is not a finite number above zero.
+            ``dtype`` is given as anything but ``complex64`` together with
+            ``extract_iq``, if the result of the hook is not one-dimensional or if
+            ``clock`` is not a finite number above zero.
         FileNotFoundError: If a path does not exist.
     """
     offset, count = checked_window(offset, count)
@@ -156,8 +163,8 @@ def _decode_with_hook(
 ) -> np.ndarray:
     if not callable(extract_iq):
         raise TypeError("extract_iq must be callable")
-    if dtype is not None:
-        raise ValueError("dtype cannot be combined with extract_iq")
+    if dtype is not None and np.dtype(dtype) != np.complex64:
+        raise ValueError("dtype must be None or complex64 with extract_iq")
     return extract_iq(_read_window(source, offset, count))
 
 

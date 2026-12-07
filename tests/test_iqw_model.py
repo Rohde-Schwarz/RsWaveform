@@ -308,6 +308,22 @@ def test_decode_window_skip_past_the_end_of_a_pipe_gives_no_samples():
 
 
 @pytest.mark.parametrize("option", ["offset", "count"])
+def test_decode_accepts_none_for_each_window_value_independently(option):
+    expected = decode(str(REFERENCE_FILES[0])).iq
+    waveform = decode(str(REFERENCE_FILES[0]), **{option: None})
+    np.testing.assert_array_equal(waveform.iq, expected)
+    both = decode(str(REFERENCE_FILES[0]), offset=None, count=None)
+    np.testing.assert_array_equal(both.iq, expected)
+
+
+def test_decode_offset_none_with_a_count_reads_from_the_start():
+    expected = decode(str(REFERENCE_FILES[0]), count=3).iq
+    np.testing.assert_array_equal(
+        decode(str(REFERENCE_FILES[0]), offset=None, count=3).iq, expected
+    )
+
+
+@pytest.mark.parametrize("option", ["offset", "count"])
 def test_decode_rejects_a_negative_window_value(option):
     with pytest.raises(ValueError, match=option):
         decode(str(REFERENCE_FILES[1]), **{option: -1})
@@ -401,8 +417,34 @@ def test_decode_hook_result_keeps_the_dtype_the_hook_chose():
     assert waveform.iq.dtype == np.complex128
 
 
-def test_decode_hook_and_a_dtype_cannot_be_combined():
-    with pytest.raises(ValueError, match="dtype"):
+@pytest.mark.parametrize("dtype", [None, np.complex64, "complex64", np.dtype("c8")])
+def test_decode_hook_accepts_the_default_dtype_of_the_legacy_loader(dtype):
+    loader = LegacyLoad()
+    expected = loader.load_in_chunks(str(REFERENCE_FILES[0]), 4, 3).storages[0].data
+    waveform = decode(
+        str(REFERENCE_FILES[0]),
+        dtype=dtype,
+        offset=3,
+        count=4,
+        extract_iq=loader._extract_iq,
+    )
+    np.testing.assert_array_equal(waveform.iq, expected)
+    assert waveform.iq.dtype == expected.dtype
+
+
+def test_decode_hook_real_result_is_rejected_where_the_legacy_loader_keeps_it():
+    class RealLoad(LegacyLoad):
+        def _extract_iq(self, content: bytes) -> np.ndarray:
+            return np.arange(3, dtype=np.float64)
+
+    legacy = RealLoad().load_in_chunks(str(REFERENCE_FILES[0]), 3, 0).storages[0].data
+    assert legacy.dtype == np.float64
+    with pytest.raises(TypeError, match="complex"):
+        decode(str(REFERENCE_FILES[0]), count=3, extract_iq=RealLoad()._extract_iq)
+
+
+def test_decode_hook_with_another_dtype_raises_value_error():
+    with pytest.raises(ValueError, match="complex64"):
         decode(
             str(REFERENCE_FILES[0]),
             dtype=np.complex128,
