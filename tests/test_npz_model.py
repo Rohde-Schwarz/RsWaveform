@@ -1,0 +1,1282 @@
+"""Behavior of the npz adapter on the typed model.
+
+The adapter reads an npz file into a ``Waveform``, a ``MultiSegmentWaveform`` or a
+``MultiChannelWaveform`` and writes any of the three to an npz file. The file holds
+one entry per part with its samples and its metadata under the legacy key names. The
+legacy ``npz.Load`` and ``npz.Save`` are the reference for the file content and for the
+values; the zip container itself carries a wall-clock time stamp, so files are compared
+member by member.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import subprocess
+import sys
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from RsWaveform.npz._model import ADAPTER, decode, encode, read_meta
+
+from RsWaveform import _registry
+from RsWaveform._legacy_view import legacy_view
+from RsWaveform.legacy import ParentStorage, Storage
+from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.meta.defaults import DefaultClock
+from RsWaveform.model._equality import _same_meta
+from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from RsWaveform.model.waveform import Waveform
+from RsWaveform.npz import Load as LegacyLoad
+from RsWaveform.npz import Save as LegacySave
+from RsWaveform.npz import _model as npz_model
+from RsWaveform.npz import save as legacy_save_module
+
+DATA = Path(__file__).parent / "data"
+PICKLED_REFERENCE = DATA / "dummy.npz"
+ALL_TYPES = (Waveform, MultiSegmentWaveform, MultiChannelWaveform)
+
+NUMERIC_META = {
+    "flag": np.bool_(True),
+    "count8": np.int8(-128),
+    "count64": np.int64(-(2**63)),
+    "big_u64": np.uint64(2**64 - 1),
+    "half": np.float16(0.1),
+    "single": np.float32(0.1),
+    "double": np.float64(1 / 3),
+    "plain_int": 7,
+    "plain_float": 0.1,
+    "plain_bool": False,
+}
+
+
+def _samples(count: int = 8, dtype: Any = np.complex128, seed: int = 5) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    values = rng.standard_normal(count) + 1j * rng.standard_normal(count)
+    return values.astype(dtype)
+
+
+def _members(content: bytes) -> list[tuple[str, bytes]]:
+    """Return the names and the uncompressed bytes of the members of an npz file."""
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return [(info.filename, archive.read(info)) for info in archive.infolist()]
+
+
+def _legacy_parent(*entries: tuple[np.ndarray, dict[str, Any]]) -> ParentStorage:
+    parent = ParentStorage()
+    storages = []
+    for iq, meta in entries:
+        storage = Storage()
+        storage.data = iq
+        storage.meta = Meta(no_defaults=True, **meta)
+        storages.append(storage)
+    parent.storages = storages
+    return parent
+
+
+def _legacy_npz(parent: ParentStorage, dtype: Any = None, **options: Any) -> bytes:
+    saver = LegacySave()
+    if dtype is not None:
+        saver.dtype = dtype
+    out = io.BytesIO()
+    saver.save(out, parent, **options)
+    return out.getvalue()
+
+
+def _adapter_npz(waveform: Any, **options: Any) -> bytes:
+    out = io.BytesIO()
+    encode(out, waveform, **options)
+    return out.getvalue()
+
+
+def _same_file_content(first: bytes, second: bytes) -> None:
+    assert _members(first) == _members(second)
+
+
+def _write(tmp_path: Path, parent: ParentStorage, name: str = "x.npz") -> str:
+    path = str(tmp_path / name)
+    LegacySave().save(path, parent)
+    return path
+
+
+def _assert_matches_storage(part: Waveform, storage: Storage) -> None:
+    assert part.iq.dtype == storage.data.dtype
+    np.testing.assert_array_equal(part.iq, storage.data)
+    assert _same_meta(part.meta, dict(storage.meta.items()))
+    assert part.meta.keys() == dict(storage.meta.items()).keys()
+
+
+def _save_entries(path: Path, entries: list[dict[str, Any]], **arrays: Any) -> str:
+    """Write a file of the 0.5 layout: a pickled list of dicts."""
+    np.savez(path, storages=np.array(entries, dtype=object), **arrays)
+    return str(path)
+
+
+def _meta_text(**meta: Any) -> Any:
+    from RsWaveform.npz import meta_json
+
+    return np.array(meta_json.dumps(meta))
+
+
+# --- the adapter object ---------------------------------------------------------------
+
+
+def test_adapter_is_named_npz_and_accepts_all_three_types():
+    assert ADAPTER.name == "npz"
+    assert ADAPTER.accepted_types == ALL_TYPES
+
+
+def test_adapter_holds_the_module_functions():
+    assert ADAPTER.decode is decode
+    assert ADAPTER.encode is encode
+    assert ADAPTER.read_meta is read_meta
+
+
+def test_adapter_can_be_registered_and_looked_up():
+    _registry.register_adapter(ADAPTER)
+    try:
+        assert _registry.get_adapter("npz") is ADAPTER
+    finally:
+        _registry.unregister_adapter("npz")
+
+
+def test_importing_the_package_does_not_register_the_adapter():
+    assert "npz" not in _registry.adapter_names()
+
+
+def test_format_ids_equal_the_ids_of_the_legacy_saver():
+    assert npz_model.FORMAT_ID == legacy_save_module.FORMAT_ID
+    assert npz_model.FORMAT_ID_SPLIT == legacy_save_module.FORMAT_ID_SPLIT
+
+
+def test_importing_the_adapter_module_with_warnings_as_errors_is_silent():
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-W", "error", "-c", "import RsWaveform.npz._model"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+# --- decode: values equal the legacy loader -------------------------------------------
+
+
+def test_decode_pickled_reference_file_equals_legacy_load():
+    legacy = LegacyLoad().load(str(PICKLED_REFERENCE), allow_pickle=True)
+    waveform = decode(str(PICKLED_REFERENCE), allow_pickle=True)
+    assert type(waveform) is Waveform
+    _assert_matches_storage(waveform, legacy.storages[0])
+    assert waveform.clock == 100000000.0
+    assert type(waveform.clock) is float
+
+
+def test_decode_pickled_reference_file_with_a_dtype_equals_legacy_load():
+    loader = LegacyLoad()
+    loader.dtype = np.float16
+    legacy = loader.load(str(PICKLED_REFERENCE), allow_pickle=True)
+    waveform = decode(str(PICKLED_REFERENCE), allow_pickle=True, dtype=np.float16)
+    assert waveform.iq.dtype == np.complex64
+    _assert_matches_storage(waveform, legacy.storages[0])
+
+
+def test_decode_refuses_a_pickled_file_unless_allowed():
+    with pytest.raises(ValueError, match="allow_pickle=True") as adapter:
+        decode(str(PICKLED_REFERENCE))
+    with pytest.raises(ValueError, match="allow_pickle=True") as legacy:
+        LegacyLoad().load(str(PICKLED_REFERENCE))
+    assert str(adapter.value) == str(legacy.value)
+
+
+def test_decode_passes_allow_pickle_to_numpy(monkeypatch, tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    seen: list[Any] = []
+    real_load = np.load
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("allow_pickle"))
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(np, "load", spy)
+    decode(path)
+    decode(path, allow_pickle=True)
+    decode(path, allow_pickle=False)
+    assert seen == [False, True, False]
+
+
+def test_decode_allow_pickle_is_the_only_difference_for_an_object_array(tmp_path):
+    path = str(tmp_path / "evil.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([{"x": 1}], dtype=object),
+    )
+    with pytest.raises(ValueError, match="allow_pickle"):
+        decode(path)
+    with pytest.raises(TypeError):
+        decode(path, allow_pickle=True)
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_decode_round_trips_a_legacy_file_bit_exactly(tmp_path, dtype):
+    iq = _samples(64, dtype)
+    meta = {"clock": 2e6, "comment": "legacy", "samples": 64}
+    path = _write(tmp_path, _legacy_parent((iq, meta)))
+    waveform = decode(path)
+    legacy = LegacyLoad().load(path)
+    _assert_matches_storage(waveform, legacy.storages[0])
+    assert waveform.iq.dtype == dtype
+    np.testing.assert_array_equal(waveform.iq, iq)
+    assert waveform.meta == meta
+
+
+def test_decode_accepts_a_path_object_and_a_stream(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    by_str = decode(path)
+    by_path = decode(Path(path))
+    with open(path, "rb") as handle:
+        by_stream = decode(handle)
+    assert by_str == by_path == by_stream
+
+
+def test_decode_split_layout_with_every_float_dtype_equals_legacy(tmp_path):
+    for dtype, expected in [
+        (np.float16, np.complex64),
+        (np.float32, np.complex64),
+        (np.float64, np.complex128),
+    ]:
+        path = str(tmp_path / f"{np.dtype(dtype).name}.npz")
+        saver = LegacySave()
+        saver.dtype = dtype
+        saver.save(path, _legacy_parent((_samples(), {"clock": 1e6})))
+        waveform = decode(path)
+        assert waveform.iq.dtype == expected
+        _assert_matches_storage(waveform, LegacyLoad().load(path).storages[0])
+
+
+@pytest.mark.parametrize(
+    "dtype", [np.complex64, np.complex128, np.float16, np.float32, np.float64]
+)
+def test_decode_explicit_dtype_equals_the_legacy_loader_dtype(tmp_path, dtype):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    loader = LegacyLoad()
+    loader.dtype = dtype
+    expected = loader.load(path).storages[0]
+    waveform = decode(path, dtype=dtype)
+    assert waveform.iq.dtype == expected.data.dtype
+    np.testing.assert_array_equal(waveform.iq, expected.data)
+
+
+@pytest.mark.parametrize("dtype", [np.int16, np.bool_, object, "U3"])
+def test_decode_rejects_a_dtype_that_is_neither_complex_nor_float(dtype, tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    with pytest.raises(ValueError, match="dtype"):
+        decode(path, dtype=dtype)
+
+
+def test_decode_split_file_written_by_a_previous_version(tmp_path):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([0.25, 0.5], dtype=np.float32),
+        q_0=np.array([-0.75, 1.0], dtype=np.float32),
+        meta_0=np.array("{}"),
+    )
+    waveform = decode(path)
+    assert waveform.iq.dtype == np.complex64
+    np.testing.assert_array_equal(waveform.iq, np.array([0.25 - 0.75j, 0.5 + 1j]))
+
+
+def test_decode_split_entry_without_q_values_has_zero_imaginary_parts(tmp_path):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([0.25, 0.5], dtype=np.float32),
+        meta_0=np.array("{}"),
+    )
+    np.testing.assert_array_equal(decode(path).iq, np.array([0.25, 0.5], np.complex64))
+
+
+def test_decode_pickled_entry_with_integer_values_matches_legacy(tmp_path):
+    path = _save_entries(
+        tmp_path / "ints.npz", [{"i": np.array([1, 2]), "q": None, "meta": {}}]
+    )
+    legacy = LegacyLoad().load(path, allow_pickle=True).storages[0]
+    waveform = decode(path, allow_pickle=True)
+    np.testing.assert_array_equal(waveform.iq, legacy.data)
+    assert waveform.iq.dtype == legacy.data.dtype
+
+
+def test_decode_pickled_complex_entry_matches_legacy(tmp_path):
+    iq = _samples(3, np.complex64)
+    path = _save_entries(tmp_path / "iq.npz", [{"iq": iq, "meta": {"clock": 3e6}}])
+    legacy = LegacyLoad().load(path, allow_pickle=True).storages[0]
+    waveform = decode(path, allow_pickle=True)
+    _assert_matches_storage(waveform, legacy)
+
+
+def test_decode_pickled_real_iq_entry_becomes_complex(tmp_path):
+    path = _save_entries(
+        tmp_path / "real.npz",
+        [{"iq": np.array([0.5, 1.5], dtype=np.float32), "meta": {"clock": 1e6}}],
+    )
+    waveform = decode(path, allow_pickle=True)
+    assert waveform.iq.dtype == np.complex64
+    np.testing.assert_array_equal(waveform.iq, np.array([0.5, 1.5], np.complex64))
+
+
+def test_decode_closes_the_archive(monkeypatch, tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    archives: list[Any] = []
+    real_load = np.load
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        archives.append(real_load(*args, **kwargs))
+        return archives[-1]
+
+    monkeypatch.setattr(np, "load", spy)
+    decode(path)
+    assert archives[0].fid is None
+
+
+def test_decode_closes_the_archive_when_the_file_is_refused(monkeypatch, tmp_path):
+    path = str(tmp_path / "evil.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        i_0=np.array([{"x": 1}], dtype=object),
+    )
+    archives: list[Any] = []
+    real_load = np.load
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        archives.append(real_load(*args, **kwargs))
+        return archives[-1]
+
+    monkeypatch.setattr(np, "load", spy)
+    with pytest.raises(ValueError):
+        decode(path)
+    assert archives[0].fid is None
+
+
+# --- decode: metadata and clock -------------------------------------------------------
+
+
+def test_decode_meta_is_a_new_plain_dict_with_the_stored_values(tmp_path):
+    meta = {
+        "clock": 1e6,
+        "date": datetime(2024, 5, 6, 7, 8, 9),
+        "tags": [("a", b"\x00")],
+    }
+    path = _write(tmp_path, _legacy_parent((_samples(), meta)))
+    first, second = decode(path), decode(path)
+    assert type(first.meta) is dict
+    assert first.meta == meta
+    assert first.meta is not second.meta
+    first.meta["comment"] = "changed"
+    assert "comment" not in second.meta
+
+
+def test_decode_numeric_scalar_meta_keeps_its_type(tmp_path):
+    meta = {"clock": 1e6, **NUMERIC_META}
+    path = _write(tmp_path, _legacy_parent((_samples(), meta)))
+    loaded = decode(path).meta
+    for key, value in NUMERIC_META.items():
+        assert type(loaded[key]) is type(value), key
+        assert loaded[key] == value, key
+
+
+def test_decode_scalar_meta_is_not_equal_to_a_python_float_after_a_round_trip(tmp_path):
+    # npz loads a numpy scalar as a numpy scalar and a Python float as a float; equality
+    # of the model compares an array only with an array, so the types must be kept.
+    meta = {"clock": 1e6, "gain": np.float32(0.5), "level": 0.5}
+    path = _write(tmp_path, _legacy_parent((_samples(), meta)))
+    loaded = decode(path).meta
+    assert type(loaded["gain"]) is np.float32
+    assert type(loaded["level"]) is float
+
+
+def test_decode_clock_is_the_stored_clock_and_stays_in_the_meta(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": np.float32(2e6)})))
+    waveform = decode(path)
+    assert type(waveform.clock) is np.float32
+    assert waveform.clock == np.float32(2e6)
+    assert waveform.meta["clock"] is waveform.clock
+
+
+def test_decode_file_without_a_clock_gets_the_default_clock(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"comment": "no clock"})))
+    waveform = decode(path)
+    assert type(waveform.clock) is DefaultClock
+    assert waveform.clock == 1e9
+    assert "clock" not in waveform.meta
+    assert waveform.meta == {"comment": "no clock"}
+
+
+def test_decode_file_with_a_stored_clock_never_gets_the_default_clock(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e9})))
+    assert type(decode(path).clock) is float
+
+
+@pytest.mark.parametrize("clock", [0.0, -1e6, float("nan"), float("inf"), None, "1e6"])
+def test_decode_invalid_stored_clock_raises_value_error_naming_the_entry(
+    tmp_path, clock
+):
+    path = _write(
+        tmp_path,
+        _legacy_parent((_samples(), {"clock": 1e6}), (_samples(), {"clock": clock})),
+    )
+    with pytest.raises(ValueError, match=r"entry 1.*clock"):
+        decode(path)
+
+
+# --- decode: entries and the model type ---------------------------------------
+
+
+def _two_segments(tmp_path: Path) -> tuple[str, list[np.ndarray]]:
+    first, second = _samples(8, np.complex64, 1), _samples(5, np.complex128, 2)
+    path = _write(
+        tmp_path,
+        _legacy_parent(
+            (first, {"clock": 1e6, "comment": "a"}), (second, {"clock": 2e6})
+        ),
+    )
+    return path, [first, second]
+
+
+def test_decode_one_entry_gives_a_waveform(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    assert type(decode(path)) is Waveform
+
+
+def test_decode_several_entries_give_a_multi_segment_waveform_in_order(tmp_path):
+    path, expected = _two_segments(tmp_path)
+    loaded = decode(path)
+    assert type(loaded) is MultiSegmentWaveform
+    assert loaded.meta == {}
+    assert [part.iq.dtype for part in loaded.parts_] == [np.complex64, np.complex128]
+    for part, iq in zip(loaded.parts_, expected, strict=True):
+        np.testing.assert_array_equal(part.iq, iq)
+    assert [part.clock for part in loaded.parts_] == [1e6, 2e6]
+    assert loaded.parts_[0].meta == {"clock": 1e6, "comment": "a"}
+
+
+def test_decode_as_type_multi_segment_wraps_a_single_entry(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    loaded = decode(path, as_type=MultiSegmentWaveform)
+    assert type(loaded) is MultiSegmentWaveform
+    assert len(loaded) == 1
+
+
+def test_decode_as_type_waveform_of_a_single_entry(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    assert type(decode(path, as_type=Waveform)) is Waveform
+
+
+def test_decode_as_type_waveform_of_several_entries_raises_value_error(tmp_path):
+    path, _ = _two_segments(tmp_path)
+    with pytest.raises(ValueError, match=r"2 entries.*Waveform"):
+        decode(path, as_type=Waveform)
+
+
+def test_decode_as_type_multi_channel_checks_the_channels(tmp_path):
+    iq = _samples(6, np.complex64)
+    good = _write(
+        tmp_path,
+        _legacy_parent((iq, {"clock": 1e6}), (iq * 2, {"clock": 1e6})),
+        "good.npz",
+    )
+    channels = decode(good, as_type=MultiChannelWaveform)
+    assert type(channels) is MultiChannelWaveform
+    assert len(channels) == 2
+    bad_length = _write(
+        tmp_path,
+        _legacy_parent((iq, {"clock": 1e6}), (iq[:3], {"clock": 1e6})),
+        "len.npz",
+    )
+    with pytest.raises(ValueError, match="channel 1"):
+        decode(bad_length, as_type=MultiChannelWaveform)
+    bad_clock = _write(
+        tmp_path,
+        _legacy_parent((iq, {"clock": 1e6}), (iq, {"clock": 2e6})),
+        "clock.npz",
+    )
+    with pytest.raises(ValueError, match="clock"):
+        decode(bad_clock, as_type=MultiChannelWaveform)
+
+
+def test_decode_as_type_accepts_a_subclass(tmp_path):
+    class Segments(MultiSegmentWaveform):
+        pass
+
+    class Single(Waveform):
+        pass
+
+    path, _ = _two_segments(tmp_path)
+    assert type(decode(path, as_type=Segments)) is Segments
+    one = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})), "one.npz")
+    assert type(decode(one, as_type=Single)) is Single
+
+
+@pytest.mark.parametrize("as_type", [int, ParentStorage, "Waveform", np.ndarray, 3])
+def test_decode_as_type_must_be_a_model_type(tmp_path, as_type):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    with pytest.raises(TypeError, match="as_type"):
+        decode(path, as_type=as_type)
+
+
+def test_decode_no_entries_is_not_compliant_like_the_legacy_loader(tmp_path):
+    path = str(tmp_path / "unrelated.npz")
+    np.savez(path, unrelated=np.array(1))
+    with pytest.raises(ValueError, match="not compliant") as adapter:
+        decode(path)
+    with pytest.raises(ValueError, match="not compliant") as legacy:
+        LegacyLoad().load(path)
+    assert str(adapter.value) == str(legacy.value)
+
+
+def test_decode_zero_entries_is_not_compliant(tmp_path):
+    path = str(tmp_path / "none.npz")
+    np.savez(path, format=np.array("rswaveform-npz-3"), count=np.array(0))
+    with pytest.raises(ValueError, match="not compliant"):
+        decode(path)
+
+
+def _malformed_files(tmp_path: Path) -> dict[str, str]:
+    files: dict[str, str] = {}
+
+    def add(name: str, **arrays: Any) -> None:
+        files[name] = str(tmp_path / f"{name}.npz")
+        np.savez(files[name], **arrays)
+
+    add("unknown_format", format=np.array("rswaveform-npz-9"), count=np.array(0))
+    add(
+        "real_in_complex_entry",
+        format=np.array("rswaveform-npz-3"),
+        count=np.array(1),
+        iq_0=np.array([1.0, 2.0]),
+        meta_0=np.array("{}"),
+    )
+    add(
+        "count_too_large",
+        format=np.array("rswaveform-npz-3"),
+        count=np.array(3),
+        iq_0=np.array([1j]),
+        meta_0=np.array("{}"),
+    )
+    add(
+        "count_negative",
+        format=np.array("rswaveform-npz-3"),
+        count=np.array(-1),
+        iq_0=np.array([1j]),
+    )
+    for index, text in enumerate(
+        ["{not json", "[1, 2]", '{"a": {"__ndarray__": [{"x": 1}], "dtype": "O"}}']
+    ):
+        add(
+            f"bad_meta_{index}",
+            format=np.array("rswaveform-npz-2"),
+            count=np.array(1),
+            i_0=np.array([0.0]),
+            meta_0=np.array(text),
+        )
+    return files
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "unknown_format",
+        "real_in_complex_entry",
+        "count_too_large",
+        "count_negative",
+        "bad_meta_0",
+        "bad_meta_1",
+        "bad_meta_2",
+    ],
+)
+def test_decode_malformed_file_raises_the_error_of_the_legacy_loader(tmp_path, name):
+    path = _malformed_files(tmp_path)[name]
+    with pytest.raises(ValueError) as legacy:
+        LegacyLoad().load(path)
+    with pytest.raises(ValueError) as adapter:
+        decode(path)
+    assert type(adapter.value) is type(legacy.value)
+    assert str(adapter.value) == str(legacy.value)
+
+
+# --- decode: entries that cannot be read are skipped --------------------------
+
+
+def _file_with_skipped_entries(tmp_path: Path) -> tuple[str, list[np.ndarray]]:
+    good_first, good_last = _samples(4, np.complex64, 1), _samples(6, np.complex64, 2)
+    path = _save_entries(
+        tmp_path / "skip.npz",
+        [
+            {"iq": good_first, "meta": {"clock": 1e6}},
+            {"i": None},
+            {"i": np.array([1, 2]), "q": np.array([3, 4, 5])},
+            {"iq": good_last, "meta": {"clock": 2e6}},
+        ],
+    )
+    return path, [good_first, good_last]
+
+
+def test_decode_drops_unreadable_entries_and_keeps_the_others_in_order(tmp_path):
+    path, good = _file_with_skipped_entries(tmp_path)
+    loaded = decode(path, allow_pickle=True)
+    assert type(loaded) is MultiSegmentWaveform
+    assert len(loaded) == 2
+    for part, iq in zip(loaded.parts_, good, strict=True):
+        np.testing.assert_array_equal(part.iq, iq)
+    assert [part.clock for part in loaded.parts_] == [1e6, 2e6]
+
+
+def test_decode_logs_the_same_warnings_as_the_legacy_loader(tmp_path, caplog):
+    path, _ = _file_with_skipped_entries(tmp_path)
+    with caplog.at_level(logging.WARNING):
+        LegacyLoad().load(path, allow_pickle=True)
+    legacy = list(caplog.record_tuples)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        decode(path, allow_pickle=True)
+    assert caplog.record_tuples == legacy
+    assert len(legacy) == 2
+    assert "no i values" in legacy[0][2]
+    assert "lengths are not identical" in legacy[1][2]
+
+
+def test_decode_split_entry_without_i_values_is_skipped_with_a_warning(
+    tmp_path, caplog
+):
+    path = str(tmp_path / "x.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(2),
+        meta_0=np.array("{}"),
+        i_1=np.array([1.0]),
+        q_1=np.array([2.0]),
+        meta_1=np.array('{"clock": 1000000.0}'),
+    )
+    with caplog.at_level(logging.WARNING):
+        loaded = decode(path)
+    assert "no i values" in caplog.text
+    assert type(loaded) is Waveform
+    np.testing.assert_array_equal(loaded.iq, np.array([1 + 2j], np.complex64))
+
+
+def test_decode_file_with_only_unreadable_entries_raises_value_error(tmp_path):
+    path = _save_entries(tmp_path / "all.npz", [{"i": None}, {"i": None}])
+    with pytest.raises(ValueError, match="no readable entry"):
+        decode(path, allow_pickle=True)
+
+
+# --- decode: offset and count -------------------------------------------------
+
+
+def test_decode_offset_and_count_equal_the_legacy_chunk_load(tmp_path):
+    iq = (np.arange(10) + 1j * np.arange(10, 20)).astype(np.complex128)
+    path = _write(tmp_path, _legacy_parent((iq, {"clock": 1e6})))
+    expected = LegacyLoad().load_in_chunks(path, 4, 3).storages[0]
+    waveform = decode(path, offset=3, count=4)
+    _assert_matches_storage(waveform, expected)
+    np.testing.assert_array_equal(waveform.iq, iq[3:7])
+
+
+def test_decode_offset_and_count_apply_to_every_entry(tmp_path):
+    first, second = _samples(9, seed=1), _samples(7, seed=2)
+    path = _write(
+        tmp_path,
+        _legacy_parent((first, {"clock": 1e6}), (second, {"clock": 2e6})),
+    )
+    loaded = decode(path, offset=2, count=5)
+    np.testing.assert_array_equal(loaded.parts_[0].iq, first[2:7])
+    np.testing.assert_array_equal(loaded.parts_[1].iq, second[2:7])
+
+
+def test_decode_offset_alone_reads_to_the_end_and_count_alone_from_the_start(tmp_path):
+    iq = _samples(10)
+    path = _write(tmp_path, _legacy_parent((iq, {"clock": 1e6})))
+    np.testing.assert_array_equal(decode(path, offset=4).iq, iq[4:])
+    np.testing.assert_array_equal(decode(path, count=3).iq, iq[:3])
+    assert decode(path, offset=10).iq.shape == (0,)
+
+
+def test_decode_window_beyond_the_data_raises_the_error_of_the_legacy_loader(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(10), {"clock": 1e6})))
+    with pytest.raises(ValueError, match="greater than length") as legacy:
+        LegacyLoad().load_in_chunks(path, 5, 8)
+    with pytest.raises(ValueError, match="greater than length") as adapter:
+        decode(path, offset=8, count=5)
+    assert str(adapter.value) == str(legacy.value)
+
+
+def test_decode_window_that_ends_exactly_at_the_end_is_valid(tmp_path):
+    iq = _samples(10)
+    path = _write(tmp_path, _legacy_parent((iq, {"clock": 1e6})))
+    np.testing.assert_array_equal(decode(path, offset=6, count=4).iq, iq[6:])
+
+
+def test_decode_offset_past_the_end_without_a_count_raises_value_error(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(10), {"clock": 1e6})))
+    with pytest.raises(ValueError, match="offset 11"):
+        decode(path, offset=11)
+
+
+@pytest.mark.parametrize("option", ["offset", "count"])
+def test_decode_rejects_a_negative_window_value(tmp_path, option):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    with pytest.raises(ValueError, match=option):
+        decode(path, **{option: -1})
+
+
+@pytest.mark.parametrize("value", [1.5, "2", True])
+@pytest.mark.parametrize("option", ["offset", "count"])
+def test_decode_rejects_a_window_value_that_is_not_an_int(tmp_path, option, value):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    with pytest.raises(TypeError, match=option):
+        decode(path, **{option: value})
+
+
+def test_decode_accepts_numpy_integers_for_the_window(tmp_path):
+    iq = _samples(10)
+    path = _write(tmp_path, _legacy_parent((iq, {"clock": 1e6})))
+    np.testing.assert_array_equal(
+        decode(path, offset=np.int64(2), count=np.int32(3)).iq, iq[2:5]
+    )
+
+
+def test_decode_window_with_a_split_file_and_a_dtype(tmp_path):
+    iq = _samples(10)
+    path = str(tmp_path / "split.npz")
+    saver = LegacySave()
+    saver.dtype = np.float32
+    saver.save(path, _legacy_parent((iq, {"clock": 1e6})))
+    waveform = decode(path, offset=2, count=3, dtype=np.complex128)
+    assert waveform.iq.dtype == np.complex128
+    np.testing.assert_array_equal(waveform.iq, iq[2:5].astype(np.complex64))
+
+
+# --- encode: file content equals the legacy saver -----------------------------
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_encode_equals_the_legacy_saver(dtype):
+    iq = _samples(33, dtype)
+    meta = {"clock": 1e6, "comment": "x", "samples": 33}
+    expected = _legacy_npz(_legacy_parent((iq, meta)))
+    _same_file_content(_adapter_npz(Waveform(iq, 1e6, dict(meta))), expected)
+    assert [name for name, _ in _members(expected)][:2] == ["format.npy", "count.npy"]
+
+
+def test_encode_stores_one_complex_array_in_format_3():
+    members = dict(_members(_adapter_npz(Waveform(_samples(), 1e6, {"clock": 1e6}))))
+    assert set(members) == {"format.npy", "count.npy", "iq_0.npy", "meta_0.npy"}
+
+
+@pytest.mark.parametrize(
+    "dtype",
+    [None, np.complex64, np.complex128, np.float16, np.float32, np.float64, "f2"],
+)
+def test_encode_dtype_option_equals_the_legacy_saver_dtype(dtype):
+    iq = _samples(16)
+    meta = {"clock": 1e6, "comment": "x"}
+    expected = _legacy_npz(_legacy_parent((iq, meta)), dtype)
+    _same_file_content(
+        _adapter_npz(Waveform(iq, 1e6, dict(meta)), dtype=dtype), expected
+    )
+
+
+def test_encode_float_dtype_writes_the_split_layout_in_format_2():
+    members = dict(
+        _members(
+            _adapter_npz(Waveform(_samples(), 1e6, {"clock": 1e6}), dtype=np.float16)
+        )
+    )
+    assert set(members) == {
+        "format.npy",
+        "count.npy",
+        "i_0.npy",
+        "q_0.npy",
+        "meta_0.npy",
+    }
+
+
+def test_encode_complex_dtype_casts_the_samples():
+    out = _adapter_npz(Waveform(_samples(), 1e6), dtype=np.complex64)
+    with np.load(io.BytesIO(out)) as content:
+        assert content["iq_0"].dtype == np.complex64
+
+
+@pytest.mark.parametrize("dtype", [np.int16, np.bool_, object])
+def test_encode_rejects_a_dtype_that_is_neither_complex_nor_float(dtype):
+    out = io.BytesIO()
+    with pytest.raises(ValueError, match="dtype"):
+        encode(out, Waveform(_samples(), 1e6), dtype=dtype)
+    assert out.getvalue() == b""
+
+
+def test_encode_samples_of_an_unusual_complex_dtype_are_stored_as_complex128():
+    clong = getattr(np, "clongdouble")  # noqa: B009 - the alias differs by platform
+    iq = _samples(4).astype(clong)
+    out = _adapter_npz(Waveform(iq, 1e6))
+    with np.load(io.BytesIO(out)) as content:
+        assert content["iq_0"].dtype == np.complex128
+
+
+def test_encode_real_samples_assigned_after_construction_are_stored_as_complex64():
+    waveform = Waveform(_samples(2), 1e6, {"clock": 1e6})
+    real = np.array([0.5, -0.25])
+    waveform.iq = real  # the constructor checked the old array only
+    expected = _legacy_npz(_legacy_parent((real, {"clock": 1e6})))
+    _same_file_content(_adapter_npz(waveform), expected)
+    with np.load(io.BytesIO(_adapter_npz(waveform))) as content:
+        assert content["iq_0"].dtype == np.complex64
+
+
+def test_encode_meta_of_every_storable_kind_equals_the_legacy_saver():
+    meta: dict[str, Any] = {
+        "clock": 1e6,
+        "unknown_tags": [("FOO", b"\x00\xff")],
+        "date": datetime(2024, 5, 6, 7, 8, 9),
+        "phase": 0.5 - 0.25j,
+        "gain_c64": np.complex64(0.25 + 0.5j),
+        "mark": np.datetime64("2024-01-02T03:04:05.000000001", "ns"),
+        "span": np.timedelta64(-7, "ms"),
+        "gap": np.timedelta64("NaT", "s"),
+        "table": np.arange(6, dtype=np.int16).reshape(2, 3),
+        "names": np.array(["a", "bc"]),
+        "nested": {"inner": [1, (2, 3)], "none": None},
+        **NUMERIC_META,
+    }
+    iq = _samples(5)
+    expected = _legacy_npz(_legacy_parent((iq, meta)))
+    _same_file_content(_adapter_npz(Waveform(iq, 1e6, dict(meta))), expected)
+
+
+def test_encode_multi_segment_equals_the_legacy_saver_with_merged_meta():
+    first, second = _samples(8, np.complex64, 1), _samples(5, np.complex128, 2)
+    file_meta = {"comment": "file", "copyright": "r&s", "clock": 5e6}
+    segments = MultiSegmentWaveform.join(
+        [
+            Waveform(first, 1e6, {"clock": 1e6, "comment": "first"}),
+            Waveform(second, 2e6, {"clock": 2e6}),
+        ],
+        dict(file_meta),
+    )
+    expected = _legacy_npz(
+        _legacy_parent(
+            (first, {**file_meta, "clock": 1e6, "comment": "first"}),
+            (second, {**file_meta, "clock": 2e6}),
+        )
+    )
+    _same_file_content(_adapter_npz(segments), expected)
+
+
+def test_encode_multi_channel_equals_the_legacy_saver():
+    iq = _samples(6, np.complex64)
+    channels = MultiChannelWaveform.join(
+        [Waveform(iq, 1e6, {"clock": 1e6}), Waveform(iq * 2, 1e6, {"clock": 1e6})],
+        {"comment": "two channels"},
+    )
+    expected = _legacy_npz(
+        _legacy_parent(
+            (iq, {"comment": "two channels", "clock": 1e6}),
+            (iq * 2, {"comment": "two channels", "clock": 1e6}),
+        )
+    )
+    _same_file_content(_adapter_npz(channels), expected)
+    with np.load(io.BytesIO(_adapter_npz(channels))) as content:
+        assert int(content["count"]) == 2
+
+
+def test_encode_collection_does_not_change_its_meta_or_parts():
+    part = Waveform(_samples(4), 1e6, {"comment": "p"})
+    segments = MultiSegmentWaveform.join([part], {"copyright": "c"})
+    encode(io.BytesIO(), segments)
+    assert segments.meta == {"copyright": "c"}
+    assert segments.parts_[0] is part
+    assert part.meta == {"comment": "p"}
+
+
+def test_encode_waveform_subclass_and_collection_subclasses_are_accepted():
+    class Single(Waveform):
+        pass
+
+    class Segments(MultiSegmentWaveform):
+        pass
+
+    class Channels(MultiChannelWaveform):
+        pass
+
+    iq = _samples(3)
+    base = _adapter_npz(Waveform(iq, 1e6, {"clock": 1e6}))
+    _same_file_content(_adapter_npz(Single(iq, 1e6, {"clock": 1e6})), base)
+    _same_file_content(
+        _adapter_npz(Segments.join([Waveform(iq, 1e6, {"clock": 1e6})])), base
+    )
+    _same_file_content(
+        _adapter_npz(Channels.join([Waveform(iq, 1e6, {"clock": 1e6})])), base
+    )
+
+
+# --- encode: the clock ----------------------------------------------------------------
+
+
+def _stored_meta(content: bytes, index: int = 0) -> dict[str, Any]:
+    from RsWaveform.npz import meta_json
+
+    with np.load(io.BytesIO(content)) as archive:
+        return meta_json.loads(str(archive[f"meta_{index}"]))
+
+
+def test_encode_writes_the_clock_of_the_waveform_over_a_stale_meta_value():
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 3e6, {"clock": 1e6})))
+    assert stored == {"clock": 3e6}
+
+
+def test_encode_writes_an_explicit_clock_that_is_not_in_the_meta():
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 3e6, {"comment": "x"})))
+    assert stored == {"comment": "x", "clock": 3e6}
+    assert list(stored) == ["comment", "clock"]
+
+
+def test_encode_keeps_the_position_of_the_clock_key():
+    meta = {"comment": "x", "clock": 1e6, "samples": 8}
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 3e6, meta)))
+    assert list(stored) == ["comment", "clock", "samples"]
+
+
+def test_encode_leaves_out_a_default_clock_that_the_meta_does_not_hold():
+    clock = DefaultClock(1e9)
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), clock, {"comment": "x"})))
+    assert stored == {"comment": "x"}
+
+
+def test_encode_writes_a_default_clock_that_the_meta_holds():
+    clock = DefaultClock(1e9)
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), clock, {"clock": clock})))
+    assert stored == {"clock": 1e9}
+
+
+def test_encode_of_a_file_without_a_clock_round_trips_without_one(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"comment": "none"})))
+    again = _adapter_npz(decode(path))
+    assert _stored_meta(again) == {"comment": "none"}
+
+
+def test_encode_clock_of_a_numpy_type_keeps_its_type_in_the_file():
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), np.float32(2e6))))
+    assert type(stored["clock"]) is np.float32
+
+
+# --- encode: typed metadata is stored under the legacy names --------------------------
+
+
+def test_encode_equals_the_legacy_saver_fed_by_the_legacy_view():
+    iq = _samples(6, np.complex64)
+    wv_meta: dict[str, Any] = {
+        "comment": "typed",
+        "rms": -3.0,
+        "peak": 0.0,
+        "marker_mode": {1: "RESTART", 3: "PULSE"},
+        "samples": 6,
+    }
+    iqtar_meta: dict[str, Any] = {"full_scale_volts": 0.7, "center_frequency": 1e9}
+    for meta in (wv_meta, iqtar_meta):
+        waveform = Waveform(iq, 1e6, dict(meta))
+        expected = _legacy_npz(legacy_view(waveform))
+        _same_file_content(_adapter_npz(waveform), expected)
+
+
+def test_encode_maps_typed_keys_to_the_legacy_names():
+    meta = {"full_scale_volts": 0.7, "marker_mode": {1: "RESTART", 4: "TRIGGER"}}
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 1e6, meta)))
+    assert stored["scalingfactor"] == 0.7
+    assert stored["marker_mode_1"] == "RESTART"
+    assert stored["marker_mode_4"] == "TRIGGER"
+    assert "full_scale_volts" not in stored
+    assert "marker_mode" not in stored
+
+
+def test_encode_does_not_change_the_typed_meta_of_the_waveform():
+    meta = {"full_scale_volts": 0.7, "marker_mode": {1: "RESTART"}}
+    waveform = Waveform(_samples(), 3e6, meta)
+    encode(io.BytesIO(), waveform)
+    assert waveform.meta == {"full_scale_volts": 0.7, "marker_mode": {1: "RESTART"}}
+    assert "clock" not in waveform.meta
+
+
+def test_encode_conflicting_spellings_raise_value_error_and_write_no_file(tmp_path):
+    path = tmp_path / "conflict.npz"
+    meta = {"full_scale_volts": 0.7, "scalingfactor": 0.9}
+    with pytest.raises(ValueError, match="scalingfactor"):
+        encode(str(path), Waveform(_samples(), 1e6, meta))
+    assert not path.exists()
+
+
+def test_encode_meta_the_legacy_names_decode_to_the_same_keys(tmp_path):
+    waveform = Waveform(_samples(), 1e6, {"scalingfactor": 0.7, "marker_mode_2": "X"})
+    path = str(tmp_path / "legacy_names.npz")
+    encode(path, waveform)
+    assert decode(path).meta == {
+        "scalingfactor": 0.7,
+        "marker_mode_2": "X",
+        "clock": 1e6,
+    }
+
+
+# --- encode: targets and failures ---------------------------------------------
+
+
+def test_encode_to_a_path_with_the_suffix_and_to_a_path_object(tmp_path):
+    waveform = Waveform(_samples(), 1e6, {"clock": 1e6})
+    by_str, by_path = tmp_path / "a.npz", tmp_path / "b.npz"
+    encode(str(by_str), waveform)
+    encode(by_path, waveform)
+    _same_file_content(by_str.read_bytes(), by_path.read_bytes())
+    _same_file_content(by_str.read_bytes(), _adapter_npz(waveform))
+
+
+def test_encode_appends_the_npz_suffix_to_a_bare_path_like_the_legacy_saver(tmp_path):
+    waveform = Waveform(_samples(), 1e6, {"clock": 1e6})
+    legacy_bare, adapter_bare = tmp_path / "legacy", tmp_path / "adapter"
+    LegacySave().save(str(legacy_bare), _legacy_parent((waveform.iq, waveform.meta)))
+    encode(str(adapter_bare), waveform)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["adapter.npz", "legacy.npz"]
+
+
+def test_encode_to_a_stream_leaves_it_open_and_returns_none():
+    out = io.BytesIO()
+    assert encode(out, Waveform(_samples(), 1e6)) is None
+    assert not out.closed
+    assert out.getvalue()
+
+
+def test_encode_unstorable_meta_raises_type_error_and_writes_no_file(tmp_path):
+    path = tmp_path / "bad.npz"
+    with pytest.raises(TypeError):
+        encode(str(path), Waveform(_samples(), 1e6, {"bad": object()}))
+    assert not path.exists()
+
+
+def test_encode_unstorable_meta_in_a_later_part_writes_no_file(tmp_path):
+    path = tmp_path / "bad.npz"
+    segments = MultiSegmentWaveform.join(
+        [Waveform(_samples(), 1e6), Waveform(_samples(), 1e6, {"bad": object()})]
+    )
+    with pytest.raises(TypeError):
+        encode(str(path), segments)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        np.zeros(3, dtype=complex),
+        _legacy_parent((np.zeros(3, dtype=complex), {})),
+        None,
+        "waveform",
+        [Waveform(np.zeros(3, dtype=complex), 1e6)],
+        {"iq": 1},
+    ],
+    ids=lambda w: type(w).__name__,
+)
+def test_encode_wrong_type_raises_type_error_naming_the_accepted_types(wrong):
+    out = io.BytesIO()
+    with pytest.raises(TypeError, match=r"npz.*Waveform.*MultiSegmentWaveform.*Multi"):
+        encode(out, wrong)
+    assert out.getvalue() == b""
+
+
+def test_encode_wrong_type_writes_no_file(tmp_path):
+    path = tmp_path / "never.npz"
+    with pytest.raises(TypeError):
+        encode(str(path), None)
+    assert not path.exists()
+
+
+# --- encode: scale and gain ---------------------------------------------------
+
+
+def _warnings(call: Any) -> list[str]:
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        call()
+    return [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+
+
+@pytest.mark.parametrize(
+    "options", [{"scale": 0.5}, {"gain": 0.5}, {"scale": 2.0, "gain": 0.25}]
+)
+def test_encode_warns_like_the_legacy_saver_and_writes_unchanged_samples(options):
+    iq = _samples(5)
+    meta = {"clock": 1e6}
+    legacy = _warnings(lambda: _legacy_npz(_legacy_parent((iq, meta)), **options))
+    out: list[bytes] = []
+    adapter = _warnings(
+        lambda: out.append(_adapter_npz(Waveform(iq, 1e6, dict(meta)), **options))
+    )
+    assert adapter == legacy
+    assert len(adapter) == 1
+    _same_file_content(out[0], _legacy_npz(_legacy_parent((iq, meta))))
+
+
+@pytest.mark.parametrize("options", [{}, {"scale": 1.0}, {"gain": 1.0}, {"gain": None}])
+def test_encode_without_a_gain_or_scale_does_not_warn(options):
+    assert _warnings(lambda: _adapter_npz(Waveform(_samples(), 1e6), **options)) == []
+
+
+def test_encode_warning_points_at_the_caller_of_encode():
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        encode(io.BytesIO(), Waveform(_samples(), 1e6), scale=0.5)
+    assert caught[0].filename == __file__
+
+
+# --- round trips --------------------------------------------------------------
+
+
+def test_waveform_round_trips_through_a_file_and_a_stream(tmp_path):
+    waveform = Waveform(
+        _samples(40, np.complex64),
+        2.5e6,
+        {"clock": 2.5e6, "comment": "rt", "date": datetime(2024, 1, 2, 3, 4, 5)},
+    )
+    path = str(tmp_path / "rt.npz")
+    encode(path, waveform)
+    assert decode(path) == waveform
+    assert decode(io.BytesIO(_adapter_npz(waveform))) == waveform
+    assert decode(path).iq.dtype == np.complex64
+
+
+def test_multi_segment_round_trips_with_different_lengths_and_clocks(tmp_path):
+    segments = MultiSegmentWaveform.join(
+        [
+            Waveform(_samples(8, np.complex64, 1), 1e6, {"clock": 1e6}),
+            Waveform(_samples(3, np.complex128, 2), 2e6, {"clock": 2e6, "n": 3}),
+        ]
+    )
+    path = str(tmp_path / "seg.npz")
+    encode(path, segments)
+    assert decode(path) == segments
+
+
+def test_multi_channel_round_trips_when_decoded_as_channels(tmp_path):
+    iq = _samples(6, np.complex64)
+    channels = MultiChannelWaveform.join(
+        [Waveform(iq, 1e6, {"clock": 1e6}), Waveform(iq * 3, 1e6, {"clock": 1e6})]
+    )
+    path = str(tmp_path / "ch.npz")
+    encode(path, channels)
+    assert decode(path, as_type=MultiChannelWaveform) == channels
+    assert type(decode(path)) is MultiSegmentWaveform
+
+
+def test_every_dtype_option_round_trips_through_the_legacy_loader(tmp_path):
+    iq = _samples(12, np.complex64)
+    for dtype in (None, np.complex64, np.float32):
+        path = str(tmp_path / f"{dtype}.npz".replace("<", "").replace(">", ""))
+        encode(path, Waveform(iq, 1e6, {"clock": 1e6}), dtype=dtype)
+        np.testing.assert_array_equal(LegacyLoad().load(path).storages[0].data, iq)
+        np.testing.assert_array_equal(decode(path).iq, iq)
+
+
+# --- read_meta ----------------------------------------------------------------
+
+
+def test_read_meta_returns_the_meta_of_every_entry_in_order(tmp_path):
+    metas = [{"clock": 1e6, "comment": "a"}, {"clock": 2e6}, {"comment": "c"}]
+    path = _write(
+        tmp_path,
+        _legacy_parent(*[(_samples(4, seed=i), m) for i, m in enumerate(metas)]),
+    )
+    assert read_meta(path) == metas
+
+
+def test_read_meta_equals_the_meta_of_the_decoded_parts(tmp_path):
+    path, _ = _two_segments(tmp_path)
+    loaded = decode(path)
+    assert read_meta(path) == [part.meta for part in loaded.parts_]
+
+
+def test_read_meta_does_not_read_the_samples(monkeypatch, tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6})))
+    accessed: list[str] = []
+    real_getitem = np.lib.npyio.NpzFile.__getitem__
+
+    def spy(self: Any, key: str) -> Any:
+        accessed.append(key)
+        return real_getitem(self, key)
+
+    monkeypatch.setattr(np.lib.npyio.NpzFile, "__getitem__", spy)
+    assert read_meta(path) == [{"clock": 1e6}]
+    assert accessed
+    assert not [key for key in accessed if key.startswith(("iq_", "i_", "q_"))]
+
+
+def test_read_meta_split_file_and_entry_without_meta(tmp_path):
+    path = str(tmp_path / "split.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(2),
+        i_0=np.array([1.0]),
+        i_1=np.array([2.0]),
+        meta_1=_meta_text(clock=1e6),
+    )
+    assert read_meta(path) == [{}, {"clock": 1e6}]
+
+
+def test_read_meta_pickled_file_needs_allow_pickle(tmp_path):
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        read_meta(str(PICKLED_REFERENCE))
+    legacy = LegacyLoad().load(str(PICKLED_REFERENCE), allow_pickle=True)
+    assert read_meta(str(PICKLED_REFERENCE), allow_pickle=True) == [
+        dict(legacy.storages[0].meta.items())
+    ]
+
+
+def test_read_meta_skips_entries_that_decode_would_drop(tmp_path):
+    path, _ = _file_with_skipped_entries(tmp_path)
+    assert read_meta(path, allow_pickle=True) == [
+        {"clock": 1e6},
+        {"clock": 2e6},
+    ]
+
+
+def test_read_meta_refuses_the_files_that_decode_refuses(tmp_path):
+    files = _malformed_files(tmp_path)
+    for name in ("unknown_format", "count_too_large", "bad_meta_0", "bad_meta_1"):
+        with pytest.raises(ValueError) as decoded:
+            decode(files[name])
+        with pytest.raises(ValueError) as read:
+            read_meta(files[name])
+        assert str(read.value) == str(decoded.value)
+
+
+def test_read_meta_not_compliant_file(tmp_path):
+    path = str(tmp_path / "unrelated.npz")
+    np.savez(path, unrelated=np.array(1))
+    with pytest.raises(ValueError, match="not compliant"):
+        read_meta(path)
+
+
+def test_read_meta_missing_file_raises_file_not_found(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        read_meta(str(tmp_path / "missing.npz"))
