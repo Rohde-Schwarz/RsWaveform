@@ -41,6 +41,11 @@
   legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
   or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
   objects are built through the typed-meta mapping.
+- Internal iqw and npz format adapters (`RsWaveform.iqw._model`, `RsWaveform.npz._model`),
+  not used by other code yet. They read and write the typed model: iqw takes a
+  `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.
+  They produce the same bytes and values as the existing `iqw` and `npz` loaders and
+  savers, and accept a wrong type with a `TypeError` that names the accepted types.
 
 #### Changed
 
