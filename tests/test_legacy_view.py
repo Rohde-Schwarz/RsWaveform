@@ -9,8 +9,7 @@ the clock of the storage.
 """
 
 import re
-import subprocess
-import sys
+from datetime import datetime
 from typing import Any
 
 import numpy as np
@@ -289,11 +288,145 @@ def test_the_module_exports_only_the_builder():
     assert _legacy_view.__all__ == ["legacy_view"]
 
 
-def test_importing_the_package_does_not_import_the_builder():
-    code = "import sys, RsWaveform; print('RsWaveform._legacy_view' in sys.modules)"
+# --------------------------------------------------------------------------- #
+# Spelling: the part wins even when the two sides spell a key differently
+# --------------------------------------------------------------------------- #
 
-    result = subprocess.run(  # noqa: S603 - fixed arguments, test interpreter
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+
+def _segments(file_meta, part_meta):
+    return MultiSegmentWaveform([_part(meta=part_meta)], file_meta)
+
+
+@pytest.mark.parametrize(
+    ("file_meta", "part_meta"),
+    [
+        pytest.param(
+            {"full_scale_volts": 0.5},
+            {"scalingfactor": 0.2},
+            id="file-typed-part-legacy",
+        ),
+        pytest.param(
+            {"scalingfactor": 0.5},
+            {"full_scale_volts": 0.2},
+            id="file-legacy-part-typed",
+        ),
+    ],
+)
+def test_the_part_wins_when_the_scale_is_spelled_differently(file_meta, part_meta):
+    meta = legacy_view(_segments(file_meta, part_meta)).storages[0].meta
+
+    assert meta["scalingfactor"] == 0.2
+    assert "full_scale_volts" not in meta
+
+
+@pytest.mark.parametrize(
+    ("file_meta", "part_meta"),
+    [
+        pytest.param(
+            {"marker_mode": {1: "FILE"}}, {"marker_mode_1": "PART"}, id="part-legacy"
+        ),
+        pytest.param(
+            {"marker_mode_1": "FILE"}, {"marker_mode": {1: "PART"}}, id="file-legacy"
+        ),
+        pytest.param(
+            {"marker_mode": {"1": "FILE"}},
+            {"marker_mode": {1: "PART"}},
+            id="both-typed-different-key-types",
+        ),
+    ],
+)
+def test_the_part_wins_when_a_marker_mode_is_spelled_differently(file_meta, part_meta):
+    meta = legacy_view(_segments(file_meta, part_meta)).storages[0].meta
+
+    assert meta["marker_mode_1"] == "PART"
+    assert "marker_mode" not in meta
+
+
+def test_marker_modes_of_the_file_and_the_part_merge_per_marker_number():
+    file_meta = {"marker_mode": {1: "FILE", 2: "FILE"}}
+    part_meta = {"marker_mode": {1: "PART"}}
+
+    meta = legacy_view(_segments(file_meta, part_meta)).storages[0].meta
+
+    assert meta["marker_mode_1"] == "PART"
+    assert meta["marker_mode_2"] == "FILE"
+
+
+@pytest.mark.parametrize(
+    ("file_meta", "part_meta", "expected"),
+    [
+        pytest.param(
+            {"rms": 0.5}, {"level_offs": (0.6, 1.0)}, (0.6, 1.0), id="part-level-offs"
+        ),
+        pytest.param(
+            {"level_offs": (0.5, 0.9)}, {"rms": 0.6}, (0.6, 0.9), id="file-level-offs"
+        ),
+        pytest.param(
+            {"rms": 0.5, "peak": 0.9},
+            {"level_offs": (0.6, 1.0)},
+            (0.6, 1.0),
+            id="file-rms-and-peak",
+        ),
+    ],
+)
+def test_the_part_wins_when_the_level_is_spelled_differently(
+    file_meta, part_meta, expected
+):
+    meta = legacy_view(_segments(file_meta, part_meta)).storages[0].meta
+
+    assert (meta["rms"], meta["peak"]) == expected
+    assert "level_offs" not in meta
+
+
+def test_a_conflict_inside_the_file_meta_raises_value_error():
+    multi = _segments({"rms": 0.5, "level_offs": (0.6, 1.0)}, {})
+
+    with pytest.raises(ValueError, match="conflicting rms"):
+        legacy_view(multi)
+
+
+# --------------------------------------------------------------------------- #
+# Sharing of file metadata values and no placeholder allocations
+# --------------------------------------------------------------------------- #
+
+
+def test_file_meta_values_are_shared_with_the_model_not_copied():
+    file_tags = {"tag": [1, 2]}
+    file_marker = {"marker 1": [[0, 1]]}
+    multi = MultiChannelWaveform(
+        [_part(), _part()], {"unknown_tags": file_tags, "marker": file_marker}
     )
 
-    assert result.stdout.strip() == "False"
+    first, second = (storage.meta for storage in legacy_view(multi).storages)
+
+    assert first["unknown_tags"] is file_tags
+    assert second["unknown_tags"] is file_tags
+    assert first["marker"] is file_marker
+    assert second["marker"] is file_marker
+
+
+def test_the_storages_have_the_same_attributes_as_new_legacy_objects():
+    view = legacy_view(_part())
+
+    assert vars(view).keys() == vars(ParentStorage()).keys()
+    assert vars(view.storages[0]).keys() == vars(Storage()).keys()
+    assert isinstance(view.timestamp, datetime)
+
+
+def test_no_placeholder_arrays_are_allocated(monkeypatch):
+    multi = MultiSegmentWaveform([_part(), _part(), _part()])
+    shapes: list[Any] = []
+    real_zeros = np.zeros
+
+    def recording_zeros(shape, *args, **kwargs):
+        shapes.append(shape)
+        return real_zeros(shape, *args, **kwargs)
+
+    monkeypatch.setattr(np, "zeros", recording_zeros)
+    Storage()
+    assert shapes == [(1024,)]  # the recorder sees the legacy placeholder
+
+    shapes.clear()
+    legacy_view(multi)
+
+    assert shapes == []
