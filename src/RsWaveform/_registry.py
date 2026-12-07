@@ -32,12 +32,13 @@ class FormatAdapter:
     straight to the function the adapter was built with.
 
     Attributes:
-        name: The format name, a non-blank string such as ``"wv"``. It is the key in
-            the registry and is compared as given, with case.
+        name: The format name, a string such as ``"wv"`` that is not blank and has
+            no leading or trailing whitespace. It is the key in the registry and is
+            compared as given, with case.
         accepted_types: The model types the format can hold: ``Waveform``,
             ``MultiSegmentWaveform``, ``MultiChannelWaveform`` or subclasses of them.
-            Any iterable is accepted; it is stored as a tuple without duplicates, in
-            the given order.
+            Typed code passes a tuple. At run time any iterable of types is accepted
+            and stored as a tuple without duplicates, in the given order.
         decode: ``decode(source, **options)`` reads a file and returns the model
             object it contains.
         encode: ``encode(target, waveform, **options)`` writes a model object and
@@ -48,7 +49,8 @@ class FormatAdapter:
     Raises:
         TypeError: If ``name`` is not a string, if ``accepted_types`` is not an
             iterable of model types, or if an operation is not callable.
-        ValueError: If ``name`` is blank or ``accepted_types`` is empty.
+        ValueError: If ``name`` is blank or has leading or trailing whitespace, or if
+            ``accepted_types`` is empty.
     """
 
     name: str
@@ -61,8 +63,11 @@ class FormatAdapter:
         """Check the fields; store ``accepted_types`` as a tuple."""
         if not isinstance(self.name, str):
             raise TypeError(f"name must be a string, got {type(self.name).__name__}")
-        if not self.name.strip():
-            raise ValueError("name must not be blank")
+        if not self.name or self.name != self.name.strip():
+            raise ValueError(
+                "name must not be blank or have leading or trailing whitespace, "
+                f"got {self.name!r}"
+            )
         object.__setattr__(self, "accepted_types", _checked_types(self.accepted_types))
         for field_name in ("decode", "encode", "read_meta"):
             if not callable(getattr(self, field_name)):
@@ -82,7 +87,7 @@ class FormatAdapter:
             return
         accepted = ", ".join(kind.__name__ for kind in self.accepted_types)
         raise TypeError(
-            f"{self.name} files cannot hold a {type(waveform).__name__}; "
+            f"{self.name} files cannot hold {type(waveform).__name__}; "
             f"accepted types: {accepted}"
         )
 
@@ -141,6 +146,9 @@ def register_adapter(adapter: FormatAdapter, *, replace: bool = False) -> None:
 def unregister_adapter(name: str) -> None:
     """Remove the adapter registered as ``name``.
 
+    Args:
+        name: The format name the adapter was registered under.
+
     Raises:
         ValueError: If no adapter is registered under ``name``.
     """
@@ -152,6 +160,12 @@ def unregister_adapter(name: str) -> None:
 
 def get_adapter(name: str) -> FormatAdapter:
     """Return the adapter registered as ``name``.
+
+    Args:
+        name: The format name to look up, compared as given, with case.
+
+    Returns:
+        The registered adapter.
 
     Raises:
         ValueError: If no adapter is registered under ``name``; the message is
