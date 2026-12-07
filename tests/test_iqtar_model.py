@@ -11,15 +11,18 @@ and the ``DateTime`` element come from the ``date`` metadata (see
 import io
 import tarfile
 import warnings
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from RsWaveform import iqtar
 from RsWaveform.errors import IqTarSpecWarning
-from RsWaveform.iqtar._model import decode, encode, read_meta
+from RsWaveform.iqtar import _model
+from RsWaveform.iqtar._model import encode, read_meta
 from RsWaveform.legacy import Meta, ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.meta_mapping import meta_from_legacy
@@ -29,6 +32,10 @@ from RsWaveform.model.waveform import Waveform
 DATA = Path(__file__).parent / "data"
 REFERENCE_FILES = sorted(DATA.glob("*.iq.tar"))
 FIXED_DATE = datetime(2026, 3, 4, 5, 6, 7)
+
+# The tests check the type of the result at run time, so the type checker sees the
+# function without its static signature.
+decode: Callable[..., Any] = _model.decode
 
 
 def _legacy_load(path: Path, **options) -> ParentStorage:
@@ -107,7 +114,7 @@ def _legacy_storage() -> ParentStorage:
 @pytest.mark.parametrize("scale", [1, 2, 2.5, 0.001, 1e-9])
 def test_full_scale_volts_is_the_scaling_factor_of_the_legacy_saver(scale):
     expected = _legacy_bytes(_legacy_storage(), scale=scale)
-    meta = {"date": FIXED_DATE, "full_scale_volts": scale}
+    meta: Any = {"date": FIXED_DATE, "full_scale_volts": scale}
     waveform = Waveform(np.array([1 + 2j, -0.5 + 0.25j], np.complex64), 2e6, meta)
 
     buffer = io.BytesIO()

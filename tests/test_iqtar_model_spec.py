@@ -30,7 +30,7 @@ import tarfile
 import warnings
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -39,8 +39,8 @@ import pytest
 import RsWaveform
 from RsWaveform._registry import FormatAdapter
 from RsWaveform.errors import IqTarParseError, IqTarSpecWarning
-from RsWaveform.iqtar import Load, Save
-from RsWaveform.iqtar._model import ADAPTER, decode, encode, read_meta
+from RsWaveform.iqtar import Load, Save, _model
+from RsWaveform.iqtar._model import ADAPTER
 from RsWaveform.legacy import ParentStorage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
@@ -53,6 +53,12 @@ REFERENCE_FILES = (
     "dummy_iso_time.iq.tar",
     "dummy_multi_channel.iq.tar",
 )
+# The tests check result types and option handling at run time, so the type checker
+# sees the three functions without their static signatures.
+decode: Callable[..., Any] = _model.decode
+encode: Callable[..., Any] = _model.encode
+read_meta: Callable[..., Any] = _model.read_meta
+
 FIXED_DATE = datetime.datetime(2021, 5, 17, 13, 45, 30, 123456)
 NEVER_KEPT_KEYS = {"scalingfactor", "datafilename", "numberofchannels"}
 _COMMENT = "RS WaveForm, TheAE-RA"
@@ -352,10 +358,10 @@ def model_of(
     meta: dict[str, Any] | None = None,
 ) -> Waveform | MultiChannelWaveform:
     """One channel: the metadata is the waveform's. More: the file's."""
-    meta = dict(meta or {})
+    file_meta: Any = dict(meta or {})
     if len(chans) == 1:
-        return Waveform(chans[0], clock, meta)
-    return MultiChannelWaveform([Waveform(c, clock) for c in chans], meta)
+        return Waveform(chans[0], clock, file_meta)
+    return MultiChannelWaveform([Waveform(c, clock) for c in chans], file_meta)
 
 
 def legacy_parent(
@@ -793,6 +799,7 @@ def test_the_date_of_the_iso_time_file_is_the_legacy_date():
     )
     date = decode(DATA_DIR / "dummy_iso_time.iq.tar").meta["date"]
     assert date == legacy_date
+    assert date is not None
     assert date.utcoffset() == legacy_date.utcoffset()
 
 
@@ -1504,9 +1511,9 @@ def test_a_subclass_instance_is_written_like_its_base_class(subclass):
     meta = {"date": FIXED_DATE, "comment": "sub"}
     base = model_of(chans, meta=meta)
     if isinstance(base, Waveform):
-        derived = _SubWaveform(base.iq, base.clock, dict(base.meta))
+        derived = _SubWaveform(base.iq, base.clock, cast(Any, dict(base.meta)))
     else:
-        derived = _SubMultiChannel(list(base.parts()), dict(base.meta))
+        derived = _SubMultiChannel(list(base.parts()), cast(Any, dict(base.meta)))
     plain, other = io.BytesIO(), io.BytesIO()
     encode(plain, base)
     encode(other, derived)
@@ -1792,7 +1799,7 @@ def test_the_written_scaling_factor(scale, meta_value, text):
 def test_the_scaling_factor_of_a_multichannel_file_merges_file_and_first_channel(
     file_value, first_value, second_value, text
 ):
-    def meta(value: Any) -> dict[str, Any]:
+    def meta(value: Any) -> Any:
         return {} if value == "absent" else {"full_scale_volts": value}
 
     chans = random_channels(2)
