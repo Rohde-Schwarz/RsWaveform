@@ -10,11 +10,18 @@ is not registered in the format registry on import; ``ADAPTER`` is ready to be
 registered. The functions give the same values and the same file content as the legacy
 classes, with these differences:
 
-- An entry that the loader cannot read (it has no I values, or its I and Q values
-  differ in length) is skipped with a warning, as before, but it is dropped. The
-  legacy loader keeps a placeholder storage of 1024 zeros in its place.
+- ``decode`` raises ``ValueError`` for an entry that it cannot read (it has no I
+  values, or its I and Q values differ in length), and names the entry. The legacy
+  loader warns and keeps a placeholder storage of 1024 zeros in its place. ``decode``
+  never drops an entry, because that would shift the index of every later entry. A
+  caller that wants the legacy behavior uses ``decode_entries``, which reports every
+  entry by its index, with its ``Waveform`` or the reason it could not be read, and
+  logs the same warnings as the legacy loader.
 - The loaded entries must satisfy the invariants of ``Waveform``: one-dimensional
-  samples and a clock that is finite and above zero.
+  complex samples and a clock that is finite and above zero. An entry that breaks
+  them is unreadable. A file whose clock is 0 or null loads with the legacy loader
+  but not here.
+- The metadata of a part is stored and returned as it is. The adapter renames no key.
 """
 
 from __future__ import annotations
@@ -22,7 +29,6 @@ from __future__ import annotations
 import logging
 import re
 import typing
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +38,6 @@ from .._registry import FormatAdapter
 from .._window import checked_window
 from ..legacy.meta.defaults import DefaultClock
 from ..legacy.save_interface import warn_gain_and_scale_ignored
-from ..model.meta_mapping import meta_to_legacy
 from ..model.meta_types import WaveformMeta
 from ..model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from ..model.waveform import Waveform
@@ -53,9 +58,59 @@ Target = str | Path | typing.IO[bytes]
 Model = Waveform | MultiSegmentWaveform | MultiChannelWaveform
 
 _STORED_COMPLEX = (np.dtype(np.complex64), np.dtype(np.complex128))
-# Stands in for the sample arrays when only the metadata is read.
-_NO_SAMPLES = np.empty(0)
-_NO_SAMPLES.flags.writeable = False
+
+
+class EntryResult(typing.NamedTuple):
+    """The outcome of reading one entry of an npz file.
+
+    Attributes:
+        index: The position of the entry in the file, from 0.
+        waveform: The entry as a ``Waveform``, or None if it could not be read.
+        error: The reason the entry could not be read, or None if it was read. Exactly
+            one of ``waveform`` and ``error`` is None.
+    """
+
+    index: int
+    waveform: Waveform | None
+    error: str | None
+
+
+def decode_entries(
+    source: Source,
+    *,
+    allow_pickle: bool = False,
+    dtype: npt.DTypeLike | None = None,
+    offset: int | None = 0,
+    count: int | None = None,
+) -> list[EntryResult]:
+    """Read every entry of an npz file and report each one by its index.
+
+    This is the entry-level form of ``decode``. It never drops an entry and never
+    raises for an entry that cannot be read, so the position of every entry stays
+    known: the result has one item per entry of the file, in file order. A caller
+    that needs a placeholder for an unreadable entry can build it from the index.
+    All entries of a file may be unreadable; the result then holds only errors.
+
+    An entry cannot be read if it has no I values, if its I and Q values differ in
+    length, or if ``Waveform`` rejects it (for example a clock that is 0 or null, or
+    samples that are not one-dimensional). The first two cases log the same warning
+    as the legacy loader. The arguments and their meaning are those of ``decode``.
+
+    Returns:
+        One ``EntryResult`` per entry, in file order.
+
+    Raises:
+        TypeError: If ``offset`` or ``count`` is not an integer or None.
+        ValueError: For a problem of the whole file or of the call: an old file that
+            needs pickle while ``allow_pickle`` is False, a file that does not match
+            the schema, a stored ``iq`` array that is not complex, a ``dtype`` that is
+            neither complex nor float, a negative ``offset`` or ``count``, or a
+            window that lies outside an entry that can be read.
+        FileNotFoundError: If a path does not exist.
+    """
+    return _entries(
+        source, allow_pickle, dtype, offset, count, with_samples=True, log=True
+    )
 
 
 def decode(
@@ -63,7 +118,7 @@ def decode(
     *,
     allow_pickle: bool = False,
     dtype: npt.DTypeLike | None = None,
-    offset: int = 0,
+    offset: int | None = 0,
     count: int | None = None,
     as_type: type[Model] | None = None,
 ) -> Model:
@@ -89,7 +144,7 @@ def decode(
             versions. Only enable it for files you trust.
         dtype: A complex or real float dtype for the samples. ``None`` keeps the
             stored precision.
-        offset: The number of samples to skip in every entry.
+        offset: The number of samples to skip in every entry. None means 0.
         count: The number of samples to keep in every entry after ``offset``, or None
             to keep all samples from ``offset`` on. The window must lie inside every
             entry. A window is copied, so the result does not keep the whole entry.
@@ -106,25 +161,19 @@ def decode(
         TypeError: If ``as_type`` is not a model type, or ``offset`` or ``count`` is
             not an integer.
         ValueError: If the file is an old file that needs pickle and ``allow_pickle``
-            is False, if it does not match the schema, if no entry can be read, if an
-            entry has a clock or samples that ``Waveform`` rejects, if ``dtype`` is
-            neither complex nor float, if the window lies outside an entry, if
-            ``offset`` or ``count`` is negative, if ``as_type`` is a ``Waveform``
-            type and the file holds several entries, or if the entries break the
-            rules of ``MultiChannelWaveform``.
+            is False, if it does not match the schema, if an entry cannot be read
+            (the message names its index; see ``decode_entries`` for the cases), if
+            ``dtype`` is neither complex nor float, if the window lies outside an
+            entry, if ``offset`` or ``count`` is negative, if ``as_type`` is a
+            ``Waveform`` type and the file holds several entries, or if the entries
+            break the rules of ``MultiChannelWaveform``.
         FileNotFoundError: If a path does not exist.
     """
     wanted = _checked_type(as_type)
-    target = checked_dtype(dtype)
-    offset, count = checked_window(offset, count)
-    entries = _read_objects(source, allow_pickle, with_samples=True)
-    parts = [
-        _part(samples, obj, index, source, target, offset, count)
-        for index, obj, samples in _readable(entries, source)
-    ]
-    if not parts:
-        raise ValueError(f"File {source} holds no readable entry.")
-    return _build(parts, wanted, source)
+    results = _entries(
+        source, allow_pickle, dtype, offset, count, with_samples=True, log=False
+    )
+    return _build(_waveforms(results, source), wanted, source)
 
 
 def encode(
@@ -143,12 +192,13 @@ def encode(
     float. A collection is written as one entry per part, with the file metadata
     merged into each part and the keys of the part on top.
 
-    The metadata is stored under the legacy key names, so a typed ``WvMeta`` or
-    ``IqTarMeta`` key is renamed as ``meta_to_legacy`` does it (``full_scale_volts``
-    becomes ``scalingfactor`` and a ``marker_mode`` dict becomes ``marker_mode_<n>``
-    keys). The clock of the part is stored as its ``clock`` key, replacing a value
-    that the metadata holds. A ``DefaultClock`` that the metadata does not hold is not
-    written, because nobody chose it.
+    The metadata is stored as it is, the same as the legacy saver does it: no key is
+    renamed or folded, so ``level offs`` or ``full_scale_volts`` stay what the caller
+    wrote. A caller that holds metadata of another format under typed names (a
+    ``WvMeta`` or ``IqTarMeta``) maps it to the legacy names first, with
+    ``meta_to_legacy``. The clock of the part is stored as its ``clock`` key,
+    replacing a value that the metadata holds. A ``DefaultClock`` that the metadata
+    does not hold is not written, because nobody chose it.
 
     Args:
         target: A path or a binary stream. numpy appends ``.npz`` to a path without
@@ -164,10 +214,10 @@ def encode(
 
     Raises:
         TypeError: If ``waveform`` is not a model object, or a metadata value cannot
-            be stored without pickle. Nothing is written.
-        ValueError: If ``dtype`` is neither complex nor float, if the metadata holds
-            two spellings of one value, or if a metadata text array is too large.
-            Nothing is written.
+            be stored without pickle, or a key of a metadata dict is not a string
+            (a typed ``marker_mode`` dict has int keys). Nothing is written.
+        ValueError: If ``dtype`` is neither complex nor float, or if a metadata text
+            array is too large. Nothing is written.
     """
     ADAPTER.check_accepts(waveform)
     stored = checked_dtype(dtype)
@@ -194,10 +244,11 @@ def read_meta(
 ) -> list[dict[str, typing.Any]]:
     """Return the metadata of the parts of an npz file, in file order.
 
-    The samples of a file written by RsWaveform 0.6 or newer are not read. An entry
-    that ``decode`` would skip is left out; the one case that only ``decode`` finds is
-    an entry of such a file whose I and Q arrays differ in length. The dicts are the
-    stored metadata as it is, the same as ``Waveform.meta`` of the decoded parts.
+    The samples of a file written by RsWaveform 0.6 or newer are not read: only the
+    header of each array is, which gives its shape and dtype. The file is checked as
+    ``decode`` checks it, with the same entry rules and the same errors; only a window
+    error cannot occur, because there is no window. The dicts are the stored metadata
+    as it is, the same as ``Waveform.meta`` of the decoded parts.
 
     Args:
         source: A path or a binary stream.
@@ -205,15 +256,56 @@ def read_meta(
             versions, which are read completely. Only enable it for files you trust.
 
     Raises:
-        ValueError: For the files that ``decode`` refuses because of their schema,
-            their pickle or their metadata, and if no entry can be read.
+        ValueError: For every file that ``decode`` refuses without a window: because
+            of its schema, its pickle, an entry that cannot be read or the clock of
+            an entry.
         FileNotFoundError: If a path does not exist.
     """
-    entries = _read_objects(source, allow_pickle, with_samples=False)
-    metas = [dict(obj.get("meta", {})) for _, obj, _ in _readable(entries, source)]
-    if not metas:
-        raise ValueError(f"File {source} holds no readable entry.")
-    return metas
+    results = _entries(
+        source, allow_pickle, None, None, None, with_samples=False, log=False
+    )
+    return [dict(part.meta) for part in _waveforms(results, source)]
+
+
+def _entries(
+    source: Source,
+    allow_pickle: bool,
+    dtype: npt.DTypeLike | None,
+    offset: object,
+    count: object,
+    *,
+    with_samples: bool,
+    log: bool,
+) -> list[EntryResult]:
+    """Return the result of every entry, in file order.
+
+    Args:
+        source: A path or a binary stream.
+        allow_pickle: Allow unpickling object arrays of files of older versions.
+        dtype: The dtype option of ``decode``.
+        offset: The offset option of ``decode``.
+        count: The count option of ``decode``.
+        with_samples: If False, only the header of each array is read and a read-only
+            array of the same shape and dtype stands in for the samples.
+        log: Log a warning for an entry that is skipped, as the legacy loader does.
+    """
+    target = checked_dtype(dtype)
+    start, length = checked_window(offset, count)
+    stored = _read_objects(source, allow_pickle, with_samples=with_samples)
+    return [
+        _entry(index, obj, source, target, start, length, with_samples, log)
+        for index, obj in enumerate(stored)
+    ]
+
+
+def _waveforms(results: list[EntryResult], source: Source) -> list[Waveform]:
+    """Return the waveforms of ``results``, or raise for an unreadable entry."""
+    waveforms = []
+    for index, waveform, error in results:
+        if waveform is None:
+            raise ValueError(f"File {source} entry {index} cannot be read: {error}")
+        waveforms.append(waveform)
+    return waveforms
 
 
 def _checked_type(as_type: object) -> type[Model] | None:
@@ -275,16 +367,38 @@ def _read_entries(
 def _samples_of(
     content: typing.Any, name: str, index: int, source: Source, with_samples: bool
 ) -> np.ndarray:
-    """Return an array of an entry, or the stand-in when only the meta is read."""
-    if not with_samples:
-        return _NO_SAMPLES
-    values = content[f"{name}_{index}"]
-    if name == "iq" and values.dtype.kind != "c":
+    """Return an array of an entry, or a stand-in of its shape and dtype.
+
+    Only the header of the array is read for the stand-in: a read-only view of one
+    value that has the shape and the dtype of the stored array.
+    """
+    key = f"{name}_{index}"
+    if with_samples:
+        values = content[key]
+        shape, dtype = values.shape, values.dtype
+    else:
+        shape, dtype = _array_header(content, key)
+        values = np.broadcast_to(np.empty((), dtype), shape)
+    if name == "iq" and dtype.kind != "c":
         raise ValueError(
-            f"File {source} entry {index} holds iq values of dtype {values.dtype}, "
+            f"File {source} entry {index} holds iq values of dtype {dtype}, "
             "not complex values."
         )
     return values
+
+
+def _array_header(content: typing.Any, key: str) -> tuple[tuple[int, ...], np.dtype]:
+    """Return the shape and the dtype of a stored array without reading its data."""
+    with content.zip.open(f"{key}.npy") as handle:
+        version = np.lib.format.read_magic(handle)
+        if version == (1, 0):
+            shape, _, dtype = np.lib.format.read_array_header_1_0(handle)
+            return shape, dtype
+        if version == (2, 0):
+            shape, _, dtype = np.lib.format.read_array_header_2_0(handle)
+            return shape, dtype
+    values = content[key]  # a newer header version: read the array
+    return values.shape, values.dtype
 
 
 def _read_legacy_entries(
@@ -307,74 +421,68 @@ def _read_legacy_entries(
         ) from exc
 
 
-def _readable(
-    entries: list[dict[str, typing.Any]], source: Source
-) -> Iterator[tuple[int, dict[str, typing.Any], np.ndarray]]:
-    """Yield ``(index, entry, samples)`` of the entries that have samples.
-
-    An entry without I values, or with I and Q values of different lengths, is
-    skipped with a warning.
-    """
-    for index, obj in enumerate(entries):
-        samples = _entry_samples(obj, index, source)
-        if samples is not None:
-            yield index, obj, samples
-
-
-def _entry_samples(
-    obj: dict[str, typing.Any], index: int, source: Source
-) -> np.ndarray | None:
-    """Return the complex samples of one entry, or None if it is skipped."""
-    if obj.get("iq") is not None:
-        return obj["iq"]
-    i_values = obj.get("i")
-    q_values = obj.get("q")
-    if i_values is None:
-        LOGGER.warning(
-            "Skipping index %s of file %s content because no i values are in it.",
-            index,
-            str(source),
-        )
-        return None
-    if q_values is None:
-        q_values = np.zeros_like(i_values)
-    if len(i_values) != len(q_values):
-        LOGGER.warning(
-            "Skipping index %s of file %s content because i value and q value "
-            "lengths are not identical.",
-            index,
-            str(source),
-        )
-        return None
-    return _combine(i_values, q_values)
-
-
-def _combine(i_values: np.ndarray, q_values: np.ndarray) -> np.ndarray:
-    """Join split i and q values into complex samples at their stored precision."""
-    out_type = np.result_type(i_values.dtype, q_values.dtype, np.complex64)
-    out = np.empty(i_values.shape, dtype=out_type)
-    out.real = i_values
-    out.imag = q_values
-    return out
-
-
-def _part(
-    samples: np.ndarray,
-    obj: dict[str, typing.Any],
+def _entry(
     index: int,
+    obj: dict[str, typing.Any],
     source: Source,
     dtype: np.dtype | None,
     offset: int,
     count: int | None,
-) -> Waveform:
-    """Return the ``Waveform`` of one entry."""
+    with_samples: bool,
+    log: bool,
+) -> EntryResult:
+    """Return the ``Waveform`` of one entry, or the reason it cannot be read."""
+    samples, reason = _entry_samples(obj, with_samples)
+    if samples is None:
+        if log:
+            LOGGER.warning(
+                "Skipping index %s of file %s content because %s.",
+                index,
+                str(source),
+                reason,
+            )
+        return EntryResult(index, None, reason)
     iq = _window(_as_dtype(samples, dtype), offset, count, index, source)
     meta = dict(obj.get("meta", {}))
     clock = meta["clock"] if "clock" in meta else DefaultClock(1e9)
     try:
-        return Waveform(iq, clock, typing.cast(WaveformMeta, meta))
-    except ValueError as exc:
-        raise ValueError(f"File {source} entry {index}: {exc}") from exc
+        waveform = Waveform(iq, clock, typing.cast(WaveformMeta, meta))
+    except (TypeError, ValueError) as exc:
+        return EntryResult(index, None, str(exc))
+    return EntryResult(index, waveform, None)
+
+
+def _entry_samples(
+    obj: dict[str, typing.Any], with_samples: bool
+) -> tuple[np.ndarray | None, str | None]:
+    """Return ``(samples, None)`` of one entry, or ``(None, reason)`` if unreadable."""
+    if obj.get("iq") is not None:
+        return obj["iq"], None
+    i_values = obj.get("i")
+    q_values = obj.get("q")
+    if i_values is None:
+        return None, "no i values are in it"
+    if q_values is None:
+        q_values = np.zeros_like(i_values) if with_samples else i_values
+    if len(i_values) != len(q_values):
+        return None, "i value and q value lengths are not identical"
+    return _combine(i_values, q_values, with_samples), None
+
+
+def _combine(
+    i_values: np.ndarray, q_values: np.ndarray, with_samples: bool
+) -> np.ndarray:
+    """Join split i and q values into complex samples at their stored precision.
+
+    Without samples, a read-only stand-in of the same shape and dtype is returned.
+    """
+    out_type = np.result_type(i_values.dtype, q_values.dtype, np.complex64)
+    if not with_samples:
+        return np.broadcast_to(np.empty((), out_type), i_values.shape)
+    out = np.empty(i_values.shape, dtype=out_type)
+    out.real = i_values
+    out.imag = q_values
+    return out
 
 
 def _as_dtype(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
@@ -430,11 +538,11 @@ def _build(parts: list[Waveform], as_type: type[Model] | None, source: Source) -
 
 
 def _stored_meta(part: Waveform) -> dict[str, typing.Any]:
-    """Return the metadata to store for ``part``, under the legacy key names."""
+    """Return the metadata to store for ``part``: its own keys, and its clock."""
     meta = dict(part.meta)
     if "clock" in meta or not isinstance(part.clock, DefaultClock):
         meta["clock"] = part.clock
-    return dict(meta_to_legacy(typing.cast(WaveformMeta, meta)).items())
+    return meta
 
 
 def _complex_samples(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
