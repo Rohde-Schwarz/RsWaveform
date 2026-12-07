@@ -14,6 +14,7 @@ classes.
 from __future__ import annotations
 
 import os
+import sys
 import typing
 from pathlib import Path
 
@@ -30,6 +31,9 @@ from ..utility.file_handling import open_buffer, read_file_handle, write_file_ha
 
 _BYTES_PER_SAMPLE = 8  # two little-endian float32
 _SKIP_BLOCK = 1 << 20
+_READ_BLOCK = 1 << 26
+# The most samples whose bytes a stream position can hold.
+_MAX_SAMPLES = sys.maxsize // _BYTES_PER_SAMPLE
 _WRITE_BLOCK = 1 << 26
 
 Source = str | Path | typing.IO[bytes]
@@ -75,14 +79,17 @@ def decode(
     Raises:
         TypeError: If ``offset`` or ``count`` is not an integer, if ``extract_iq`` is
             not callable, or if the hook does not return a complex numpy array.
-        ValueError: If ``offset`` or ``count`` is negative, if the window does not
-            hold whole samples, if ``dtype`` is not complex64 or complex128, if
-            ``dtype`` is given as anything but ``complex64`` together with
-            ``extract_iq``, if the result of the hook is not one-dimensional or if
-            ``clock`` is not a finite number above zero.
+        ValueError: If ``offset`` or ``count`` is negative or so large that its bytes
+            do not fit a file position (the message names the argument), if the
+            window does not hold whole samples, if ``dtype`` is not complex64 or
+            complex128, if ``dtype`` is given as anything but ``complex64`` together
+            with ``extract_iq``, if the result of the hook is not one-dimensional or
+            if ``clock`` is not a finite number above zero.
         FileNotFoundError: If a path does not exist.
     """
     offset, count = checked_window(offset, count)
+    _check_fits("offset", offset)
+    _check_fits("count", count)
     if extract_iq is not None:
         iq = _decode_with_hook(source, dtype, offset, count, extract_iq)
     elif offset == 0 and count is None:
@@ -181,13 +188,35 @@ def _read_window(source: Source, offset: int, count: int | None) -> bytes:
         _skip(handle, offset * _BYTES_PER_SAMPLE)
         if count is None:
             return handle.read()
-        return handle.read(count * _BYTES_PER_SAMPLE)
+        return _read_up_to(handle, count * _BYTES_PER_SAMPLE)
+
+
+def _check_fits(name: str, value: int | None) -> None:
+    """Raise ``ValueError`` if ``value`` samples are more bytes than a file can hold."""
+    if value is not None and value * _BYTES_PER_SAMPLE > sys.maxsize:
+        raise ValueError(
+            f"{name} {value} is too large: it is more than {_MAX_SAMPLES} samples"
+        )
+
+
+def _read_up_to(handle: typing.IO[bytes], size: int) -> bytes:
+    """Read ``size`` bytes or up to the end of the stream, in blocks."""
+    blocks = []
+    while size > 0:
+        block = handle.read(min(size, _READ_BLOCK))
+        if not block:
+            break
+        blocks.append(block)
+        size -= len(block)
+    return b"".join(blocks)
 
 
 def _skip(handle: typing.IO[bytes], count: int) -> None:
     """Advance a binary stream by count bytes, seeking when the stream allows it."""
     if handle.seekable():
-        handle.seek(count, os.SEEK_CUR)
+        start = handle.tell()
+        end = handle.seek(0, os.SEEK_END)  # never seek past the end of the data
+        handle.seek(min(start + count, end))
         return
     while count > 0:
         block = handle.read(min(count, _SKIP_BLOCK))

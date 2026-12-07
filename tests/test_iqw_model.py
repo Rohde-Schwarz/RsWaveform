@@ -9,6 +9,7 @@ header, so it holds no clock and no metadata and only one segment. The legacy
 from __future__ import annotations
 
 import io
+import sys
 import warnings
 from pathlib import Path
 from typing import Any
@@ -778,3 +779,56 @@ def test_importing_the_adapter_module_with_warnings_as_errors_is_silent():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+# --- decode: a window that does not fit a file position ------------------------------
+
+
+MAX_SAMPLES = sys.maxsize // 8
+
+
+@pytest.mark.parametrize("option", ["offset", "count"])
+@pytest.mark.parametrize("value", [MAX_SAMPLES + 1, 2**62, 2**100])
+def test_decode_rejects_a_window_value_that_overflows_a_file_position(option, value):
+    with pytest.raises(ValueError, match=rf"{option} {value} is too large"):
+        decode(str(REFERENCE_FILES[0]), **{option: value})
+
+
+@pytest.mark.parametrize("option", ["offset", "count"])
+def test_decode_overflowing_value_is_refused_for_streams_and_hooks_too(option):
+    stream = io.BytesIO(_iqw_bytes(_samples(3)))
+    with pytest.raises(ValueError, match=option):
+        decode(stream, **{option: 2**62})
+    with pytest.raises(ValueError, match=option):
+        decode(
+            str(REFERENCE_FILES[0]),
+            extract_iq=LegacyLoad()._extract_iq,
+            **{option: 2**62},
+        )
+
+
+@pytest.mark.parametrize("option", ["offset", "count"])
+def test_decode_accepts_the_largest_window_value_that_fits(option):
+    samples = _samples(3)
+    path_like = io.BytesIO(_iqw_bytes(samples))
+    waveform = decode(path_like, **{option: MAX_SAMPLES})
+    expected = samples if option == "count" else samples[:0]
+    np.testing.assert_array_equal(waveform.iq, expected)
+
+
+def test_decode_largest_offset_with_a_stream_that_is_not_at_its_start():
+    stream = io.BytesIO(b"\x00" * 16 + _iqw_bytes(_samples(3)))
+    stream.seek(16)
+    assert decode(stream, offset=MAX_SAMPLES).iq.shape == (0,)
+
+
+def test_decode_largest_offset_from_a_path_gives_no_samples():
+    assert decode(str(REFERENCE_FILES[0]), offset=MAX_SAMPLES).iq.shape == (0,)
+    assert decode(str(REFERENCE_FILES[0]), offset=MAX_SAMPLES, count=5).iq.shape == (0,)
+
+
+def test_decode_reads_a_count_in_blocks(monkeypatch):
+    samples = _samples(40)
+    monkeypatch.setattr(iqw_model, "_READ_BLOCK", 24)  # three samples per block
+    waveform = decode(io.BytesIO(_iqw_bytes(samples)), offset=1, count=30)
+    np.testing.assert_array_equal(waveform.iq, samples[1:31])

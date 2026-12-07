@@ -35,6 +35,9 @@ def test_numpy_integers_become_builtin_ints(value):
     assert type(offset) is int and type(count) is int
 
 
+# The explicit check for ``np.bool_`` matters only on older numpy versions (2.2 and
+# below), which accept a numpy bool as an index with a deprecation warning. Numpy 2.4
+# rejects it by itself, so a mutant that removes the check survives on numpy 2.4 only.
 @pytest.mark.parametrize("value", [True, False, np.bool_(True)], ids=repr)
 @pytest.mark.parametrize("position", [0, 1])
 def test_a_bool_is_a_type_error(value, position):
