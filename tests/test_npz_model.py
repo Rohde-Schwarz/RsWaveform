@@ -21,7 +21,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-from RsWaveform.npz._model import ADAPTER, decode, encode, read_meta
 
 from RsWaveform import _registry
 from RsWaveform._legacy_view import legacy_view
@@ -35,6 +34,7 @@ from RsWaveform.npz import Load as LegacyLoad
 from RsWaveform.npz import Save as LegacySave
 from RsWaveform.npz import _model as npz_model
 from RsWaveform.npz import save as legacy_save_module
+from RsWaveform.npz._model import ADAPTER, decode, encode, read_meta
 
 DATA = Path(__file__).parent / "data"
 PICKLED_REFERENCE = DATA / "dummy.npz"

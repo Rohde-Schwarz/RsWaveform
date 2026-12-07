@@ -15,12 +15,12 @@ from typing import Any
 
 import numpy as np
 import pytest
-from RsWaveform.iqw._model import ADAPTER, decode, encode, read_meta
 
 from RsWaveform import _registry
 from RsWaveform.iqw import Load as LegacyLoad
 from RsWaveform.iqw import Save as LegacySave
 from RsWaveform.iqw import _model as iqw_model
+from RsWaveform.iqw._model import ADAPTER, decode, encode, read_meta
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
