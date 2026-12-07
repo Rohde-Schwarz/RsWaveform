@@ -9,9 +9,9 @@ them, and they check the rules of their type when they are built.
 """
 
 import operator
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import SupportsIndex
+from typing import Any, SupportsIndex
 
 from typing_extensions import Self
 
@@ -22,6 +22,18 @@ from .waveform import Waveform
 # Metadata of the whole file: the keys that the container holds, not one part. A
 # multi-segment wv file holds WvsMeta keys and an iq.tar file holds IqTarMeta keys.
 FileMeta = WvsMeta | IqTarMeta
+
+
+def _merge_meta(file_meta: Mapping[str, Any], part_meta: Mapping[str, Any]) -> Any:
+    """Return a new top-level dict of the file metadata with the part's keys on top.
+
+    This is the merge rule of ``split()``: shallow, so nested values are shared, and a
+    key that the part holds wins. It is a function so that other code that merges file
+    and part metadata, for example in another key spelling, applies the same rule. The
+    return type is ``Any`` because the keys are the caller's: typed metadata for
+    ``split()``, legacy keys for the legacy view.
+    """
+    return {**file_meta, **part_meta}
 
 
 def _empty_meta() -> FileMeta:
@@ -132,7 +144,7 @@ class _WaveformCollection:
         so its parts differ from the original parts.
         """
         return [
-            Waveform(part.iq, part.clock, {**self.meta, **part.meta})
+            Waveform(part.iq, part.clock, _merge_meta(self.meta, part.meta))
             for part in self.parts_
         ]
 
