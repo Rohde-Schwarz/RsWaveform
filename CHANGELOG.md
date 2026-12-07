@@ -25,6 +25,11 @@
   must share one length and one clock, compared as float64 values; `join()` and the
   constructor raise `ValueError` on a mismatch. `split()` merges the file metadata into
   each part, and a key the part already holds wins.
+- Provisional internal `WaveformLike` protocol in `RsWaveform.model`, not exported yet: a
+  structural type with `parts()` that `Waveform`, `MultiSegmentWaveform` and
+  `MultiChannelWaveform` satisfy. `Waveform.parts()` returns a tuple that holds only the
+  waveform itself. Typing tests check the protocol and that `join()` returns the class
+  it is called on.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
