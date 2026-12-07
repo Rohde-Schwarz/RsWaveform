@@ -45,7 +45,13 @@
   not used by other code yet. They read and write the typed model: iqw takes a
   `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.
   They produce the same bytes and values as the existing `iqw` and `npz` loaders and
-  savers, and accept a wrong type with a `TypeError` that names the accepted types.
+  savers, and reject a wrong type with a `TypeError` that names the accepted types. The
+  npz adapter raises `ValueError` for an entry that it cannot read and names its index;
+  `decode_entries` reports every entry by its index instead. Files whose stored clock
+  is 0 or null do not load through the adapter, because a `Waveform` needs a finite
+  clock above zero; the existing loader still accepts them. The npz adapter stores
+  metadata keys as they are and renames none. The shared `offset` and `count` rule
+  accepts None for either value and rejects a `bool` or a negative number.
 
 #### Changed
 
