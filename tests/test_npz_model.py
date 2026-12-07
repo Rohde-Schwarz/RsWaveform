@@ -1964,13 +1964,22 @@ def _legacy_data(path: str) -> np.ndarray:
     ("i_values", "q_values", "precision"),
     [
         pytest.param(
-            np.float32([1, 2]), np.float64([3, 4]), np.complex128, id="q-wider"
+            np.array([1, 2], dtype=np.float32),
+            np.array([3, 4], dtype=np.float64),
+            np.complex128,
+            id="q-wider",
         ),
         pytest.param(
-            np.float64([1, 2]), np.float32([3, 4]), np.complex128, id="i-wider"
+            np.array([1, 2], dtype=np.float64),
+            np.array([3, 4], dtype=np.float32),
+            np.complex128,
+            id="i-wider",
         ),
         pytest.param(
-            np.float16([1, 2]), np.float32([3, 4]), np.complex64, id="float16-float32"
+            np.array([1, 2], dtype=np.float16),
+            np.array([3, 4], dtype=np.float32),
+            np.complex64,
+            id="float16-float32",
         ),
     ],
 )
