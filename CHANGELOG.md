@@ -29,9 +29,18 @@
   by the public API yet. A `FormatAdapter` holds the `decode`, `encode` and `read_meta`
   functions of one format and the model types it accepts; an unknown format name raises
   the same `ValueError` as the format lookup in `convert()`.
+- Provisional internal `WaveformLike` protocol in `RsWaveform.model`, not exported yet: a
+  structural type with `parts()` that `Waveform`, `MultiSegmentWaveform` and
+  `MultiChannelWaveform` satisfy. `Waveform.parts()` returns a tuple that holds only the
+  waveform itself. Typing tests check the protocol and that `join()` returns the class
+  it is called on.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
+- Internal `RsWaveform._legacy_view.legacy_view`, not used by other code yet: builds the
+  legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
+  or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
+  objects are built through the typed-meta mapping.
 
 #### Changed
 
