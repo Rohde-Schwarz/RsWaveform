@@ -14,6 +14,7 @@ import io
 import logging
 import subprocess
 import sys
+import warnings
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -1953,3 +1954,97 @@ def test_split_entry_with_a_text_q_and_no_i_is_reported_as_missing_i(tmp_path):
     )
     with pytest.raises(ValueError, match="q values have dtype"):
         read_meta(path)
+
+
+def _legacy_data(path: str) -> np.ndarray:
+    return LegacyLoad().load(path).storages[0].data
+
+
+@pytest.mark.parametrize(
+    ("i_values", "q_values", "precision"),
+    [
+        pytest.param(
+            np.float32([1, 2]), np.float64([3, 4]), np.complex128, id="q-wider"
+        ),
+        pytest.param(
+            np.float64([1, 2]), np.float32([3, 4]), np.complex128, id="i-wider"
+        ),
+        pytest.param(
+            np.float16([1, 2]), np.float32([3, 4]), np.complex64, id="float16-float32"
+        ),
+    ],
+)
+def test_split_entry_takes_the_wider_precision_of_i_and_q(
+    tmp_path, i_values, q_values, precision
+):
+    path = _split_file(tmp_path, "mixed", i_0=i_values, q_0=q_values)
+    waveform = decode(path)
+    assert waveform.iq.dtype == precision
+    np.testing.assert_array_equal(waveform.iq, _legacy_data(path))
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param(np.array([True, False]), id="bool"),
+        pytest.param(np.array([3, 4], dtype=np.int16), id="int"),
+        pytest.param(np.array([3 + 1j, 4 - 1j], dtype=np.complex64), id="complex"),
+    ],
+)
+def test_split_entry_accepts_every_numeric_kind(tmp_path, values):
+    path = _split_file(tmp_path, "kinds", i_0=values, q_0=values)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", np.exceptions.ComplexWarning)
+        waveform = decode(path)
+        expected = _legacy_data(path)
+    np.testing.assert_array_equal(waveform.iq, expected)
+    assert read_meta(path) == [{}]
+
+
+# A stand-in array has the shape of a stored array but only one value. These tests use a
+# shape that cannot be allocated, so a function that builds a real array fails.
+_HUGE = (2**44,)
+
+
+def test_the_header_only_split_samples_are_never_allocated():
+    stand_in = np.broadcast_to(np.empty((), np.float32), _HUGE)
+    combined = npz_model._combine(stand_in, stand_in, with_samples=False)
+    assert combined.shape == _HUGE
+    assert combined.dtype == np.complex64
+    assert not combined.flags.writeable
+
+
+def test_a_split_entry_without_q_allocates_no_q_values_for_a_header_only_read():
+    stand_in = np.broadcast_to(np.empty((), np.float32), _HUGE)
+    samples, reason = npz_model._entry_samples({"i": stand_in}, with_samples=False)
+    assert reason is None
+    assert samples is not None and samples.shape == _HUGE
+
+
+class _ArchiveWithoutData:
+    """The part of an ``NpzFile`` that reads a header; reading an array is an error."""
+
+    def __init__(self, version: tuple[int, int], shape: tuple[int, ...]) -> None:
+        buffer = io.BytesIO()
+        write_header = {
+            (1, 0): np.lib.format.write_array_header_1_0,
+            (2, 0): np.lib.format.write_array_header_2_0,
+        }[version]
+        write_header(buffer, {"descr": "<f4", "fortran_order": False, "shape": shape})
+        self._content = buffer.getvalue()
+        self.zip = self
+
+    def open(self, name: str) -> io.BytesIO:
+        assert name == "iq_0.npy"
+        return io.BytesIO(self._content)
+
+    def __getitem__(self, key: str) -> np.ndarray:
+        raise AssertionError("the data of the array must not be read")
+
+
+@pytest.mark.parametrize("version", [(1, 0), (2, 0)])
+def test_the_array_header_of_version_1_and_2_is_read_without_the_data(version):
+    archive = _ArchiveWithoutData(version, (7, 3))
+    shape, dtype = npz_model._array_header(archive, "iq_0")
+    assert shape == (7, 3)
+    assert dtype == np.dtype("<f4")
