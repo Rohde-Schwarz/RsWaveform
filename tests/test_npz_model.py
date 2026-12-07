@@ -243,7 +243,7 @@ def test_decode_allow_pickle_is_the_only_difference_for_an_object_array(tmp_path
     )
     with pytest.raises(ValueError, match="allow_pickle"):
         decode(path)
-    with pytest.raises(TypeError):
+    with pytest.raises(ValueError, match="not numbers"):
         decode(path, allow_pickle=True)
 
 
@@ -789,6 +789,173 @@ def test_decode_entries_refuses_a_pickled_file_without_allow_pickle(tmp_path):
     path, _ = _file_with_skipped_entries(tmp_path)
     with pytest.raises(ValueError, match="allow_pickle"):
         decode_entries(path)
+
+
+def test_decode_entries_gives_the_legacy_warning_of_a_skipped_entry(tmp_path, caplog):
+    path, _ = _file_with_skipped_entries(tmp_path)
+    with caplog.at_level(logging.WARNING):
+        results = decode_entries(path, allow_pickle=True)
+    logged = [record[2] for record in caplog.record_tuples]
+    assert [r.warning for r in results] == [None, logged[0], logged[1], None]
+    assert [r.stored is None for r in results] == [False, True, True, False]
+
+
+# --- decode_entries: an entry that the model rejects keeps its data -------------------
+
+
+def _legacy_result_of(results: list[EntryResult]) -> ParentStorage:
+    """Rebuild the legacy result from entry results, as a thin wrapper would."""
+    parent = ParentStorage(number_of_storages=len(results))
+    for result in results:
+        if result.stored is None:
+            continue  # the placeholder of the parent stays at this index
+        storage = Storage()
+        storage.data = result.stored.iq
+        storage.meta = Meta(no_defaults=True, **result.stored.meta)
+        parent.storages[result.index] = storage
+    return parent
+
+
+def _assert_same_legacy_content(first: ParentStorage, second: ParentStorage) -> None:
+    assert len(first.storages) == len(second.storages)
+    for left, right in zip(first.storages, second.storages, strict=True):
+        assert left.data.dtype == right.data.dtype
+        assert left.data.shape == right.data.shape
+        np.testing.assert_array_equal(left.data, right.data)
+        assert dict(left.meta.items()) == dict(right.meta.items())
+
+
+def _file_with_rejected_entry(tmp_path: Path, kind: str) -> str:
+    if kind == "two_dimensional":
+        return _two_dimensional_file(tmp_path)
+    return _file_with_clock(
+        tmp_path,
+        kind,
+        {
+            "clock_zero": "0",
+            "clock_null": "null",
+            "clock_text": '"fast"',
+        }[kind],
+    )
+
+
+REJECTED_KINDS = ["clock_zero", "clock_null", "clock_text", "two_dimensional"]
+
+
+@pytest.mark.parametrize("kind", REJECTED_KINDS)
+def test_decode_entries_reports_a_rejected_entry_with_the_data_the_legacy_loader_keeps(
+    tmp_path, kind, caplog
+):
+    path = _file_with_rejected_entry(tmp_path, kind)
+    with caplog.at_level(logging.WARNING):
+        (result,) = decode_entries(path)
+    assert result.waveform is None
+    assert result.error
+    assert result.warning is None
+    assert caplog.text == ""
+    assert result.stored is not None
+    legacy = LegacyLoad().load(path).storages[0]
+    np.testing.assert_array_equal(result.stored.iq, legacy.data)
+    assert result.stored.iq.shape == legacy.data.shape
+    assert result.stored.meta == dict(legacy.meta.items())
+
+
+@pytest.mark.parametrize("kind", REJECTED_KINDS)
+@pytest.mark.parametrize("dtype", [None, np.complex128, np.float32])
+def test_a_thin_wrapper_over_decode_entries_reproduces_the_legacy_load(
+    tmp_path, kind, dtype
+):
+    path = _file_with_rejected_entry(tmp_path, kind)
+    legacy = LegacyLoad().load(path, dtype=dtype)
+    _assert_same_legacy_content(
+        _legacy_result_of(decode_entries(path, dtype=dtype)), legacy
+    )
+
+
+def test_the_stored_clock_is_the_raw_value_of_the_file(tmp_path):
+    clocks = {}
+    for kind, expected in (
+        ("clock_zero", 0),
+        ("clock_null", None),
+        ("clock_text", "fast"),
+    ):
+        path = _file_with_rejected_entry(tmp_path, kind)
+        (result,) = decode_entries(path)
+        assert result.stored is not None
+        clocks[kind] = result.stored.meta["clock"]
+        assert clocks[kind] == expected
+        assert type(clocks[kind]) is type(expected)
+
+
+def test_decode_rejects_the_entries_that_decode_entries_keeps_as_stored(tmp_path):
+    for kind in REJECTED_KINDS:
+        path = _file_with_rejected_entry(tmp_path, kind)
+        with pytest.raises(ValueError, match="entry 0 cannot be read"):
+            decode(path)
+
+
+def test_a_thin_wrapper_reproduces_the_legacy_load_of_a_file_with_mixed_entries(
+    tmp_path,
+):
+    path = str(tmp_path / "mixed.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-3"),
+        count=np.array(5),
+        iq_0=_samples(4, np.complex64, 1),
+        meta_0=_meta_text(clock=0.0),
+        meta_1=_meta_text(clock=1e6),  # no samples: the legacy loader skips it
+        i_2=np.array([1.0, 2.0]),
+        q_2=np.array([3.0, 4.0]),
+        meta_2=_meta_text(x=1),
+        iq_3=np.zeros((2, 2), np.complex64),
+        meta_3=_meta_text(clock=None),
+        i_4=np.array([1, 2]),
+        q_4=np.array([3, 4, 5]),  # different lengths: skipped
+    )
+    results = decode_entries(path)
+    assert [r.stored is None for r in results] == [False, True, False, False, True]
+    assert [r.waveform is None for r in results] == [True, True, False, True, True]
+    wrapped = _legacy_result_of(results)
+    legacy = LegacyLoad().load(path)
+    assert len(wrapped.storages) == len(legacy.storages) == 5
+    for left, right in zip(wrapped.storages, legacy.storages, strict=True):
+        assert left.data.dtype == right.data.dtype
+        assert left.data.shape == right.data.shape
+        np.testing.assert_array_equal(left.data, right.data)
+        assert dict(left.meta.items()) == dict(right.meta.items())
+
+
+def test_a_pickled_entry_with_real_samples_keeps_them_in_stored_and_widens_the_waveform(
+    tmp_path,
+):
+    values = np.array([1.0, 2.0, 3.0])
+    path = _save_entries(
+        tmp_path / "real.npz", [{"iq": values, "meta": {"clock": 1e6}}]
+    )
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.stored is not None and result.waveform is not None
+    assert result.stored.iq.dtype == np.float64
+    assert result.waveform.iq.dtype == np.complex128
+    np.testing.assert_array_equal(
+        result.stored.iq, LegacyLoad().load(path, allow_pickle=True).storages[0].data
+    )
+
+
+def test_stored_applies_the_window_like_the_waveform(tmp_path):
+    iq = _samples(10)
+    path = _write(tmp_path, _legacy_parent((iq, {"clock": 0.0})))
+    (result,) = decode_entries(path, offset=2, count=3)
+    assert result.waveform is None and result.stored is not None
+    np.testing.assert_array_equal(result.stored.iq, iq[2:5])
+
+
+def test_stored_meta_is_a_copy_of_the_stored_dict(tmp_path):
+    path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6, "k": [1]})))
+    (result,) = decode_entries(path)
+    assert result.stored is not None and result.waveform is not None
+    assert result.stored.meta == result.waveform.meta
+    assert result.stored.meta is not result.waveform.meta
 
 
 def _split_file_with_skipped_entries(tmp_path: Path) -> str:
@@ -1652,3 +1819,137 @@ def test_decode_passes_on_a_damaged_array_when_pickle_is_allowed(tmp_path):
 def test_read_meta_missing_file_raises_file_not_found(tmp_path):
     with pytest.raises(FileNotFoundError):
         read_meta(str(tmp_path / "missing.npz"))
+
+
+# --- entry rules: lengths, dtypes, clocks and text values ----------------------------
+
+
+def _split_file(tmp_path: Path, name: str, **arrays: Any) -> str:
+    path = str(tmp_path / f"{name}.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(1),
+        meta_0=np.array("{}"),
+        **arrays,
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("i_values", "q_values"),
+    [
+        pytest.param([1.0, 2.0, 3.0], [4.0], id="i-longer-than-q-by-two"),
+        pytest.param([1.0, 2.0, 3.0], [4.0, 5.0], id="i-longer-than-q-by-one"),
+        pytest.param([1.0], [4.0, 5.0, 6.0], id="q-longer-than-i"),
+    ],
+)
+def test_split_entry_of_unequal_lengths_is_unreadable_in_every_function(
+    tmp_path, i_values, q_values
+):
+    path = _split_file(
+        tmp_path, "unequal", i_0=np.array(i_values), q_0=np.array(q_values)
+    )
+    (result,) = decode_entries(path)
+    assert result.error == "i value and q value lengths are not identical"
+    assert result.stored is None
+    for function in (decode, read_meta):
+        with pytest.raises(ValueError, match="lengths are not identical"):
+            function(path)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.int64, np.uint8, np.bool_, np.float32])
+def test_iq_array_that_is_not_complex_is_refused_by_decode_and_read_meta(
+    tmp_path, dtype
+):
+    path = str(tmp_path / "not_complex.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-3"),
+        count=np.array(1),
+        iq_0=np.ones(3, dtype),
+        meta_0=np.array("{}"),
+    )
+    for function in (decode, read_meta, decode_entries):
+        with pytest.raises(ValueError, match="not complex values"):
+            function(path)
+    with pytest.raises(ValueError, match="not complex values"):
+        LegacyLoad().load(path)
+
+
+def test_the_clock_of_the_part_wins_over_a_clock_in_the_meta_of_a_default_clock():
+    waveform = Waveform(_samples(), DefaultClock(1e9), {"clock": 2e6})
+    assert _stored_meta(_adapter_npz(waveform))["clock"] == 1e9
+
+
+def test_the_default_clock_is_not_written_when_the_meta_holds_no_clock():
+    waveform = Waveform(_samples(), DefaultClock(1e9), {"comment": "x"})
+    assert "clock" not in _stored_meta(_adapter_npz(waveform))
+
+
+def test_a_pickled_entry_with_iq_none_reads_its_split_values(tmp_path):
+    i_values, q_values = np.array([1.0, 2.0]), np.array([3.0, 4.0])
+    path = _save_entries(
+        tmp_path / "iq_none.npz",
+        [{"iq": None, "i": i_values, "q": q_values, "meta": {"clock": 1e6}}],
+    )
+    waveform = decode(path, allow_pickle=True)
+    np.testing.assert_array_equal(waveform.iq, i_values + 1j * q_values)
+
+
+def test_a_pickled_entry_with_iq_none_and_no_values_is_skipped(tmp_path):
+    path = _save_entries(tmp_path / "iq_none_only.npz", [{"iq": None}])
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.error == "no i values are in it"
+
+
+def test_an_entry_that_waveform_rejects_with_a_type_error_is_reported(tmp_path):
+    path = _save_entries(
+        tmp_path / "objects.npz",
+        [
+            {"iq": np.array([None, None], dtype=object), "meta": {"clock": 1e6}},
+            {"iq": _samples(3), "meta": {"clock": 1e6}},
+        ],
+    )
+    first, second = decode_entries(path, allow_pickle=True)
+    assert first.waveform is None and first.error
+    assert first.stored is not None
+    assert second.error is None
+    with pytest.raises(ValueError, match="entry 0 cannot be read"):
+        decode(path, allow_pickle=True)
+
+
+@pytest.mark.parametrize("kind", ["U", "S", "O"])
+def test_split_entry_that_holds_no_numbers_gives_the_same_error_everywhere(
+    tmp_path, kind
+):
+    values = np.array(["a", "b"], dtype=kind)
+    path = _split_file(tmp_path, f"text_{kind}", i_0=values, q_0=values)
+    if kind == "O":
+        np.savez(
+            path,
+            format=np.array("rswaveform-npz-2"),
+            count=np.array(1),
+            meta_0=np.array("{}"),
+            i_0=values,
+            q_0=values,
+        )
+    raised = []
+    for function in (decode, read_meta):
+        with pytest.raises(ValueError, match="not numbers") as error:
+            function(path, allow_pickle=True)
+        raised.append((type(error.value), str(error.value)))
+    assert raised[0] == raised[1]
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.stored is None and "not numbers" in str(result.warning)
+
+
+def test_split_entry_with_a_text_q_and_no_i_is_reported_as_missing_i(tmp_path):
+    path = _split_file(tmp_path, "text_q", q_0=np.array(["a"]))
+    with pytest.raises(ValueError, match="no i values"):
+        decode(path)
+    path = _split_file(
+        tmp_path, "text_q_only_i", i_0=np.array([1.0]), q_0=np.array(["a"])
+    )
+    with pytest.raises(ValueError, match="q values have dtype"):
+        read_meta(path)

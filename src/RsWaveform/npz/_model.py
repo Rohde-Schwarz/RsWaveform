@@ -15,8 +15,8 @@ classes, with these differences:
   loader warns and keeps a placeholder storage of 1024 zeros in its place. ``decode``
   never drops an entry, because that would shift the index of every later entry. A
   caller that wants the legacy behavior uses ``decode_entries``, which reports every
-  entry by its index, with its ``Waveform`` or the reason it could not be read, and
-  logs the same warnings as the legacy loader.
+  entry by its index, with its ``Waveform`` or the reason it could not be read, the
+  entry as the file holds it, and the warning of the legacy loader.
 - The loaded entries must satisfy the invariants of ``Waveform``: one-dimensional
   complex samples and a clock that is finite and above zero. An entry that breaks
   them is unreadable. A file whose clock is 0 or null loads with the legacy loader
@@ -60,19 +60,46 @@ Model = Waveform | MultiSegmentWaveform | MultiChannelWaveform
 _STORED_COMPLEX = (np.dtype(np.complex64), np.dtype(np.complex128))
 
 
+class StoredEntry(typing.NamedTuple):
+    """An entry as the file holds it, which need not be valid for ``Waveform``.
+
+    The legacy loader keeps exactly this for every entry that has samples: the samples
+    with the requested dtype and window, and the metadata dict with no key added. They
+    can break the rules of ``Waveform``: the samples may have two dimensions, or the
+    ``clock`` key may be 0, null or a string. Do not build model objects from it
+    without checking.
+
+    Attributes:
+        iq: The samples after the dtype and the window of the call. Without a dtype
+            they keep the stored dtype, so the samples of a pickled file may be real.
+        meta: A copy of the stored metadata dict.
+    """
+
+    iq: np.ndarray
+    meta: dict[str, typing.Any]
+
+
 class EntryResult(typing.NamedTuple):
     """The outcome of reading one entry of an npz file.
 
     Attributes:
         index: The position of the entry in the file, from 0.
-        waveform: The entry as a ``Waveform``, or None if it could not be read.
-        error: The reason the entry could not be read, or None if it was read. Exactly
-            one of ``waveform`` and ``error`` is None.
+        waveform: The entry as a ``Waveform``, or None if it could not be read as one.
+        error: The reason the entry could not be read as a ``Waveform``, or None if
+            it was read. Exactly one of ``waveform`` and ``error`` is None.
+        stored: The entry as the file holds it, or None if it has no usable samples
+            (the legacy loader skips such an entry). It is set for every entry that
+            the legacy loader loads, also when ``waveform`` is None because the model
+            rejects the entry, so no data is lost: see ``StoredEntry``.
+        warning: The warning that the legacy loader logs for a skipped entry, or
+            None. It is set exactly when ``stored`` is None.
     """
 
     index: int
     waveform: Waveform | None
     error: str | None
+    stored: StoredEntry | None = None
+    warning: str | None = None
 
 
 def decode_entries(
@@ -91,10 +118,20 @@ def decode_entries(
     that needs a placeholder for an unreadable entry can build it from the index.
     All entries of a file may be unreadable; the result then holds only errors.
 
-    An entry cannot be read if it has no I values, if its I and Q values differ in
-    length, or if ``Waveform`` rejects it (for example a clock that is 0 or null, or
-    samples that are not one-dimensional). The first two cases log the same warning
-    as the legacy loader. The arguments and their meaning are those of ``decode``.
+    There are two kinds of entry that give no ``Waveform``, and the result tells them
+    apart:
+
+    - The legacy loader skips the entry: it has no I values, its I and Q values differ
+      in length, or they are not numbers. ``stored`` is None, ``warning`` holds the
+      text that the legacy loader logs, and the same warning is logged.
+    - The legacy loader keeps the entry, but ``Waveform`` rejects it: a clock that is
+      0, null or a string, or samples that are not one-dimensional or not complex.
+      ``stored`` holds the samples and the metadata as the legacy loader keeps them,
+      ``error`` the reason, and nothing is logged.
+
+    A thin wrapper can therefore rebuild the legacy result without a second decode: a
+    storage from ``stored`` where it is set, a placeholder at the index where it is
+    None. The arguments and their meaning are those of ``decode``.
 
     Returns:
         One ``EntryResult`` per entry, in file order.
@@ -301,10 +338,12 @@ def _entries(
 def _waveforms(results: list[EntryResult], source: Source) -> list[Waveform]:
     """Return the waveforms of ``results``, or raise for an unreadable entry."""
     waveforms = []
-    for index, waveform, error in results:
-        if waveform is None:
-            raise ValueError(f"File {source} entry {index} cannot be read: {error}")
-        waveforms.append(waveform)
+    for result in results:
+        if result.waveform is None:
+            raise ValueError(
+                f"File {source} entry {result.index} cannot be read: {result.error}"
+            )
+        waveforms.append(result.waveform)
     return waveforms
 
 
@@ -434,22 +473,20 @@ def _entry(
     """Return the ``Waveform`` of one entry, or the reason it cannot be read."""
     samples, reason = _entry_samples(obj, with_samples)
     if samples is None:
+        text = f"Skipping index {index} of file {source} content because {reason}."
         if log:
-            LOGGER.warning(
-                "Skipping index %s of file %s content because %s.",
-                index,
-                str(source),
-                reason,
-            )
-        return EntryResult(index, None, reason)
-    iq = _window(_as_dtype(samples, dtype), offset, count, index, source)
+            LOGGER.warning(text)
+        return EntryResult(index, None, reason, None, text)
+    kept = _window(_stored_samples(samples, dtype), offset, count, index, source)
     meta = dict(obj.get("meta", {}))
+    stored = StoredEntry(kept, dict(meta))
+    iq = kept if kept.dtype.kind == "c" else kept.astype(_widen(kept.dtype))
     clock = meta["clock"] if "clock" in meta else DefaultClock(1e9)
     try:
         waveform = Waveform(iq, clock, typing.cast(WaveformMeta, meta))
     except (TypeError, ValueError) as exc:
-        return EntryResult(index, None, str(exc))
-    return EntryResult(index, waveform, None)
+        return EntryResult(index, None, str(exc), stored)
+    return EntryResult(index, waveform, None, stored)
 
 
 def _entry_samples(
@@ -462,6 +499,9 @@ def _entry_samples(
     q_values = obj.get("q")
     if i_values is None:
         return None, "no i values are in it"
+    for name, values in (("i", i_values), ("q", q_values)):
+        if values is not None and values.dtype.kind not in "biufc":
+            return None, f"{name} values have dtype {values.dtype}, not numbers"
     if q_values is None:
         q_values = np.zeros_like(i_values) if with_samples else i_values
     if len(i_values) != len(q_values):
@@ -485,17 +525,16 @@ def _combine(
     return out
 
 
-def _as_dtype(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
-    """Return complex samples: cast to ``dtype``, or at least complex64 if None.
+def _stored_samples(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
+    """Return the samples as the legacy loader keeps them.
 
-    Without a ``dtype`` complex samples stay as they are. Real samples, which only a
-    pickled file holds, become complex with the precision of their type.
+    Without a ``dtype`` they stay as stored, so the samples of a pickled file may be
+    real. A ``dtype`` casts them: a complex one as it is, a real one to the complex
+    type of at least complex64 that holds it.
     """
-    if dtype is not None:
-        return samples.astype(dtype if dtype.kind == "c" else _widen(dtype))
-    if samples.dtype.kind == "c":
+    if dtype is None:
         return samples
-    return samples.astype(_widen(samples.dtype))
+    return samples.astype(dtype if dtype.kind == "c" else _widen(dtype))
 
 
 def _widen(dtype: np.dtype) -> np.dtype:
