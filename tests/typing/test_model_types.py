@@ -36,6 +36,7 @@ def count_parts(waveform: WaveformLike) -> int:
 
 counted: int = count_parts(channels)
 assert_type(part.parts(), Sequence[Waveform])
+assert_type(segments.parts(), Sequence[Waveform])
 assert_type(channels.parts(), Sequence[Waveform])
 assert_type(like_waveform.parts(), Sequence[Waveform])
 
