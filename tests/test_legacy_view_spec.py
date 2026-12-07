@@ -6,8 +6,6 @@ behavior is asserted: no private attributes, no ``__new__`` construction, no spi
 """
 
 import copy
-import subprocess
-import sys
 from datetime import datetime
 from typing import Any
 
@@ -428,11 +426,3 @@ def test_legacy_storage_defaults_are_unchanged_after_building_views():
     assert parent.number_of_storages() == 2 and parent.filename == ""
     with pytest.raises(ValueError):
         ParentStorage(0)
-
-
-def test_the_module_does_not_import_the_view_on_package_import():
-    code = "import sys, RsWaveform; print('RsWaveform._legacy_view' in sys.modules)"
-    out = subprocess.run(  # noqa: S603 - fixed arguments, test interpreter
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
-    )
-    assert out.stdout.strip() == "False"

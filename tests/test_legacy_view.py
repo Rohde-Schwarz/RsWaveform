@@ -9,6 +9,7 @@ the clock of the storage.
 """
 
 import re
+import tracemalloc
 from datetime import datetime
 from typing import Any
 
@@ -419,3 +420,44 @@ def test_the_storages_have_the_same_attributes_as_new_legacy_objects():
     assert view.filename == ParentStorage().filename == ""
     assert view.number_of_storages() == 1
     assert view.timestamp <= datetime.now()
+
+
+# --------------------------------------------------------------------------- #
+# Memory: the view allocates no copy of the samples and no placeholder arrays
+# --------------------------------------------------------------------------- #
+
+
+def _peak_bytes(build) -> int:
+    """Return the peak of newly traced memory while ``build()`` runs."""
+    if tracemalloc.is_tracing():
+        pytest.skip("tracemalloc is already running")
+    build()  # warm up lazy imports and caches
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        before = tracemalloc.get_traced_memory()[0]
+        result = build()
+        peak = tracemalloc.get_traced_memory()[1] - before
+        del result
+    finally:
+        tracemalloc.stop()
+    return peak
+
+
+def test_a_view_over_a_large_part_allocates_no_copy_of_the_samples():
+    waveform = Waveform(np.ones(4_000_000, dtype=np.complex64), 1e6)  # 32 MB
+
+    peak = _peak_bytes(lambda: legacy_view(waveform))
+
+    assert peak < 1_000_000
+
+
+def test_a_view_over_a_small_part_stays_below_one_default_placeholder_array():
+    # A new legacy Storage holds 1024 complex128 samples (16 KiB) that a view must
+    # not allocate, not even for a moment. The objects of the view itself need a
+    # few KiB, so the limit sits between the two.
+    waveform = Waveform(_iq(8), 1e6, {"comment": "c", "marker_mode": {1: "A"}})
+
+    peak = _peak_bytes(lambda: legacy_view(waveform))
+
+    assert peak < 16 * 1024
