@@ -41,6 +41,12 @@
   legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
   or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
   objects are built through the typed-meta mapping.
+- Internal iq.tar adapter `RsWaveform.iqtar._model`, not registered and not used by
+  `iqtar.Load` and `iqtar.Save` yet: `decode` reads a `Waveform` or a
+  `MultiChannelWaveform` (with an `offset`/`count` window for one channel), `encode`
+  writes either, and `read_meta` reads the metadata only. The bytes equal those of the
+  legacy saver for the same content, and the `ScalingFactor` is the `full_scale_volts`
+  metadata (or the `scale` argument of `encode`).
 
 #### Changed
 

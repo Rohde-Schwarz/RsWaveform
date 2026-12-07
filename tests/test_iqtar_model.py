@@ -19,8 +19,9 @@ import pytest
 
 from RsWaveform import iqtar
 from RsWaveform.errors import IqTarSpecWarning
-from RsWaveform.iqtar._model import decode, encode
+from RsWaveform.iqtar._model import decode, encode, read_meta
 from RsWaveform.legacy import Meta, ParentStorage, Storage
+from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.meta_mapping import meta_from_legacy
 from RsWaveform.model.multi import MultiChannelWaveform
 from RsWaveform.model.waveform import Waveform
@@ -198,3 +199,63 @@ def test_the_same_order_is_a_deviation_for_another_writer():
 
     with pytest.warns(IqTarSpecWarning, match="order"):
         decode(_archive(swapped))
+
+
+def _real_archive() -> io.BytesIO:
+    elements = _FILE_DEFAULT_ORDER.format(name="Other Writer").replace(
+        "<Format>complex</Format>", "<Format>real</Format>"
+    )
+    return _archive(elements.replace("<Samples>2<", "<Samples>4<"))
+
+
+@pytest.mark.parametrize(
+    ("offset", "count", "expected"),
+    [(0, 4, [0, 1, 2, 3]), (1, 2, [1, 2]), (3, None, [3]), (None, 1, [0])],
+)
+def test_a_window_of_real_samples_counts_one_value_per_sample(offset, count, expected):
+    window = decode(_real_archive(), offset=offset, count=count)
+
+    np.testing.assert_array_equal(window.iq.real, expected)
+    assert not window.iq.imag.any()
+
+
+@pytest.mark.parametrize(
+    "window", [{"offset": -1}, {"count": -1}, {"offset": -1, "count": 1}]
+)
+def test_a_negative_offset_or_count_is_refused_at_the_edge(window):
+    with pytest.raises(ValueError, match="must not be negative"):
+        decode(_archive(_FILE_DEFAULT_ORDER.format(name="x")), **window)
+
+
+def test_a_file_without_clock_keeps_the_default_clock_and_the_saver_warns():
+    elements = _FILE_DEFAULT_ORDER.format(name="x").replace(
+        '<Clock unit="Hz">1000</Clock>\n', ""
+    )
+    with pytest.warns(IqTarSpecWarning, match="Clock"):
+        loaded = decode(_archive(elements))
+
+    assert isinstance(loaded.clock, DefaultClock)
+    assert loaded.clock == 1e9
+    with pytest.warns(UserWarning, match="default"):
+        encode(io.BytesIO(), loaded)
+
+
+def test_spec_warnings_point_to_the_caller_of_decode():
+    elements = _FILE_DEFAULT_ORDER.format(name="Other Writer")
+    elements = elements.replace("<Comment>c</Comment>\n", "") + "<Comment>c</Comment>\n"
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        decode(_archive(elements))
+        read_meta(_archive(elements))
+
+    assert [Path(w.filename).name for w in caught] == [Path(__file__).name] * 2
+
+
+def test_the_block_layout_warning_points_to_the_caller_of_decode():
+    path = DATA / "dummy_multi_channel.iq.tar"
+
+    with pytest.warns(IqTarSpecWarning, match="legacy_block_layout") as caught:
+        decode(path)
+
+    assert Path(caught[0].filename).name == Path(__file__).name
