@@ -534,7 +534,7 @@ def _stored_samples(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
     """
     if dtype is None:
         return samples
-    return samples.astype(dtype if dtype.kind == "c" else _widen(dtype))
+    return samples.astype(_widen(dtype))
 
 
 def _widen(dtype: np.dtype) -> np.dtype:
