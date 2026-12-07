@@ -365,6 +365,15 @@ def test_decode_window_rejects_negative_values(options):
         _model.decode(GOLDENS / "single.wv", **options)
 
 
+def test_decode_window_is_complex64_only():
+    with pytest.raises(ValueError, match="complex64"):
+        _model.decode(GOLDENS / "single.wv", offset=0, count=4, dtype=np.complex128)
+    window = _model.decode(
+        GOLDENS / "single.wv", offset=0, count=4, dtype=np.dtype("complex64")
+    )
+    assert window.iq.dtype == np.complex64
+
+
 def test_decode_window_of_a_multi_segment_file_raises():
     with pytest.raises(ValueError, match="multi segment"):
         _model.decode(DATA / "dummy_mwv.wv", offset=0, count=10)
@@ -702,15 +711,23 @@ def reverse_codec():
 
 
 def encrypted_file(**meta: Any) -> tuple[bytes, Waveform]:
-    """Return an encrypted wv file (written with the reverse codec) and its source."""
-    waveform, parent = single_pair(encryption_flag=True, **meta)
-    codec = _Reverse()
-    codecs.register_codec(codec, replace=True)
-    try:
-        content = legacy_bytes(parent)
-    finally:
-        codecs.unregister_codec("WWAVEFORM")
-    return content, waveform
+    """Return an encrypted wv file and its source, without the codec registry.
+
+    The file is a plain one with the tag renamed to ``WWAVEFORM`` and the payload
+    reversed, which is what the reverse codec stores.
+    """
+    waveform, _ = single_pair(encryption_flag=True, **meta)
+    plain = adapter_bytes(Waveform(waveform.iq, waveform.clock, dict(meta)))
+    match = re.search(rb"\{WAVEFORM-(\d+):#", plain)
+    assert match
+    end = match.end() + int(match.group(1)) - 1
+    payload = plain[match.end() : end][::-1]
+    content = (
+        plain[: match.start()]
+        + b"{WWAVEFORM-"
+        + plain[match.start() + 10 : match.end()]
+    )
+    return content + payload + plain[end:], waveform
 
 
 def test_extract_iq_hook_replaces_the_payload_decode():
@@ -1141,3 +1158,15 @@ def test_broken_entry_point_is_named_when_decoding(entry_points):
         pytest.raises(CodecNotFoundError, match="broken-plugin"),
     ):
         _model.decode(io.BytesIO(content))
+
+
+def test_decode_invalid_segment_clock_names_the_segment():
+    _, parent = multi_pair(clocks=(1e6, 2e6))
+    content = legacy_bytes(parent)
+    assert b"{MWV_SEGMENT_CLOCK:1000000.0,2000000.0}" in content
+    broken = content.replace(
+        b"{MWV_SEGMENT_CLOCK:1000000.0,2000000.0}",
+        b"{MWV_SEGMENT_CLOCK:1000000.0,0.0}",
+    )
+    with pytest.raises(WvParseError, match="segment 1.*clock"):
+        _model.decode(io.BytesIO(broken))
