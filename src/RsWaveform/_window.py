@@ -14,7 +14,8 @@ It differs from the legacy methods in these points:
 
 - ``offset`` and ``count`` may be None, which means "from the start" and "to the end".
   The legacy methods need both as integers.
-- A ``bool`` is rejected with ``TypeError``. The legacy methods read ``True`` as 1.
+- A ``bool``, also a numpy bool, is rejected with ``TypeError``. The legacy methods
+  read ``True`` as 1.
 - A value that is neither an integer nor None, such as a float, is rejected with
   ``TypeError`` before any file is read. The legacy iq.tar method rejects a float
   later, while reading. The legacy wv method fails on a float count but, by accident,
@@ -24,6 +25,8 @@ It differs from the legacy methods in these points:
 """
 
 import operator
+
+import numpy as np
 
 
 def checked_window(
@@ -41,8 +44,8 @@ def checked_window(
         The offset as an int and the count as an int or None.
 
     Raises:
-        TypeError: If a value is neither None nor an integer (a ``bool`` is not
-            accepted).
+        TypeError: If a value is neither None nor an integer (a ``bool`` or numpy
+            bool is not accepted).
         ValueError: If a value is negative.
     """
     return 0 if offset is None else _checked("offset", offset), (
@@ -51,7 +54,7 @@ def checked_window(
 
 
 def _checked(name: str, value: object) -> int:
-    if isinstance(value, bool):
+    if isinstance(value, (bool, np.bool_)):
         raise TypeError(f"{name} must be an int, not bool")
     try:
         number = operator.index(value)  # ty: ignore[invalid-argument-type]
