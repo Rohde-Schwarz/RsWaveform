@@ -642,18 +642,44 @@ def test_decode_drops_unreadable_entries_and_keeps_the_others_in_order(tmp_path)
     assert [part.clock for part in loaded.parts_] == [1e6, 2e6]
 
 
+def test_decode_loads_a_pickled_file_with_several_entries(tmp_path):
+    path, good = _file_with_skipped_entries(tmp_path)
+    assert len(decode(path, allow_pickle=True)) == len(good)
+
+
+def _split_file_with_skipped_entries(tmp_path: Path) -> str:
+    path = str(tmp_path / "skip_split.npz")
+    np.savez(
+        path,
+        format=np.array("rswaveform-npz-2"),
+        count=np.array(3),
+        meta_0=np.array("{}"),
+        i_1=np.array([1.0, 2.0]),
+        q_1=np.array([3.0, 4.0, 5.0]),
+        i_2=np.array([6.0]),
+        q_2=np.array([7.0]),
+    )
+    return path
+
+
 def test_decode_logs_the_same_warnings_as_the_legacy_loader(tmp_path, caplog):
-    path, _ = _file_with_skipped_entries(tmp_path)
+    path = _split_file_with_skipped_entries(tmp_path)
     with caplog.at_level(logging.WARNING):
-        LegacyLoad().load(path, allow_pickle=True)
+        LegacyLoad().load(path)
     legacy = list(caplog.record_tuples)
     caplog.clear()
     with caplog.at_level(logging.WARNING):
-        decode(path, allow_pickle=True)
+        decode(path)
     assert caplog.record_tuples == legacy
     assert len(legacy) == 2
-    assert "no i values" in legacy[0][2]
-    assert "lengths are not identical" in legacy[1][2]
+    assert "index 0" in legacy[0][2] and "no i values" in legacy[0][2]
+    assert "index 1" in legacy[1][2] and "lengths are not identical" in legacy[1][2]
+
+
+def test_decode_keeps_only_the_readable_entry_of_a_split_file(tmp_path):
+    loaded = decode(_split_file_with_skipped_entries(tmp_path))
+    assert type(loaded) is Waveform
+    np.testing.assert_array_equal(loaded.iq, np.array([6 + 7j], np.complex64))
 
 
 def test_decode_split_entry_without_i_values_is_skipped_with_a_warning(
@@ -1275,6 +1301,39 @@ def test_read_meta_not_compliant_file(tmp_path):
     np.savez(path, unrelated=np.array(1))
     with pytest.raises(ValueError, match="not compliant"):
         read_meta(path)
+
+
+def test_read_meta_of_a_file_with_only_unreadable_entries_raises_value_error(
+    tmp_path,
+):
+    path = _save_entries(tmp_path / "all.npz", [{"i": None}])
+    with pytest.raises(ValueError, match="no readable entry"):
+        read_meta(path, allow_pickle=True)
+
+
+# --- files that are not npz archives --------------------------------------------
+
+
+def test_decode_and_read_meta_refuse_a_plain_npy_file(tmp_path):
+    path = str(tmp_path / "plain.npy")
+    np.save(path, np.zeros(3))
+    for function in (decode, read_meta):
+        with pytest.raises(ValueError, match="not an npz archive"):
+            function(path)
+
+
+def test_decode_passes_on_a_damaged_array_when_pickle_is_allowed(tmp_path):
+    import struct
+
+    path = tmp_path / "damaged.npz"
+    payload = np.lib.format.magic(1, 0) + struct.pack("<H", 8) + b"notadict"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("storages.npy", payload)
+    with pytest.raises(ValueError) as error:
+        decode(str(path), allow_pickle=True)
+    assert "allow_pickle" not in str(error.value)  # the numpy error, not our refusal
+    with pytest.raises(ValueError, match="allow_pickle=True"):
+        decode(str(path))
 
 
 def test_read_meta_missing_file_raises_file_not_found(tmp_path):
