@@ -372,7 +372,7 @@ def _part(
     meta = dict(obj.get("meta", {}))
     clock = meta["clock"] if "clock" in meta else DefaultClock(1e9)
     try:
-        return Waveform(iq, clock, meta)
+        return Waveform(iq, clock, typing.cast(WaveformMeta, meta))
     except ValueError as exc:
         raise ValueError(f"File {source} entry {index}: {exc}") from exc
 

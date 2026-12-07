@@ -20,11 +20,24 @@ from RsWaveform import _registry
 from RsWaveform.iqw import Load as LegacyLoad
 from RsWaveform.iqw import Save as LegacySave
 from RsWaveform.iqw import _model as iqw_model
-from RsWaveform.iqw._model import ADAPTER, decode, encode, read_meta
+from RsWaveform.iqw._model import ADAPTER, read_meta
+from RsWaveform.iqw._model import decode as _typed_decode
+from RsWaveform.iqw._model import encode as _typed_encode
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
+
+
+def decode(source: Any, **options: Any) -> Any:
+    """Call the adapter with loosely typed arguments, as the tests pass wrong ones."""
+    return _typed_decode(source, **options)
+
+
+def encode(target: Any, waveform: Any, **options: Any) -> None:
+    """Call the adapter with loosely typed arguments, as the tests pass wrong ones."""
+    _typed_encode(target, waveform, **options)
+
 
 DATA = Path(__file__).parent / "data"
 REFERENCE_FILES = [DATA / "dummy.iqw", DATA / "dummy_huge.iqw"]
@@ -94,8 +107,8 @@ def test_adapter_is_named_iqw_and_accepts_only_waveform():
 
 
 def test_adapter_holds_the_module_functions():
-    assert ADAPTER.decode is decode
-    assert ADAPTER.encode is encode
+    assert ADAPTER.decode is _typed_decode
+    assert ADAPTER.encode is _typed_encode
     assert ADAPTER.read_meta is read_meta
 
 
@@ -407,7 +420,7 @@ def test_decode_hook_error_propagates():
 
 def test_decode_hook_must_be_callable():
     with pytest.raises(TypeError, match="extract_iq"):
-        decode(str(REFERENCE_FILES[0]), extract_iq="not callable")  # ty: ignore[invalid-argument-type]
+        decode(str(REFERENCE_FILES[0]), extract_iq="not callable")
 
 
 # --- encode: bytes equal the legacy saver ---------------------------------------------
@@ -679,7 +692,7 @@ def test_encode_without_a_hook_does_not_call_the_saver_hook(monkeypatch):
 
 def test_encode_hook_must_be_callable():
     with pytest.raises(TypeError, match="prepare_data"):
-        encode(io.BytesIO(), Waveform(_samples(2), 1e6), prepare_data="no")  # ty: ignore[invalid-argument-type]
+        encode(io.BytesIO(), Waveform(_samples(2), 1e6), prepare_data="no")
 
 
 # --- read_meta ------------------------------------------------------------------------

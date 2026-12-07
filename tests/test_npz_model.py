@@ -34,7 +34,19 @@ from RsWaveform.npz import Load as LegacyLoad
 from RsWaveform.npz import Save as LegacySave
 from RsWaveform.npz import _model as npz_model
 from RsWaveform.npz import save as legacy_save_module
-from RsWaveform.npz._model import ADAPTER, decode, encode, read_meta
+from RsWaveform.npz._model import ADAPTER, encode, read_meta
+from RsWaveform.npz._model import decode as _typed_decode
+
+
+def decode(source: Any, **options: Any) -> Any:
+    """Call the adapter with loosely typed arguments, as the tests pass wrong ones."""
+    return _typed_decode(source, **options)
+
+
+def _loose(value: Any) -> Any:
+    """Return ``value`` typed as ``Any``, for metadata dicts and wrong arguments."""
+    return dict(value) if isinstance(value, dict) else value
+
 
 DATA = Path(__file__).parent / "data"
 PICKLED_REFERENCE = DATA / "dummy.npz"
@@ -131,7 +143,7 @@ def test_adapter_is_named_npz_and_accepts_all_three_types():
 
 
 def test_adapter_holds_the_module_functions():
-    assert ADAPTER.decode is decode
+    assert ADAPTER.decode is _typed_decode
     assert ADAPTER.encode is encode
     assert ADAPTER.read_meta is read_meta
 
@@ -802,7 +814,7 @@ def test_encode_equals_the_legacy_saver(dtype):
     iq = _samples(33, dtype)
     meta = {"clock": 1e6, "comment": "x", "samples": 33}
     expected = _legacy_npz(_legacy_parent((iq, meta)))
-    _same_file_content(_adapter_npz(Waveform(iq, 1e6, dict(meta))), expected)
+    _same_file_content(_adapter_npz(Waveform(iq, 1e6, _loose(meta))), expected)
     assert [name for name, _ in _members(expected)][:2] == ["format.npy", "count.npy"]
 
 
@@ -820,7 +832,7 @@ def test_encode_dtype_option_equals_the_legacy_saver_dtype(dtype):
     meta = {"clock": 1e6, "comment": "x"}
     expected = _legacy_npz(_legacy_parent((iq, meta)), dtype)
     _same_file_content(
-        _adapter_npz(Waveform(iq, 1e6, dict(meta)), dtype=dtype), expected
+        _adapter_npz(Waveform(iq, 1e6, _loose(meta)), dtype=dtype), expected
     )
 
 
@@ -888,7 +900,7 @@ def test_encode_meta_of_every_storable_kind_equals_the_legacy_saver():
     }
     iq = _samples(5)
     expected = _legacy_npz(_legacy_parent((iq, meta)))
-    _same_file_content(_adapter_npz(Waveform(iq, 1e6, dict(meta))), expected)
+    _same_file_content(_adapter_npz(Waveform(iq, 1e6, _loose(meta))), expected)
 
 
 def test_encode_multi_segment_equals_the_legacy_saver_with_merged_meta():
@@ -899,7 +911,7 @@ def test_encode_multi_segment_equals_the_legacy_saver_with_merged_meta():
             Waveform(first, 1e6, {"clock": 1e6, "comment": "first"}),
             Waveform(second, 2e6, {"clock": 2e6}),
         ],
-        dict(file_meta),
+        _loose(file_meta),
     )
     expected = _legacy_npz(
         _legacy_parent(
@@ -980,7 +992,7 @@ def test_encode_writes_an_explicit_clock_that_is_not_in_the_meta():
 
 def test_encode_keeps_the_position_of_the_clock_key():
     meta = {"comment": "x", "clock": 1e6, "samples": 8}
-    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 3e6, meta)))
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 3e6, _loose(meta))))
     assert list(stored) == ["comment", "clock", "samples"]
 
 
@@ -1021,14 +1033,14 @@ def test_encode_equals_the_legacy_saver_fed_by_the_legacy_view():
     }
     iqtar_meta: dict[str, Any] = {"full_scale_volts": 0.7, "center_frequency": 1e9}
     for meta in (wv_meta, iqtar_meta):
-        waveform = Waveform(iq, 1e6, dict(meta))
+        waveform = Waveform(iq, 1e6, _loose(meta))
         expected = _legacy_npz(legacy_view(waveform))
         _same_file_content(_adapter_npz(waveform), expected)
 
 
 def test_encode_maps_typed_keys_to_the_legacy_names():
     meta = {"full_scale_volts": 0.7, "marker_mode": {1: "RESTART", 4: "TRIGGER"}}
-    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 1e6, meta)))
+    stored = _stored_meta(_adapter_npz(Waveform(_samples(), 1e6, _loose(meta))))
     assert stored["scalingfactor"] == 0.7
     assert stored["marker_mode_1"] == "RESTART"
     assert stored["marker_mode_4"] == "TRIGGER"
@@ -1038,7 +1050,7 @@ def test_encode_maps_typed_keys_to_the_legacy_names():
 
 def test_encode_does_not_change_the_typed_meta_of_the_waveform():
     meta = {"full_scale_volts": 0.7, "marker_mode": {1: "RESTART"}}
-    waveform = Waveform(_samples(), 3e6, meta)
+    waveform = Waveform(_samples(), 3e6, _loose(meta))
     encode(io.BytesIO(), waveform)
     assert waveform.meta == {"full_scale_volts": 0.7, "marker_mode": {1: "RESTART"}}
     assert "clock" not in waveform.meta
@@ -1048,7 +1060,7 @@ def test_encode_conflicting_spellings_raise_value_error_and_write_no_file(tmp_pa
     path = tmp_path / "conflict.npz"
     meta = {"full_scale_volts": 0.7, "scalingfactor": 0.9}
     with pytest.raises(ValueError, match="scalingfactor"):
-        encode(str(path), Waveform(_samples(), 1e6, meta))
+        encode(str(path), Waveform(_samples(), 1e6, _loose(meta)))
     assert not path.exists()
 
 
@@ -1129,7 +1141,7 @@ def test_encode_wrong_type_raises_type_error_naming_the_accepted_types(wrong):
 def test_encode_wrong_type_writes_no_file(tmp_path):
     path = tmp_path / "never.npz"
     with pytest.raises(TypeError):
-        encode(str(path), None)
+        encode(str(path), _loose(None))
     assert not path.exists()
 
 
@@ -1154,7 +1166,7 @@ def test_encode_warns_like_the_legacy_saver_and_writes_unchanged_samples(options
     legacy = _warnings(lambda: _legacy_npz(_legacy_parent((iq, meta)), **options))
     out: list[bytes] = []
     adapter = _warnings(
-        lambda: out.append(_adapter_npz(Waveform(iq, 1e6, dict(meta)), **options))
+        lambda: out.append(_adapter_npz(Waveform(iq, 1e6, _loose(meta)), **options))
     )
     assert adapter == legacy
     assert len(adapter) == 1

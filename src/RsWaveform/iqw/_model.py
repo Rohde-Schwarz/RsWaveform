@@ -161,8 +161,11 @@ def _decode_with_hook(
     return extract_iq(_read_window(source, offset, count))
 
 
-def _complex_dtype(dtype: npt.DTypeLike | None) -> npt.DTypeLike:
-    return np.complex64 if dtype is None else dtype
+def _complex_dtype(dtype: npt.DTypeLike | None) -> type | str | np.dtype:
+    """Return ``dtype``, or complex64 if None, in the form the decoder accepts."""
+    return typing.cast(
+        "type | str | np.dtype", np.complex64 if dtype is None else dtype
+    )
 
 
 def _read_window(source: Source, offset: int, count: int | None) -> bytes:
