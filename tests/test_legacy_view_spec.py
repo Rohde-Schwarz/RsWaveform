@@ -9,6 +9,7 @@ import copy
 import subprocess
 import sys
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 import pytest
@@ -99,7 +100,7 @@ def test_storages_is_a_list_and_samples_matches_the_part_length():
 
 def test_filename_is_keyword_only():
     with pytest.raises(TypeError):
-        legacy_view(_wf(), "a.wv")  # type: ignore[misc]
+        legacy_view(_wf(), "a.wv")  # type: ignore[misc]  # ty: ignore[too-many-positional-arguments]
 
 
 def test_filename_in_the_file_meta_does_not_set_the_parent_filename():
@@ -235,8 +236,12 @@ def test_all_four_marker_modes_are_unfolded():
 
 
 def test_the_view_meta_equals_the_mapping_of_the_split_part():
-    file_meta = {"comment": "file", "full_scale_volts": 0.5, "marker_mode": {1: "F"}}
-    part_meta = {"comment": "part", "rms": 0.1, "peak": 0.2}
+    file_meta: Any = {
+        "comment": "file",
+        "full_scale_volts": 0.5,
+        "marker_mode": {1: "F"},
+    }
+    part_meta: Any = {"comment": "part", "rms": 0.1, "peak": 0.2}
     multi = MultiSegmentWaveform([_wf(part_meta)], file_meta)
     split_meta = multi.split()[0].meta
     # No spelling collision here, so the view equals the mapped split result.
@@ -294,12 +299,16 @@ def test_a_clock_in_both_metas_never_changes_the_storage_clock():
 
 
 def test_building_the_view_does_not_rewrite_the_model_meta_in_place():
-    part_meta = {
+    part_meta: Any = {
         "level_offs": (0.5, 1.0),
         "marker_mode": {1: "A"},
         "full_scale_volts": 2.0,
     }
-    file_meta = {"level offs": "0.1,0.2", "marker_mode_2": "B", "scalingfactor": 3.0}
+    file_meta: Any = {
+        "level offs": "0.1,0.2",
+        "marker_mode_2": "B",
+        "scalingfactor": 3.0,
+    }
     part_before, file_before = copy.deepcopy(part_meta), copy.deepcopy(file_meta)
     multi = MultiSegmentWaveform([Waveform(_iq(), 1e6, part_meta)], file_meta)
 
@@ -313,8 +322,8 @@ def test_building_the_view_does_not_rewrite_the_model_meta_in_place():
 
 
 def test_editing_keys_of_the_view_meta_never_reaches_the_model():
-    part_meta = {"comment": "c"}
-    file_meta = {"copyright": "f"}
+    part_meta: Any = {"comment": "c"}
+    file_meta: Any = {"copyright": "f"}
     multi = MultiChannelWaveform([Waveform(_iq(), 1e6, part_meta), _wf()], file_meta)
     meta = legacy_view(multi).storages[0].meta
 
@@ -371,7 +380,7 @@ def test_an_invalid_file_meta_raises_value_error_even_if_every_part_overrides_it
 
 
 def test_a_failed_call_leaves_the_model_untouched():
-    part_meta = {"marker_mode": {1: "A"}, "marker_mode_1": "B"}
+    part_meta: Any = {"marker_mode": {1: "A"}, "marker_mode_1": "B"}
     waveform = Waveform(_iq(), 1e6, part_meta)
     with pytest.raises(ValueError):
         legacy_view(waveform)
