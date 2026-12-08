@@ -59,6 +59,17 @@ def fixed_timestamp(monkeypatch):
 # Helpers: the legacy path and independent builders
 
 
+def meta_of(values: Any) -> Any:
+    """Return a copy of `values` that the type checker takes as typed metadata."""
+    return dict(values)
+
+
+def decode_one(source: Any, **options: Any) -> Waveform:
+    result = _model.decode(source, **options)
+    assert type(result) is Waveform
+    return result
+
+
 def legacy_load(path: Path, **options: Any) -> ParentStorage:
     return wv.Load().load(str(path), **options)
 
@@ -103,7 +114,7 @@ def single_pair(
 ) -> tuple[Waveform, ParentStorage]:
     """Return a waveform and the legacy storages that hold the same values."""
     iq = random_iq(count, dtype=dtype)
-    waveform = Waveform(iq, clock, dict(meta))
+    waveform = Waveform(iq, clock, meta_of(meta))
     parent = legacy_parent(legacy_storage(iq, {**meta, "clock": clock}))
     return waveform, parent
 
@@ -118,10 +129,10 @@ def multi_pair(
     for index, (clock, count) in enumerate(zip(clocks, lengths, strict=True)):
         iq = random_iq(count, seed=index)
         part_meta = {"comment": f"segment {index}"}
-        parts.append(Waveform(iq, clock, dict(part_meta)))
+        parts.append(Waveform(iq, clock, meta_of(part_meta)))
         merged = {**file_meta, **part_meta, "clock": clock}
         storages.append(legacy_storage(iq, merged))
-    return MultiSegmentWaveform(parts, dict(file_meta)), legacy_parent(*storages)
+    return MultiSegmentWaveform(parts, meta_of(file_meta)), legacy_parent(*storages)
 
 
 def expected_typed_meta(legacy_meta: Any) -> dict[str, Any]:
@@ -142,8 +153,8 @@ def expected_typed_meta(legacy_meta: Any) -> dict[str, Any]:
 
 def assert_same_meta(actual: dict[str, Any], legacy_meta: Any) -> None:
     probe = np.zeros(1, dtype=np.complex64)
-    assert Waveform(probe, 1.0, actual) == Waveform(
-        probe, 1.0, expected_typed_meta(legacy_meta)
+    assert Waveform(probe, 1.0, meta_of(actual)) == Waveform(
+        probe, 1.0, meta_of(expected_typed_meta(legacy_meta))
     )
 
 
@@ -187,7 +198,7 @@ def test_encode_rejects_types_the_format_cannot_hold(waveform):
 @pytest.mark.parametrize("path", SINGLE_FILES, ids=lambda path: path.name)
 def test_decode_single_segment_equals_legacy_load(path):
     legacy = legacy_load(path).storages[0]
-    result = _model.decode(path)
+    result = decode_one(path)
     assert type(result) is Waveform
     assert result.iq.dtype == legacy.data.dtype == np.complex64
     np.testing.assert_array_equal(result.iq, legacy.data)
@@ -248,34 +259,34 @@ def test_decode_single_segment_file_with_segment_count_one_is_a_waveform():
 
 def test_decode_complex128():
     legacy = legacy_load(GOLDENS / "single.wv", dtype=np.complex128).storages[0]
-    result = _model.decode(GOLDENS / "single.wv", dtype=np.complex128)
+    result = decode_one(GOLDENS / "single.wv", dtype=np.complex128)
     assert result.iq.dtype == np.complex128
     np.testing.assert_array_equal(result.iq, legacy.data)
 
 
 def test_decode_golden_codes_independent_of_the_legacy_decoder():
     codes = np.load(GOLDENS / "single.codes.npy")
-    result = _model.decode(GOLDENS / "single.wv")
+    result = decode_one(GOLDENS / "single.wv")
     expected = (codes[:, 0] + 1j * codes[:, 1]) / 32767.0
     np.testing.assert_allclose(result.iq, expected, rtol=0, atol=1e-6)
 
 
 def test_decode_marker_modes_become_a_dict():
     content = wv_bytes_with(b"{MARKER MODE 1: REGULAR}{MARKER MODE 3: UNCHANGED}")
-    result = _model.decode(io.BytesIO(content))
+    result = decode_one(io.BytesIO(content))
     assert result.meta["marker_mode"] == {1: "REGULAR", 3: "UNCHANGED"}
     assert "marker_mode_1" not in result.meta
 
 
 def test_decode_keeps_unknown_tags():
     content = wv_bytes_with(b"{OWNER: R&S}")
-    result = _model.decode(io.BytesIO(content))
+    result = decode_one(io.BytesIO(content))
     assert ("OWNER", b"R&S") in result.meta["unknown_tags"]
 
 
 def test_decode_empty_waveform():
     content = make_wv_from_codes(np.zeros((0, 2), dtype="<i2"))
-    result = _model.decode(io.BytesIO(content))
+    result = decode_one(io.BytesIO(content))
     assert isinstance(result, Waveform)
     assert result.iq.shape == (0,)
 
@@ -289,7 +300,7 @@ def test_decode_accepts_paths_and_binary_streams(kind):
         "stream": io.BytesIO(path.read_bytes()),
     }[kind]
     expected = legacy_load(path).storages[0]
-    np.testing.assert_array_equal(_model.decode(source).iq, expected.data)
+    np.testing.assert_array_equal(decode_one(source).iq, expected.data)
 
 
 # decode: errors and warnings
@@ -299,7 +310,7 @@ def test_decode_missing_clock_keeps_the_default_clock_and_warns():
     content = make_wv_from_codes(np.zeros((2, 2), dtype="<i2"))
     content = content.replace(b"{CLOCK: 1000000.0}", b"")
     with pytest.warns(WvSpecWarning, match="CLOCK"):
-        result = _model.decode(io.BytesIO(content))
+        result = decode_one(io.BytesIO(content))
     assert isinstance(result.clock, DefaultClock)
     assert float(result.clock) == 1e9
 
@@ -308,14 +319,14 @@ def test_decode_strict_raises_on_a_spec_deviation():
     content = make_wv_from_codes(np.zeros((2, 2), dtype="<i2"))
     content = content.replace(b"{CLOCK: 1000000.0}", b"")
     with pytest.raises(WvParseError, match="CLOCK"):
-        _model.decode(io.BytesIO(content), strict=True)
+        decode_one(io.BytesIO(content), strict=True)
 
 
 @pytest.mark.parametrize("clock", [0, -5, float("nan"), float("inf")])
 def test_decode_invalid_clock_is_a_parse_error(clock):
     content = make_wv_from_codes(np.zeros((2, 2), dtype="<i2"), clock=clock)
     with pytest.raises(WvParseError, match="clock") as info:
-        _model.decode(io.BytesIO(content))
+        decode_one(io.BytesIO(content))
     assert isinstance(info.value, ValueError)
 
 
@@ -325,7 +336,7 @@ def test_decode_invalid_clock_is_a_parse_error(clock):
 )
 def test_decode_damaged_file_raises_the_legacy_parse_error(content):
     with pytest.raises(WvParseError):
-        _model.decode(io.BytesIO(content))
+        decode_one(io.BytesIO(content))
 
 
 # decode: offset and count
@@ -338,7 +349,7 @@ def test_decode_damaged_file_raises_the_legacy_parse_error(content):
 def test_decode_window_equals_legacy_chunk_load(offset, count):
     path = GOLDENS / "single.wv"
     legacy = wv.Load().load_in_chunks(str(path), count, offset).storages[0]
-    result = _model.decode(path, offset=offset, count=count)
+    result = decode_one(path, offset=offset, count=count)
     assert type(result) is Waveform
     np.testing.assert_array_equal(result.iq, legacy.data)
     assert result.clock == legacy.meta["clock"]
@@ -346,23 +357,23 @@ def test_decode_window_equals_legacy_chunk_load(offset, count):
 
 
 def test_decode_window_is_a_slice_of_the_full_decode():
-    full = _model.decode(GOLDENS / "single.wv")
-    window = _model.decode(GOLDENS / "single.wv", offset=100, count=50)
+    full = decode_one(GOLDENS / "single.wv")
+    window = decode_one(GOLDENS / "single.wv", offset=100, count=50)
     np.testing.assert_array_equal(window.iq, full.iq[100:150])
 
 
 def test_decode_count_alone_reads_from_the_start():
     path = GOLDENS / "single.wv"
     legacy = wv.Load().load_in_chunks(str(path), 7, 0).storages[0]
-    result = _model.decode(path, count=7)
+    result = decode_one(path, count=7)
     np.testing.assert_array_equal(result.iq, legacy.data)
     assert len(result.iq) == 7
 
 
 @pytest.mark.parametrize("offset", [1, 100, 2047, 2048, 5000])
 def test_decode_offset_alone_reads_to_the_end(offset):
-    full = _model.decode(GOLDENS / "single.wv")
-    result = _model.decode(GOLDENS / "single.wv", offset=offset)
+    full = decode_one(GOLDENS / "single.wv")
+    result = decode_one(GOLDENS / "single.wv", offset=offset)
     assert type(result) is Waveform
     np.testing.assert_array_equal(result.iq, full.iq[offset:])
     assert result.clock == full.clock
@@ -373,18 +384,18 @@ def test_decode_offset_alone_reads_to_the_end(offset):
 def test_decode_offset_alone_equals_the_chunk_load_of_the_rest():
     path = GOLDENS / "single_odd.wv"
     legacy = wv.Load().load_in_chunks(str(path), 1001 - 10, 10).storages[0]
-    np.testing.assert_array_equal(_model.decode(path, offset=10).iq, legacy.data)
+    np.testing.assert_array_equal(decode_one(path, offset=10).iq, legacy.data)
 
 
 def test_decode_window_with_none_values_is_the_full_decode():
-    full = _model.decode(GOLDENS / "single.wv")
-    same = _model.decode(GOLDENS / "single.wv", offset=None, count=None)
+    full = decode_one(GOLDENS / "single.wv")
+    same = decode_one(GOLDENS / "single.wv", offset=None, count=None)
     np.testing.assert_array_equal(same.iq, full.iq)
 
 
 def test_decode_window_accepts_numpy_integers():
-    full = _model.decode(GOLDENS / "single.wv")
-    window = _model.decode(GOLDENS / "single.wv", offset=np.int32(4), count=np.uint8(6))
+    full = decode_one(GOLDENS / "single.wv")
+    window = decode_one(GOLDENS / "single.wv", offset=np.int32(4), count=np.uint8(6))
     np.testing.assert_array_equal(window.iq, full.iq[4:10])
 
 
@@ -399,7 +410,7 @@ def test_decode_window_accepts_numpy_integers():
 )
 def test_decode_window_rejects_negative_values(options):
     with pytest.raises(ValueError, match="negative"):
-        _model.decode(GOLDENS / "single.wv", **options)
+        decode_one(GOLDENS / "single.wv", **options)
 
 
 @pytest.mark.parametrize(
@@ -416,14 +427,14 @@ def test_decode_window_rejects_negative_values(options):
 )
 def test_decode_window_rejects_values_that_are_not_integers(options):
     with pytest.raises(TypeError, match="offset|count"):
-        _model.decode(GOLDENS / "single.wv", **options)
+        decode_one(GOLDENS / "single.wv", **options)
 
 
 def test_decode_window_is_checked_before_the_file_is_read():
     with pytest.raises(TypeError, match="offset"):
-        _model.decode("no/such/file.wv", offset=1.5)
+        decode_one("no/such/file.wv", offset=1.5)
     with pytest.raises(ValueError, match="count"):
-        _model.decode("no/such/file.wv", count=-1)
+        decode_one("no/such/file.wv", count=-1)
 
 
 @pytest.mark.parametrize("options", [{"offset": 0, "count": 1}, {"offset": 1}])
@@ -431,15 +442,15 @@ def test_decode_window_honors_strict(options):
     content = make_wv_from_codes(np.zeros((4, 2), dtype="<i2"))
     content = content.replace(b"{CLOCK: 1000000.0}", b"")
     with pytest.raises(WvParseError, match="CLOCK"):
-        _model.decode(io.BytesIO(content), strict=True, **options)
+        decode_one(io.BytesIO(content), strict=True, **options)
     with pytest.warns(WvSpecWarning, match="CLOCK"):
-        _model.decode(io.BytesIO(content), **options)
+        decode_one(io.BytesIO(content), **options)
 
 
 def test_decode_window_is_complex64_only():
     with pytest.raises(ValueError, match="complex64"):
-        _model.decode(GOLDENS / "single.wv", offset=0, count=4, dtype=np.complex128)
-    window = _model.decode(
+        decode_one(GOLDENS / "single.wv", offset=0, count=4, dtype=np.complex128)
+    window = decode_one(
         GOLDENS / "single.wv", offset=0, count=4, dtype=np.dtype("complex64")
     )
     assert window.iq.dtype == np.complex64
@@ -447,14 +458,14 @@ def test_decode_window_is_complex64_only():
 
 def test_decode_window_of_a_multi_segment_file_raises():
     with pytest.raises(ValueError, match="multi segment"):
-        _model.decode(DATA / "dummy_mwv.wv", offset=0, count=10)
+        decode_one(DATA / "dummy_mwv.wv", offset=0, count=10)
 
 
 def test_decode_window_of_an_encrypted_file_raises(reverse_codec):
     waveform, _ = single_pair(encryption_flag=True)
     content = adapter_bytes(waveform)
     with pytest.raises(EncryptionNotSupportedError):
-        _model.decode(io.BytesIO(content), offset=0, count=2)
+        decode_one(io.BytesIO(content), offset=0, count=2)
 
 
 # read_meta
@@ -468,7 +479,7 @@ def test_read_meta_equals_legacy_meta_only_load(path):
     assert meta["clock"] == legacy["clock"]
     probe = np.zeros(1, dtype=np.complex64)
     expected = {**expected_typed_meta(legacy), "clock": legacy["clock"]}
-    assert Waveform(probe, 1.0, meta) == Waveform(probe, 1.0, expected)
+    assert Waveform(probe, 1.0, meta) == Waveform(probe, 1.0, meta_of(expected))
 
 
 def test_read_meta_does_not_decode_samples(monkeypatch):
@@ -476,7 +487,7 @@ def test_read_meta_does_not_decode_samples(monkeypatch):
         raise AssertionError("samples were decoded")
 
     monkeypatch.setattr(wv.Load, "_extract_iq", staticmethod(fail))
-    assert _model.read_meta(DATA / "huge_dummy.wv")["samples"] > 0
+    assert (_model.read_meta(DATA / "huge_dummy.wv")["samples"] or 0) > 0
 
 
 # encode: bytes equal the legacy save
@@ -491,7 +502,7 @@ def test_encode_of_a_decoded_reference_file_equals_the_legacy_save(path):
 @pytest.mark.parametrize("name", ["single", "single_odd"])
 def test_encode_of_a_decoded_golden_keeps_the_codes(name):
     codes = np.load(GOLDENS / f"{name}.codes.npy")
-    result = adapter_bytes(_model.decode(GOLDENS / f"{name}.wv"))
+    result = adapter_bytes(decode_one(GOLDENS / f"{name}.wv"))
     np.testing.assert_array_equal(payload_codes(result), codes)
 
 
@@ -612,10 +623,10 @@ def test_encode_accepts_subclasses():
         pass
 
     waveform, _ = single_pair()
-    tagged = Tagged(waveform.iq, waveform.clock, dict(waveform.meta))
+    tagged = Tagged(waveform.iq, waveform.clock, meta_of(waveform.meta))
     assert adapter_bytes(tagged) == adapter_bytes(waveform)
     segments, _ = multi_pair()
-    again = Segments(list(segments.parts_), dict(segments.meta))
+    again = Segments(list(segments.parts_), meta_of(segments.meta))
     assert adapter_bytes(again) == adapter_bytes(segments)
 
 
@@ -685,7 +696,7 @@ def test_failed_encode_leaves_no_file(tmp_path):
 
 def test_round_trip_through_the_adapter_keeps_the_samples_to_one_code_step():
     waveform, _ = single_pair(comment="rt", date=FILE_DATE)
-    result = _model.decode(io.BytesIO(adapter_bytes(waveform)))
+    result = decode_one(io.BytesIO(adapter_bytes(waveform)))
     np.testing.assert_allclose(result.iq, waveform.iq, atol=1 / 32767)
     assert result.clock == waveform.clock
     assert result.meta["comment"] == "rt"
@@ -788,7 +799,7 @@ def encrypted_file(**meta: Any) -> tuple[bytes, Waveform]:
     reversed, which is what the reverse codec stores.
     """
     waveform, _ = single_pair(encryption_flag=True, **meta)
-    plain = adapter_bytes(Waveform(waveform.iq, waveform.clock, dict(meta)))
+    plain = adapter_bytes(Waveform(waveform.iq, waveform.clock, meta_of(meta)))
     match = re.search(rb"\{WAVEFORM-(\d+):#", plain)
     assert match
     end = match.end() + int(match.group(1)) - 1
@@ -808,8 +819,8 @@ def test_extract_iq_hook_replaces_the_payload_decode():
         seen.append(dict(tags))
         return 2 * wv.Load._extract_iq(tags)
 
-    stock = _model.decode(GOLDENS / "single.wv")
-    result = _model.decode(GOLDENS / "single.wv", extract_iq=double)
+    stock = decode_one(GOLDENS / "single.wv")
+    result = decode_one(GOLDENS / "single.wv", extract_iq=double)
     np.testing.assert_array_equal(result.iq, 2 * stock.iq)
     assert isinstance(seen[0]["waveform"], bytes)
     assert result.meta == stock.meta
@@ -818,11 +829,11 @@ def test_extract_iq_hook_replaces_the_payload_decode():
 def test_extract_iq_hook_equals_the_legacy_subclass_override():
     class DoubleLoad(wv.Load):
         @staticmethod
-        def _extract_iq(tags):
+        def _extract_iq(tags):  # ty: ignore[incompatible-method-override]
             return 2 * wv.Load._extract_iq(tags)
 
     legacy = DoubleLoad().load(str(GOLDENS / "single.wv")).storages[0]
-    result = _model.decode(
+    result = decode_one(
         GOLDENS / "single.wv", extract_iq=lambda tags: 2 * wv.Load._extract_iq(tags)
     )
     np.testing.assert_array_equal(result.iq, legacy.data)
@@ -835,9 +846,9 @@ def test_extract_iq_hook_with_only_tags_works_for_the_default_dtype():
         calls.append(options)
         return wv.Load._extract_iq(tags, **options)
 
-    _model.decode(GOLDENS / "single.wv", extract_iq=hook)
+    decode_one(GOLDENS / "single.wv", extract_iq=hook)
     assert calls == [{}]
-    only_tags = _model.decode(
+    only_tags = decode_one(
         GOLDENS / "single.wv", extract_iq=lambda tags: wv.Load._extract_iq(tags)
     )
     assert only_tags.iq.dtype == np.complex64
@@ -850,14 +861,14 @@ def test_extract_iq_hook_gets_the_dtype_only_when_it_is_not_complex64():
         calls.append(options)
         return wv.Load._extract_iq(tags, **options)
 
-    result = _model.decode(GOLDENS / "single.wv", extract_iq=hook, dtype=np.complex128)
+    result = decode_one(GOLDENS / "single.wv", extract_iq=hook, dtype=np.complex128)
     assert calls == [{"dtype": np.complex128}]
     assert result.iq.dtype == np.complex128
 
 
 def test_extract_iq_hook_with_only_tags_fails_for_another_dtype():
     with pytest.raises(TypeError):
-        _model.decode(
+        decode_one(
             GOLDENS / "single.wv",
             extract_iq=lambda tags: wv.Load._extract_iq(tags),
             dtype=np.complex128,
@@ -871,7 +882,7 @@ def test_extract_iq_hook_receives_the_window_of_a_chunk_load():
         lengths.append(len(tags["waveform"]))
         return wv.Load._extract_iq(tags)
 
-    result = _model.decode(GOLDENS / "single.wv", extract_iq=hook, offset=10, count=5)
+    result = decode_one(GOLDENS / "single.wv", extract_iq=hook, offset=10, count=5)
     assert lengths == [20]
     assert len(result.iq) == 5
 
@@ -881,12 +892,12 @@ def test_extract_iq_hook_exceptions_propagate():
         raise RuntimeError("hook failed")
 
     with pytest.raises(RuntimeError, match="hook failed"):
-        _model.decode(GOLDENS / "single.wv", extract_iq=fail)
+        decode_one(GOLDENS / "single.wv", extract_iq=fail)
 
 
 def test_decode_runs_the_codec_of_an_encrypted_file(reverse_codec):
     content, waveform = encrypted_file(comment="secret")
-    result = _model.decode(io.BytesIO(content))
+    result = decode_one(io.BytesIO(content))
     np.testing.assert_allclose(result.iq, waveform.iq, atol=1 / 32767)
     assert len(reverse_codec.decoded) == 1
     assert result.meta["encryption_flag"] is True
@@ -901,7 +912,7 @@ def test_extract_iq_override_skips_the_codec_and_logs_at_debug_level(
         return wv.Load._extract_iq(tags)
 
     with caplog.at_level(logging.DEBUG, logger="RsWaveform"):
-        result = _model.decode(io.BytesIO(content), extract_iq=without_decrypting)
+        result = decode_one(io.BytesIO(content), extract_iq=without_decrypting)
     assert reverse_codec.decoded == []
     assert not np.allclose(result.iq, waveform.iq, atol=1e-3)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -920,15 +931,15 @@ def test_extract_iq_override_that_decrypts_itself_gets_the_plain_samples(
         tags["waveform"] = bytes(tags["waveform"])[::-1]
         return wv.Load._extract_iq(tags)
 
-    result = _model.decode(io.BytesIO(content), extract_iq=decrypting)
+    result = decode_one(io.BytesIO(content), extract_iq=decrypting)
     np.testing.assert_allclose(result.iq, waveform.iq, atol=1 / 32767)
     assert reverse_codec.decoded == []
 
 
 def test_stock_extract_iq_passed_as_the_hook_still_runs_the_codec(reverse_codec):
     content, _ = encrypted_file()
-    default = _model.decode(io.BytesIO(content))
-    explicit = _model.decode(io.BytesIO(content), extract_iq=wv.Load._extract_iq)
+    default = decode_one(io.BytesIO(content))
+    explicit = decode_one(io.BytesIO(content), extract_iq=wv.Load._extract_iq)
     np.testing.assert_array_equal(explicit.iq, default.iq)
     assert len(reverse_codec.decoded) == 2
 
@@ -1017,7 +1028,7 @@ def xor_hook(data, scale):
 def test_prepare_data_hook_equals_the_legacy_subclass_override():
     class XorSave(wv.Save):
         @staticmethod
-        def _prepare_data(data, scale=32767):  # ty: ignore[invalid-method-override]
+        def _prepare_data(data, scale=32767):  # ty: ignore[incompatible-method-override]
             return xor_hook(data, scale)
 
     waveform, parent = single_pair(comment="x")
@@ -1116,14 +1127,14 @@ def test_decode_decrypts_like_the_legacy_load(reverse_codec):
     content, _ = encrypted_file(comment="d")
     legacy = wv.Load().load(io.BytesIO(content)).storages[0]
     legacy_tags = reverse_codec.decoded.pop()
-    result = _model.decode(io.BytesIO(content))
+    result = decode_one(io.BytesIO(content))
     np.testing.assert_array_equal(result.iq, legacy.data)
     assert reverse_codec.decoded == [legacy_tags]
 
 
 def test_encrypted_round_trip_through_the_adapter(reverse_codec):
     waveform, _ = single_pair(encryption_flag=True)
-    result = _model.decode(io.BytesIO(adapter_bytes(waveform)))
+    result = decode_one(io.BytesIO(adapter_bytes(waveform)))
     np.testing.assert_allclose(result.iq, waveform.iq, atol=1 / 32767)
 
 
@@ -1137,7 +1148,7 @@ def test_the_codec_is_looked_up_on_every_call_and_not_cached():
     codecs.register_codec(_Xor(), replace=True)
     try:
         second = adapter_bytes(waveform)
-        decoded = _model.decode(io.BytesIO(second))
+        decoded = decode_one(io.BytesIO(second))
     finally:
         codecs.unregister_codec("WWAVEFORM")
     assert first != second
@@ -1167,7 +1178,7 @@ def test_encode_without_a_codec_raises_and_writes_nothing(no_codec, tmp_path):
 def test_decode_without_a_codec_raises(no_codec):
     content, _ = encrypted_file()
     with pytest.raises(CodecNotFoundError, match="WWAVEFORM"):
-        _model.decode(io.BytesIO(content))
+        decode_one(io.BytesIO(content))
 
 
 class _Entry:
@@ -1206,7 +1217,7 @@ def test_codec_from_an_entry_point_encrypts_and_decrypts_the_same(
         codecs.unregister_codec("WWAVEFORM")
     entry_points(_Entry(entry_name, target=_Reverse))
     assert adapter_bytes(waveform) == expected
-    decoded = _model.decode(io.BytesIO(expected))
+    decoded = decode_one(io.BytesIO(expected))
     np.testing.assert_allclose(decoded.iq, waveform.iq, atol=1 / 32767)
 
 
@@ -1228,7 +1239,7 @@ def test_broken_entry_point_is_named_when_decoding(entry_points):
         pytest.warns(RuntimeWarning, match="broken-plugin"),
         pytest.raises(CodecNotFoundError, match="broken-plugin"),
     ):
-        _model.decode(io.BytesIO(content))
+        decode_one(io.BytesIO(content))
 
 
 def test_decode_invalid_segment_clock_names_the_segment():
@@ -1240,4 +1251,4 @@ def test_decode_invalid_segment_clock_names_the_segment():
         b"{MWV_SEGMENT_CLOCK:1000000.0,0.0}",
     )
     with pytest.raises(WvParseError, match="segment 1.*clock"):
-        _model.decode(io.BytesIO(broken))
+        decode_one(io.BytesIO(broken))

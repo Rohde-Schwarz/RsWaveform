@@ -184,7 +184,7 @@ def encode(
     """
     ADAPTER.check_accepts(waveform)
     saver = _hooked(Save, "_prepare_data", prepare_data)()
-    saver.save(target, legacy_view(waveform), scale, rounding=rounding, gain=gain)  # ty: ignore[invalid-argument-type]
+    saver.save(target, legacy_view(waveform), scale, rounding=rounding, gain=gain)
 
 
 def read_meta(source: str | typing.IO | Path) -> WvMeta:
@@ -220,7 +220,7 @@ def _typed_meta(
     storage: Storage, fmt: typing.Literal["wv", "wvs"]
 ) -> dict[str, typing.Any]:
     """Return a new typed metadata dict of a legacy storage."""
-    return dict(meta_from_legacy(storage.meta, fmt))  # ty: ignore[no-matching-overload]
+    return dict(meta_from_legacy(storage.meta, fmt))
 
 
 def _require_valid_clock(clock: typing.Any, segment: int | None) -> None:
