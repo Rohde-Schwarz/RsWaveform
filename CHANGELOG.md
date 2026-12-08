@@ -99,6 +99,22 @@
   a file with one segment that is not encrypted, as in `load_in_chunks`. An
   `extract_iq` hook must return a one-dimensional complex numpy array; the existing
   `Load` accepted any return value.
+- Public typed load and save. `RsWaveform.load(source)` reads a wv, iqw, iq.tar or npz
+  file and returns what it holds: a `Waveform`, a `MultiSegmentWaveform` or a
+  `MultiChannelWaveform`. `RsWaveform.save(waveform, target)` writes any of them. The
+  source or target is a `str`, a path or a binary stream; the format comes from the
+  suffix or from `format=` (a stream needs it), and the options of the format (`dtype`,
+  `strict`, `offset`, `count`, `gain` and so on) are passed on. A path is written
+  atomically. The classmethods `Waveform.load`, `MultiSegmentWaveform.load` and
+  `MultiChannelWaveform.load` return the class they are called on, and the methods
+  `save` write the object. `Waveform.load` of a file with several segments or channels
+  raises `RsWaveformError` with a hint to the collection to use, and a format that
+  cannot hold the requested type raises `TypeError`. `load`, `save`, `Waveform`,
+  `MultiSegmentWaveform`, `MultiChannelWaveform` and `WaveformLike` are in
+  `RsWaveform.__all__`, so the earlier entries about the model types that are "not
+  exported yet" no longer apply; the metadata types stay internal. `WaveformLike` now
+  has a `save` method. The root name `RsWaveform.io` stays the standard library module,
+  as in 0.6.0. The legacy classes are unchanged.
 
 #### Changed
 

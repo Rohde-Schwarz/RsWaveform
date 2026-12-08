@@ -152,6 +152,13 @@ type is the receiving class.
 - `Waveform.load` on a multi-part file raises `RsWaveformError` with a hint to use
   `MultiSegmentWaveform.load`. `MultiSegmentWaveform.load` wraps a single-segment file.
 - `RsWaveform.load(path)` returns `WaveformLike` and returns what the file contains.
+  `RsWaveform.load(path, as_type=cls)` is the function behind the classmethods and
+  returns `cls`.
+- A file with one part loads as a collection with that part as its only segment or
+  channel, and the metadata of the part becomes the metadata of the collection. A
+  format that cannot hold the requested type raises `TypeError` before the file is read.
+- The format comes from the suffix of a path, or from `format=`. A stream needs
+  `format=`. A path is written atomically.
 - `load` accepts `offset` and `count`. Metadata-only loading stays in the legacy API
   in 0.7.
 - `.wv` keeps `gain` in (0, 1]. The file-level `full_scale_volts` maps to the iq.tar
@@ -314,9 +321,12 @@ Warnings by release:
 
 ### Provisional status
 
-Until the public load and save change lands, the new modules are internal: not in the
-root `__all__`, not documented for users, and changeable without a deprecation cycle.
-From that change on, the names exported in 0.7.0 are public.
+Until the public load and save change, the new modules were internal: not in the root
+`__all__`, not documented for users, and changeable without a deprecation cycle. That
+change exports `load`, `save`, `Waveform`, `MultiSegmentWaveform`,
+`MultiChannelWaveform` and `WaveformLike` from the root package, and from then on the
+names exported in 0.7.0 are public. The metadata types, the format adapters, the
+registry and the legacy view builder stay internal.
 
 ## Considered alternatives
 
