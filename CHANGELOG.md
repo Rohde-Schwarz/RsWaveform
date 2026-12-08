@@ -175,9 +175,14 @@
     (`RsWaveform.npz.load`, also available as `RsWaveform.npz.load.LOGGER`) from
     another place, so the `pathname`, `funcName` and `lineno` of the records differ.
   - These protected names are removed: `npz.Load._samples`, `_read_objects`,
-    `_read_entries` and `_read_legacy_entries`. `iqw.Save._write` and `_write_data`
-    still write, but `save` no longer calls them, so a subclass that overrides them
-    does not change what `save` writes; override `_prepare_data` instead.
+    `_read_entries` and `_read_legacy_entries`. A subclass that overrides one of
+    them is no longer called; `load`, `load_in_chunks` and `load_meta` of `npz.Load`
+    still call each other as before.
+  - `iqw.Save._write` and `_write_data` still exist. `save` calls them when a subclass
+    overrides one of them, as before, and then the file is opened before the first
+    storage is encoded: a failing `_prepare_data` leaves an empty or partial file, as
+    it did. Without an override, `save` writes through the adapter and leaves no
+    file behind.
     The module helpers `iqw.load._skip`, `npz.load._as_dtype`, `_combine` and
     `_complex_entry`, and `npz.save._complex_samples`, are removed as well.
 

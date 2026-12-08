@@ -54,7 +54,10 @@ class Save(SaveInterface):
         """Save iq samples to iqw file; the samples are written unchanged.
 
         The ``_prepare_data`` hook of the class turns the samples into the interleaved
-        values to write, so a subclass that overrides it controls the encoding.
+        values to write, so a subclass that overrides it controls the encoding. A
+        subclass that overrides ``_write`` or ``_write_data`` controls the writing:
+        ``save`` calls them as it always did. Without such an override the adapter
+        writes the file, and a failing write leaves no file behind.
 
         Args:
             file: Path or binary stream.
@@ -70,10 +73,18 @@ class Save(SaveInterface):
         # The warning is raised here, not by the adapter, so that it points at the
         # caller of this method.
         warn_gain_and_scale_ignored("iqw", scale, gain)
+        if self._overrides_write():
+            self._write(file, datas)
+            return
         if not datas.storages:  # an empty file, as for any other number of samples
             self._encode(file, np.empty(0, np.complex64), None)
             return
         self._encode(file, datas.storages[0].data, self._prepare_data_hook())
+
+    def _overrides_write(self) -> bool:
+        """Return whether a subclass replaced ``_write`` or ``_write_data``."""
+        cls = type(self)
+        return cls._write is not Save._write or cls._write_data is not Save._write_data
 
     @staticmethod
     def _prepare_data(iq_samples: np.ndarray) -> np.ndarray:
@@ -109,7 +120,8 @@ class Save(SaveInterface):
     def _write(self, file: str | typing.IO | Path, data: ParentStorage) -> None:
         """Write the samples of every storage of ``data`` one after the other.
 
-        ``save`` does not call this method. It stays for a subclass that calls it.
+        ``save`` calls this method only for a subclass that overrides it or
+        ``_write_data``. The file is opened before the first storage is written.
         """
         with write_file_handle(file) as handle:
             for storage in data.storages:
@@ -118,6 +130,7 @@ class Save(SaveInterface):
     def _write_data(self, file: typing.IO, data: Storage) -> None:
         """Write the samples of one storage to an open stream.
 
-        ``save`` does not call this method. It stays for a subclass that calls it.
+        ``save`` calls this method (through ``_write``) only for a subclass that
+        overrides it or ``_write``.
         """
         self._encode(file, data.data, self._prepare_data_hook())

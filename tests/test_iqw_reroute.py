@@ -527,6 +527,149 @@ def test_the_protected_write_data_calls_an_overridden_prepare_hook():
     assert buffer.getvalue() == _file_bytes(SAMPLES / 2)
 
 
+# --- a subclass that overrides the write helpers is called, as it always was ----------
+
+
+class _Header(Save):
+    """Writes a header, then what the base class writes."""
+
+    calls: list[Any]
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def _write(self, file, data):
+        self.calls.append(("_write", file, data))
+        file.write(b"HDR")
+        super()._write(file, data)
+
+
+class _PerStorage(Save):
+    """Writes a marker before the samples of every storage."""
+
+    def __init__(self) -> None:
+        self.seen: list[Storage] = []
+
+    def _write_data(self, file, data):
+        self.seen.append(data)
+        file.write(b"<")
+        super()._write_data(file, data)
+
+
+class _Replacing(Save):
+    """Replaces the encoding of one storage by its own."""
+
+    def _write_data(self, file, data):
+        file.write(np.asarray(data.data).real.astype("<f8").tobytes())
+
+
+def test_save_calls_an_overridden_write_with_the_file_and_the_storage():
+    saver = _Header()
+    parent = _parent(SAMPLES)
+    buffer = io.BytesIO()
+    saver.save(buffer, parent)
+    assert saver.calls == [("_write", buffer, parent)]
+    assert buffer.getvalue() == b"HDR" + _file_bytes(SAMPLES)
+
+
+def test_save_calls_an_overridden_write_that_opens_the_path_itself(tmp_path):
+    class Own(Save):
+        def _write(self, file, data):
+            with open(file, "wb") as handle:
+                handle.write(b"own:" + np.asarray(data.storages[0].data).tobytes())
+
+    path = tmp_path / "own.iqw"
+    Own().save(str(path), _parent(SAMPLES))
+    assert path.read_bytes() == b"own:" + SAMPLES.tobytes()
+
+
+def test_save_calls_an_overridden_write_data_once_per_storage():
+    saver = _PerStorage()
+    parent = _parent(SAMPLES)
+    assert _saved(parent, saver) == b"<" + _file_bytes(SAMPLES)
+    assert saver.seen == [parent.storages[0]]
+
+
+def test_save_lets_an_overridden_write_data_replace_the_encoding():
+    assert _saved(_parent(SAMPLES), _Replacing()) == (
+        SAMPLES.real.astype("<f8").tobytes()
+    )
+
+
+def test_an_overridden_write_data_is_not_called_without_a_storage():
+    saver = _PerStorage()
+    parent = ParentStorage()
+    parent.storages = []
+    assert _saved(parent, saver) == b""
+    assert saver.seen == []
+
+
+def test_an_overridden_write_data_to_a_path_creates_the_file(tmp_path):
+    parent = ParentStorage()
+    parent.storages = []
+    path = tmp_path / "empty.iqw"
+    _PerStorage().save(str(path), parent)
+    assert path.read_bytes() == b""
+
+
+def test_an_overridden_write_still_gets_the_checks_and_the_warning_of_save():
+    saver = _Header()
+    two = _parent(SAMPLES)
+    two.add_storage(Storage())
+    with pytest.raises(ValueError, match="one segment"):
+        saver.save(io.BytesIO(), two)
+    assert saver.calls == []
+    with pytest.warns(UserWarning, match="scale") as caught:
+        saver.save(io.BytesIO(), _parent(SAMPLES), scale=2.0)
+    assert len(caught) == 1
+    assert caught[0].filename == __file__
+
+
+def test_an_overridden_write_data_still_uses_an_overridden_prepare_hook():
+    class Halving(_PerStorage):
+        @staticmethod
+        def _prepare_data(iq_samples):
+            return Save._prepare_data(iq_samples) / 2
+
+    assert _saved(_parent(SAMPLES), Halving()) == b"<" + _file_bytes(SAMPLES / 2)
+
+
+def test_an_overridden_write_data_is_found_in_a_subclass_of_the_subclass():
+    class Deeper(_PerStorage):
+        pass
+
+    assert _saved(_parent(SAMPLES), Deeper()) == b"<" + _file_bytes(SAMPLES)
+
+
+def test_a_failing_hook_leaves_a_file_when_a_write_helper_is_overridden(tmp_path):
+    # The adapter path leaves no file; the overridden path opens the file first, as
+    # the saver always did.
+    class Broken(_PerStorage):
+        @staticmethod
+        def _prepare_data(iq_samples):
+            raise RuntimeError("boom")
+
+    path = tmp_path / "partial.iqw"
+    with pytest.raises(RuntimeError, match="boom"):
+        Broken().save(str(path), _parent(SAMPLES))
+    assert path.read_bytes() == b"<"
+
+
+def test_a_subclass_without_an_override_still_goes_through_the_adapter(monkeypatch):
+    class Plain(Save):
+        def _write(self, file, data):  # same name as the base, but not an override
+            raise AssertionError("not reached")
+
+    del Plain._write  # the attribute of the base class is visible again
+    calls = []
+    real = iqw_model.encode
+    monkeypatch.setattr(
+        iqw_model, "encode", lambda *a, **k: (calls.append(a), real(*a, **k))[1]
+    )
+    assert _saved(_parent(SAMPLES), Plain()) == _file_bytes(SAMPLES)
+    assert len(calls) == 1
+
+
 def test_a_loaded_storage_keeps_the_attribute_order_of_a_storage(source):
     # Storage.serialize() pickles the attributes in this order.
     assert list(vars(Load().load(source).storages[0])) == ["data", "meta"]
