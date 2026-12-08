@@ -64,7 +64,7 @@ from .._registry import FormatAdapter
 from .._window import checked_window
 from ..errors import WvParseError
 from ..formats.int16_iq import gain_level_shift_db, resolve_wv_scale
-from ..legacy import Meta, ParentStorage, Storage
+from ..legacy import ParentStorage, Storage
 from ..model._equality import _same_value
 from ..model.meta_mapping import meta_from_legacy
 from ..model.meta_types import WvMeta
@@ -87,6 +87,7 @@ __all__ = [
     "load_parent",
     "load_window_parent",
     "read_meta",
+    "save_parent",
     "write_multi",
     "write_single",
 ]
@@ -276,19 +277,15 @@ def encode(
             the tag.
     """
     ADAPTER.check_accepts(waveform)
-    parent = legacy_view(waveform)
-    code = resolve_wv_scale(scale, gain)
-    shift = gain_level_shift_db(gain)
-    hook = _replacement(prepare_data, stock_prepare_data)
-    owner = "the prepare_data hook"
-    if parent.number_of_storages() == 1:
-        write_single(
-            target, parent, code, rounding, shift, prepare_data=hook, owner=owner
-        )
-    else:
-        write_multi(
-            target, parent, code, rounding, shift, prepare_data=hook, owner=owner
-        )
+    save_parent(
+        target,
+        legacy_view(waveform),
+        scale=scale,
+        gain=gain,
+        rounding=rounding,
+        prepare_data=_replacement(prepare_data, stock_prepare_data),
+        owner="the prepare_data hook",
+    )
 
 
 def read_meta(source: str | typing.IO | Path) -> WvMeta:
@@ -437,17 +434,55 @@ def load_meta_parent(source: str | typing.IO | Path) -> ParentStorage:
     return read_meta_parent(source)
 
 
+def save_parent(
+    target: str | typing.IO | Path,
+    parent: ParentStorage,
+    *,
+    scale: float | None = None,
+    gain: float | None = None,
+    rounding: str = "half_away",
+    prepare_data: Callable[..., typing.Any] | None = None,
+    owner: str = "Save",
+) -> None:
+    """Write legacy storages as a wv file; the entry point of ``Save.save``.
+
+    One storage gives a file with one segment, several give a multi-segment file.
+    The storages go to the encoder as they are, so the payload codec and the hooks
+    see the legacy metadata that the caller built.
+
+    Args:
+        target: A path or a binary stream. A failing save leaves no partial file.
+        parent: The storages to write.
+        scale: Deprecated code of full scale, as in ``Save.save``.
+        gain: Factor in (0, 1], as in ``Save.save``.
+        rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
+        prepare_data: The ``_prepare_data`` hook of a subclass, or ``None`` for the
+            stock quantizer and the payload codec.
+        owner: The name that a ``TypeError`` about the hook gives for it.
+
+    Raises:
+        ValueError: If ``gain`` is outside (0, 1] or ``scale`` and ``gain`` are both
+            given.
+    """
+    code = resolve_wv_scale(scale, gain)
+    shift = gain_level_shift_db(gain)
+    write = write_single if parent.number_of_storages() == 1 else write_multi
+    write(target, parent, code, rounding, shift, prepare_data=prepare_data, owner=owner)
+
+
 def _legacy_parent(parent: ParentStorage) -> ParentStorage:
-    """Return the legacy view of the model of ``parent``, with default meta keys."""
+    """Return the legacy view of the model of ``parent``.
+
+    The metadata of the model holds the default keys of the legacy ``Meta``, because
+    the reader built it from a ``Meta`` with defaults, so the view needs no more.
+    """
     view = legacy_view(_model_of(parent, lenient=True), filename=parent.filename)
-    for storage in view.storages:
-        meta = Meta()
-        meta.update(storage.meta.items())
-        if len(view.storages) > 1 and "marker" in meta:
+    if len(view.storages) > 1:
+        for storage in view.storages:
             # The file metadata is shared by the segments of the view, but each
             # segment of a legacy load had its own marker dict.
-            meta["marker"] = copy.deepcopy(meta["marker"])
-        storage.meta = meta
+            if "marker" in storage.meta:
+                storage.meta["marker"] = copy.deepcopy(storage.meta["marker"])
     return view
 
 

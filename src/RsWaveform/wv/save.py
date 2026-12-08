@@ -9,11 +9,7 @@ from __future__ import annotations
 
 import typing
 
-from ..formats.int16_iq import (
-    FULL_SCALE,
-    gain_level_shift_db,
-    resolve_wv_scale,
-)
+from ..formats.int16_iq import FULL_SCALE
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface
 from . import _encode
@@ -64,12 +60,15 @@ class Save(SaveInterface):
             ValueError: If ``gain`` is given and outside (0, 1], or ``scale`` and
                 ``gain`` are both given.
         """
-        code = resolve_wv_scale(scale, gain)
-        shift = gain_level_shift_db(gain)
-        if datas.number_of_storages() == 1:
-            self._write(file, datas, code, rounding, shift)
-        else:
-            self._write_mwv(file, datas, code, rounding, shift)
+        _adapter().save_parent(
+            file,
+            datas,
+            scale=scale,
+            gain=gain,
+            rounding=rounding,
+            prepare_data=self._override(),
+            owner=type(self).__name__,
+        )
 
     def _write(
         self,
