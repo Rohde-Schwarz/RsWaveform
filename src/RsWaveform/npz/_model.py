@@ -7,8 +7,8 @@ unless the caller asks for another type. It writes all three model types.
 
 The module is private. The legacy ``Load`` and ``Save`` classes run on it and wrap the
 result in legacy storages. It is not registered in the format registry on import;
-``ADAPTER`` is ready to be registered. The functions give the same values and the same file content as the legacy
-classes, with these differences:
+``ADAPTER`` is ready to be registered. The functions give the same values and the same
+file content as the legacy classes, with these differences:
 
 - ``decode`` raises ``ValueError`` for an entry that it cannot read (it has no I
   values, its I and Q values differ in length, or they hold no numbers), and names
