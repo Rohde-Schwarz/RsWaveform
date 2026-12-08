@@ -426,6 +426,16 @@ def test_decode_window_is_checked_before_the_file_is_read():
         _model.decode("no/such/file.wv", count=-1)
 
 
+@pytest.mark.parametrize("options", [{"offset": 0, "count": 1}, {"offset": 1}])
+def test_decode_window_honors_strict(options):
+    content = make_wv_from_codes(np.zeros((4, 2), dtype="<i2"))
+    content = content.replace(b"{CLOCK: 1000000.0}", b"")
+    with pytest.raises(WvParseError, match="CLOCK"):
+        _model.decode(io.BytesIO(content), strict=True, **options)
+    with pytest.warns(WvSpecWarning, match="CLOCK"):
+        _model.decode(io.BytesIO(content), **options)
+
+
 def test_decode_window_is_complex64_only():
     with pytest.raises(ValueError, match="complex64"):
         _model.decode(GOLDENS / "single.wv", offset=0, count=4, dtype=np.complex128)
