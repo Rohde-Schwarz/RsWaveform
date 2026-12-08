@@ -411,6 +411,15 @@ def test_the_type_error_of_a_non_numeric_entry_names_the_file_and_the_entry(tmp_
         Load().load(path, allow_pickle=True)
 
 
+def test_the_names_that_the_loader_module_always_had_stay_importable():
+    from RsWaveform import npz
+    from RsWaveform.npz import load as load_module
+
+    assert vars(npz)["meta_json"] is meta_json
+    assert load_module.meta_json is meta_json
+    assert load_module.FORMAT_IDS == (FORMAT_ID, FORMAT_ID_SPLIT)
+
+
 def test_a_loaded_storage_keeps_the_attribute_order_of_a_storage(tmp_path):
     # Storage.serialize() pickles the attributes in this order.
     path = _file(tmp_path, [{"iq": SAMPLES, "meta": {"clock": 1e6}}])

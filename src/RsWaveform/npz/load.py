@@ -20,7 +20,12 @@ from ..legacy.load_interface import LoadInterface
 from ..legacy.meta import Meta
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.storage import Storage
+
+# Both names stay importable from here and from the package, as they were before the
+# loader ran on the adapter: ``RsWaveform.npz.meta_json`` and ``npz.load.FORMAT_IDS``.
+from . import meta_json  # noqa: F401
 from .npz_inteface import NpzInterface, checked_dtype
+from .save import FORMAT_IDS  # noqa: F401
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
