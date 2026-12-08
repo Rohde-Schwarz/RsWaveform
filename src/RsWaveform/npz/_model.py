@@ -11,8 +11,9 @@ registered. The functions give the same values and the same file content as the 
 classes, with these differences:
 
 - ``decode`` raises ``ValueError`` for an entry that it cannot read (it has no I
-  values, or its I and Q values differ in length), and names the entry. The legacy
-  loader warns and keeps a placeholder storage of 1024 zeros in its place. ``decode``
+  values, its I and Q values differ in length, or they hold no numbers), and names
+  the entry. The legacy loader warns and keeps a placeholder storage of 1024 zeros in
+  its place, except for I and Q values that hold no numbers: it raises there. ``decode``
   never drops an entry, because that would shift the index of every later entry. A
   caller that wants the legacy behavior uses ``decode_entries``, which reports every
   entry by its index, with its ``Waveform`` or the reason it could not be read, the
@@ -26,6 +27,8 @@ classes, with these differences:
 
 from __future__ import annotations
 
+import copy
+import enum
 import logging
 import re
 import typing
@@ -72,11 +75,37 @@ class StoredEntry(typing.NamedTuple):
     Attributes:
         iq: The samples after the dtype and the window of the call. Without a dtype
             they keep the stored dtype, so the samples of a pickled file may be real.
-        meta: A copy of the stored metadata dict.
+            If the samples are complex, this is the same array as ``waveform.iq`` of
+            the entry result (no second copy of the samples is made), so write to
+            neither of them. Real samples are widened for the ``Waveform``, which
+            makes ``waveform.iq`` another array.
+        meta: A deep copy of the stored metadata dict. It shares nothing with
+            ``waveform.meta``.
     """
 
     iq: np.ndarray
     meta: dict[str, typing.Any]
+
+
+class SkipReason(enum.Enum):
+    """Why an entry has no usable samples, as a code that a caller can test.
+
+    The legacy loader treats the first two as a skip with a warning and the third as a
+    crash. A thin wrapper around ``decode_entries`` reproduces that: it keeps a
+    placeholder for the first two and raises ``TypeError`` for the third.
+    """
+
+    NO_I_VALUES = "no_i_values"
+    """The entry holds neither ``iq`` nor ``i`` values. The legacy loader skips it."""
+
+    LENGTH_MISMATCH = "length_mismatch"
+    """The ``i`` and ``q`` arrays differ in length. The legacy loader skips it."""
+
+    NOT_NUMBERS = "not_numbers"
+    """The ``i`` or ``q`` array holds no numbers (object, text, datetime or another
+    dtype that is not bool, integer, float or complex) and the lengths match. The
+    legacy loader raises ``TypeError`` (a ``DTypePromotionError`` for datetime) while
+    it joins the arrays. The adapter skips the entry with this code instead."""
 
 
 class EntryResult(typing.NamedTuple):
@@ -88,11 +117,14 @@ class EntryResult(typing.NamedTuple):
         error: The reason the entry could not be read as a ``Waveform``, or None if
             it was read. Exactly one of ``waveform`` and ``error`` is None.
         stored: The entry as the file holds it, or None if it has no usable samples
-            (the legacy loader skips such an entry). It is set for every entry that
-            the legacy loader loads, also when ``waveform`` is None because the model
-            rejects the entry, so no data is lost: see ``StoredEntry``.
+            (``reason`` is then set). It is set for every entry that the legacy
+            loader loads, also when ``waveform`` is None because the model rejects
+            the entry, so no data is lost: see ``StoredEntry``.
         warning: The warning that the legacy loader logs for a skipped entry, or
-            None. It is set exactly when ``stored`` is None.
+            None. It is set exactly when the legacy loader logs a warning: for the
+            reasons ``NO_I_VALUES`` and ``LENGTH_MISMATCH``.
+        reason: The code of the skip, or None. It is set exactly when ``stored`` is
+            None. See ``SkipReason``.
     """
 
     index: int
@@ -100,6 +132,7 @@ class EntryResult(typing.NamedTuple):
     error: str | None
     stored: StoredEntry | None = None
     warning: str | None = None
+    reason: SkipReason | None = None
 
 
 def decode_entries(
@@ -121,17 +154,29 @@ def decode_entries(
     There are two kinds of entry that give no ``Waveform``, and the result tells them
     apart:
 
-    - The legacy loader skips the entry: it has no I values, its I and Q values differ
-      in length, or they are not numbers. ``stored`` is None, ``warning`` holds the
-      text that the legacy loader logs, and the same warning is logged.
+    - The entry has no usable samples: ``stored`` is None and ``reason`` is a
+      ``SkipReason``. For ``NO_I_VALUES`` and ``LENGTH_MISMATCH`` the legacy loader
+      skips the entry; ``warning`` holds the text that it logs, and the same warning
+      is logged. For ``NOT_NUMBERS`` (the ``i`` or ``q`` array holds no numbers and
+      the lengths match) the legacy loader raises ``TypeError`` instead of skipping.
+      The adapter skips the entry, logs nothing and sets no ``warning``, so a thin
+      wrapper that must behave like the legacy loader raises ``TypeError`` for this
+      code. The check for the dtype comes after the check for the length, as in the
+      legacy loader, so an entry with both problems is a ``LENGTH_MISMATCH``.
     - The legacy loader keeps the entry, but ``Waveform`` rejects it: a clock that is
       0, null or a string, or samples that are not one-dimensional or not complex.
       ``stored`` holds the samples and the metadata as the legacy loader keeps them,
-      ``error`` the reason, and nothing is logged.
+      ``error`` the reason, and nothing is logged. This also holds for a hand-made
+      pickled entry whose samples cannot be widened to complex (a datetime or
+      structured dtype, or a plain list).
 
     A thin wrapper can therefore rebuild the legacy result without a second decode: a
     storage from ``stored`` where it is set, a placeholder at the index where it is
-    None. The arguments and their meaning are those of ``decode``.
+    None, and a ``TypeError`` for ``NOT_NUMBERS``. A load of a window (the legacy
+    ``load_in_chunks``) must also apply the window to the placeholders, which this
+    function does not do. ``stored.iq`` shares its memory with ``waveform.iq`` of the
+    same result when the samples are complex; see ``StoredEntry``. The arguments and
+    their meaning are those of ``decode``.
 
     Returns:
         One ``EntryResult`` per entry, in file order.
@@ -471,18 +516,23 @@ def _entry(
     log: bool,
 ) -> EntryResult:
     """Return the ``Waveform`` of one entry, or the reason it cannot be read."""
-    samples, reason = _entry_samples(obj, with_samples)
-    if samples is None:
-        text = f"Skipping index {index} of file {source} content because {reason}."
-        if log:
-            LOGGER.warning(text)
-        return EntryResult(index, None, reason, None, text)
-    kept = _window(_stored_samples(samples, dtype), offset, count, index, source)
+    found = _entry_samples(obj, with_samples)
+    if isinstance(found, tuple):
+        reason, text = found
+        warning = None
+        if reason is not SkipReason.NOT_NUMBERS:  # the legacy loader raises there
+            warning = f"Skipping index {index} of file {source} content because {text}."
+            if log:
+                LOGGER.warning(warning)
+        return EntryResult(index, None, text, None, warning, reason)
+    kept = _window(_stored_samples(found, dtype), offset, count, index, source)
     meta = dict(obj.get("meta", {}))
-    stored = StoredEntry(kept, dict(meta))
-    iq = kept if kept.dtype.kind == "c" else kept.astype(_widen(kept.dtype))
+    stored = StoredEntry(kept, copy.deepcopy(meta))
     clock = meta["clock"] if "clock" in meta else DefaultClock(1e9)
     try:
+        iq = np.asarray(kept)
+        if iq.dtype.kind != "c":
+            iq = iq.astype(_widen(iq.dtype))
         waveform = Waveform(iq, clock, typing.cast(WaveformMeta, meta))
     except (TypeError, ValueError) as exc:
         return EntryResult(index, None, str(exc), stored)
@@ -491,22 +541,33 @@ def _entry(
 
 def _entry_samples(
     obj: dict[str, typing.Any], with_samples: bool
-) -> tuple[np.ndarray | None, str | None]:
-    """Return ``(samples, None)`` of one entry, or ``(None, reason)`` if unreadable."""
+) -> np.ndarray | tuple[SkipReason, str]:
+    """Return the samples of one entry, or ``(code, text)`` if it has none.
+
+    The checks run in the order of the legacy loader, so an entry with several
+    problems gets the reason that the legacy loader meets first.
+    """
     if obj.get("iq") is not None:
-        return obj["iq"], None
+        return obj["iq"]
     i_values = obj.get("i")
     q_values = obj.get("q")
     if i_values is None:
-        return None, "no i values are in it"
-    for name, values in (("i", i_values), ("q", q_values)):
-        if values is not None and values.dtype.kind not in "biufc":
-            return None, f"{name} values have dtype {values.dtype}, not numbers"
+        return SkipReason.NO_I_VALUES, "no i values are in it"
+    given_q = q_values
     if q_values is None:
         q_values = np.zeros_like(i_values) if with_samples else i_values
     if len(i_values) != len(q_values):
-        return None, "i value and q value lengths are not identical"
-    return _combine(i_values, q_values, with_samples), None
+        return (
+            SkipReason.LENGTH_MISMATCH,
+            "i value and q value lengths are not identical",
+        )
+    for name, values in (("i", i_values), ("q", given_q)):
+        if values is not None and values.dtype.kind not in "biufc":
+            return (
+                SkipReason.NOT_NUMBERS,
+                f"{name} values have dtype {values.dtype}, not numbers",
+            )
+    return _combine(i_values, q_values, with_samples)
 
 
 def _combine(

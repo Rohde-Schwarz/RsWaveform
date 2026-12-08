@@ -39,6 +39,7 @@ from RsWaveform.npz import save as legacy_save_module
 from RsWaveform.npz._model import (
     ADAPTER,
     EntryResult,
+    SkipReason,
     decode_entries,
     encode,
     read_meta,
@@ -808,6 +809,8 @@ def _legacy_result_of(results: list[EntryResult]) -> ParentStorage:
     """Rebuild the legacy result from entry results, as a thin wrapper would."""
     parent = ParentStorage(number_of_storages=len(results))
     for result in results:
+        if result.reason is SkipReason.NOT_NUMBERS:
+            raise TypeError(result.error)  # the legacy loader crashes here
         if result.stored is None:
             continue  # the placeholder of the parent stays at this index
         storage = Storage()
@@ -1942,7 +1945,8 @@ def test_split_entry_that_holds_no_numbers_gives_the_same_error_everywhere(
         raised.append((type(error.value), str(error.value)))
     assert raised[0] == raised[1]
     (result,) = decode_entries(path, allow_pickle=True)
-    assert result.stored is None and "not numbers" in str(result.warning)
+    assert result.stored is None and "not numbers" in str(result.error)
+    assert result.reason is SkipReason.NOT_NUMBERS
 
 
 def test_split_entry_with_a_text_q_and_no_i_is_reported_as_missing_i(tmp_path):
@@ -2025,9 +2029,8 @@ def test_the_header_only_split_samples_are_never_allocated():
 
 def test_a_split_entry_without_q_allocates_no_q_values_for_a_header_only_read():
     stand_in = np.broadcast_to(np.empty((), np.float32), _HUGE)
-    samples, reason = npz_model._entry_samples({"i": stand_in}, with_samples=False)
-    assert reason is None
-    assert samples is not None and samples.shape == _HUGE
+    samples = npz_model._entry_samples({"i": stand_in}, with_samples=False)
+    assert isinstance(samples, np.ndarray) and samples.shape == _HUGE
 
 
 class _ArchiveWithoutData:
@@ -2057,3 +2060,192 @@ def test_the_array_header_of_version_1_and_2_is_read_without_the_data(version):
     shape, dtype = npz_model._array_header(archive, "iq_0")
     assert shape == (7, 3)
     assert dtype == np.dtype("<f4")
+
+
+# --- reason codes, the legacy order of the checks, independent results ----------------
+
+
+def _non_numeric(kind: str) -> np.ndarray:
+    values = {
+        "object": np.array([{"x": 1}, {"x": 2}], dtype=object),
+        "object-numbers": np.array([1.0, 2.0], dtype=object),
+        "text": np.array(["a", "b"]),
+        "bytes": np.array([b"a", b"b"]),
+        "datetime": np.array(["2020-01-01", "2020-01-02"], dtype="M8[D]"),
+        "timedelta": np.array([1, 2], dtype="m8[s]"),
+    }
+    return values[kind]
+
+
+NON_NUMERIC = ["object", "object-numbers", "text", "bytes", "datetime", "timedelta"]
+
+
+@pytest.mark.parametrize("kind", NON_NUMERIC)
+@pytest.mark.parametrize("layout", ["i-only", "i-and-q", "numeric-i-bad-q"])
+def test_non_numeric_arrays_are_skipped_with_a_code_where_the_legacy_loader_raises(
+    tmp_path, caplog, kind, layout
+):
+    bad = _non_numeric(kind)
+    arrays = {
+        "i-only": {"i_0": bad},
+        "i-and-q": {"i_0": bad, "q_0": bad},
+        "numeric-i-bad-q": {"i_0": np.array([1.0, 2.0]), "q_0": bad},
+    }[layout]
+    path = _split_file(tmp_path, f"{kind}_{layout}", **arrays)
+    with pytest.raises(TypeError):  # DTypePromotionError is a TypeError
+        LegacyLoad().load(path, allow_pickle=True)
+    with caplog.at_level(logging.WARNING):
+        (result,) = decode_entries(path, allow_pickle=True)
+    assert result.reason is SkipReason.NOT_NUMBERS
+    assert result.stored is None and result.waveform is None
+    assert result.warning is None and "not numbers" in str(result.error)
+    assert caplog.records == []  # the legacy loader logs nothing before it raises
+    for function in (decode, read_meta):
+        with pytest.raises(ValueError, match="entry 0 cannot be read.*not numbers"):
+            function(path, allow_pickle=True)
+
+
+@pytest.mark.parametrize("kind", NON_NUMERIC)
+@pytest.mark.parametrize("which", ["i", "q", "both"])
+def test_a_length_mismatch_wins_over_non_numeric_arrays_as_in_the_legacy_loader(
+    tmp_path, caplog, kind, which
+):
+    bad = _non_numeric(kind)
+    numeric = np.array([1.0])
+    arrays = {
+        "i": {"i_0": bad, "q_0": numeric},
+        "q": {"i_0": numeric, "q_0": bad},
+        "both": {"i_0": bad, "q_0": bad[:1]},
+    }[which]
+    path = _split_file(tmp_path, f"{kind}_{which}", **arrays)
+    with caplog.at_level(logging.WARNING, logger="RsWaveform.npz.load"):
+        legacy = LegacyLoad().load(path, allow_pickle=True)
+    legacy_records = list(caplog.record_tuples)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="RsWaveform.npz.load"):
+        (result,) = decode_entries(path, allow_pickle=True)
+    assert result.reason is SkipReason.LENGTH_MISMATCH
+    assert result.stored is None
+    assert "lengths are not identical" in str(result.warning)
+    assert caplog.record_tuples == legacy_records
+    assert len(legacy.storages) == 1 and legacy.storages[0].data.shape == (1024,)
+
+
+def test_every_skip_has_a_code_and_a_kept_entry_has_none(tmp_path):
+    path = _save_entries(
+        tmp_path / "codes.npz",
+        [
+            {"iq": _samples(3), "meta": {"clock": 1e6}},
+            {"meta": {}},
+            {"i": np.zeros(2), "q": np.zeros(3)},
+            {"i": np.array(["a"]), "q": np.array(["b"])},
+            {"iq": _samples(3), "meta": {"clock": 0}},
+        ],
+    )
+    results = decode_entries(path, allow_pickle=True)
+    assert [r.reason for r in results] == [
+        None,
+        SkipReason.NO_I_VALUES,
+        SkipReason.LENGTH_MISMATCH,
+        SkipReason.NOT_NUMBERS,
+        None,
+    ]
+    assert [r.stored is None for r in results] == [False, True, True, True, False]
+    assert [r.warning is None for r in results] == [True, False, False, True, True]
+    assert [r.reason is None for r in results] == [
+        r.stored is not None for r in results
+    ]
+
+
+def test_a_wrapper_that_raises_for_not_numbers_matches_the_legacy_loader(tmp_path):
+    path = _save_entries(
+        tmp_path / "wrapped.npz",
+        [{"i": np.array(["a"])}],
+    )
+    with pytest.raises(TypeError):
+        LegacyLoad().load(path, allow_pickle=True)
+    with pytest.raises(TypeError):
+        _legacy_result_of(decode_entries(path, allow_pickle=True))
+
+
+def _datetime_samples() -> np.ndarray:
+    return np.array(["2020-01-01", "2020-01-02"], dtype="M8[D]")
+
+
+def _structured_samples() -> np.ndarray:
+    return np.array([(1, 2.0), (3, 4.0)], dtype=[("a", "<i4"), ("b", "<f8")])
+
+
+@pytest.mark.parametrize(
+    "samples",
+    [
+        pytest.param(_datetime_samples(), id="datetime"),
+        pytest.param(_structured_samples(), id="structured"),
+        pytest.param([1 + 2j, 3 + 4j], id="list"),
+    ],
+)
+def test_a_hand_made_pickled_entry_is_an_entry_result_and_not_an_exception(
+    tmp_path, samples
+):
+    # One entry only: the legacy loader fails on a pickled file with several entries.
+    path = _save_entries(
+        tmp_path / "hand_made.npz", [{"iq": samples, "meta": {"clock": 1e6}}]
+    )
+    legacy = LegacyLoad().load(path, allow_pickle=True)
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.stored is not None and result.reason is None
+    assert result.stored.meta == {"clock": 1e6}
+    np.testing.assert_array_equal(result.stored.iq, legacy.storages[0].data)
+    if isinstance(samples, list):  # a list is widened to complex and is a model entry
+        assert result.waveform is not None and result.error is None
+    else:
+        assert result.waveform is None and result.error
+        with pytest.raises(ValueError, match="entry 0 cannot be read"):
+            decode(path, allow_pickle=True)
+
+
+def test_stored_iq_is_the_array_of_the_waveform_for_complex_samples(tmp_path):
+    path = _save_entries(
+        tmp_path / "shared.npz", [{"iq": _samples(4), "meta": {"clock": 1e6}}]
+    )
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.stored is not None and result.waveform is not None
+    assert result.stored.iq is result.waveform.iq  # documented: no second copy
+
+
+def test_stored_iq_is_a_separate_array_when_the_samples_are_widened(tmp_path):
+    path = _save_entries(
+        tmp_path / "widened.npz",
+        [{"iq": np.array([1.0, 2.0], dtype=np.float32), "meta": {"clock": 1e6}}],
+    )
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.stored is not None and result.waveform is not None
+    assert result.stored.iq.dtype == np.float32  # as the legacy loader keeps it
+    assert result.waveform.iq.dtype == np.complex64
+    assert not np.shares_memory(result.stored.iq, result.waveform.iq)
+
+
+def test_stored_meta_shares_nothing_with_the_waveform_meta(tmp_path):
+    meta = {"clock": 1e6, "nested": {"values": [1, 2]}}
+    path = _save_entries(tmp_path / "meta.npz", [{"iq": _samples(2), "meta": meta}])
+    (result,) = decode_entries(path, allow_pickle=True)
+    assert result.stored is not None and result.waveform is not None
+    result.stored.meta["nested"]["values"].append(3)
+    result.stored.meta["clock"] = 5.0
+    assert result.waveform.meta["nested"] == {"values": [1, 2]}
+    assert result.waveform.clock == 1e6
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.uint32, np.uint64])
+def test_split_entry_with_unsigned_arrays_is_read_like_the_legacy_loader(
+    tmp_path, dtype
+):
+    i_values = np.array([1, 2, 3], dtype=dtype)
+    q_values = np.array([4, 5, 6], dtype=dtype)
+    path = _split_file(tmp_path, "unsigned", i_0=i_values, q_0=q_values)
+    waveform = decode(path)
+    np.testing.assert_array_equal(waveform.iq, i_values + 1j * q_values)
+    np.testing.assert_array_equal(waveform.iq, _legacy_data(path))
+    assert read_meta(path) == [{}]
+    (result,) = decode_entries(path)
+    assert result.reason is None
