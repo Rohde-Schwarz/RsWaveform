@@ -1,4 +1,11 @@
-"""Save implementation for iqw."""
+"""Save implementation for iqw.
+
+The class is the legacy front of the iqw adapter in ``_model``: it checks the legacy
+rules, views the storage as a waveform and lets the adapter write the file.
+
+The adapter and the model are imported when ``save`` first needs them, because
+importing ``RsWaveform`` must not import ``RsWaveform.model`` yet.
+"""
 
 from __future__ import annotations
 
@@ -7,15 +14,12 @@ import typing
 import numpy as np
 
 from ..formats.float32_iq import encode_float_iq
+from ..legacy.meta import Meta
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface, warn_gain_and_scale_ignored
-from ..legacy.storage import Storage
-from ..utility.file_handling import write_file_handle
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
-
-_WRITE_BLOCK = 1 << 26
 
 
 def check_single_segment(datas: ParentStorage) -> None:
@@ -48,6 +52,9 @@ class Save(SaveInterface):
     ) -> None:
         """Save iq samples to iqw file; the samples are written unchanged.
 
+        The ``_prepare_data`` hook of the class turns the samples into the interleaved
+        values to write, so a subclass that overrides it controls the encoding.
+
         Args:
             file: Path or binary stream.
             datas: Storage to write. It must hold exactly one segment.
@@ -58,30 +65,32 @@ class Save(SaveInterface):
         Raises:
             ValueError: ``datas`` has more than one segment. Nothing is written.
         """
+        from .. import _legacy_raw
+        from . import _model
+
         check_single_segment(datas)
+        # The warning is raised here, not by the adapter, so that it points at the
+        # caller of this method.
         warn_gain_and_scale_ignored("iqw", scale, gain)
-        self._write(file, datas)
+        if not datas.storages:  # an empty file, as for any other number of samples
+            empty = _legacy_raw.new_storage(
+                np.empty(0, np.complex64), Meta(no_defaults=True)
+            )
+            _model.encode(file, _legacy_raw.unchecked_waveform(empty))
+            return
+        _model.encode(
+            file,
+            _legacy_raw.unchecked_waveform(datas.storages[0]),
+            prepare_data=self._prepare_data_hook(),
+        )
 
     @staticmethod
     def _prepare_data(iq_samples: np.ndarray) -> np.ndarray:
         """Interleave I and Q as float values."""
         return encode_float_iq(np.asarray(iq_samples), "<f8")
 
-    def _write(
-        self,
-        file: str | typing.IO | Path,
-        data: ParentStorage,
-    ):
-        with write_file_handle(file) as fp:
-            for storage in data.storages:
-                self._write_data(fp, storage)
-
-    def _write_data(self, file: typing.IO, data: Storage):
-        samples = np.asarray(data.data)
+    def _prepare_data_hook(self) -> typing.Callable[[np.ndarray], np.ndarray] | None:
+        """Return the hook of an overriding subclass, or None for the fast path."""
         if type(self)._prepare_data is Save._prepare_data:
-            encoded = encode_float_iq(samples, "<f4")  # fast path, no float64 copy
-        else:  # 0.5.x subclasses override _prepare_data; honor their output
-            encoded = np.ascontiguousarray(self._prepare_data(samples), dtype="<f4")
-        view = memoryview(typing.cast(typing.Any, encoded)).cast("B")
-        for start in range(0, len(view), _WRITE_BLOCK):
-            file.write(view[start : start + _WRITE_BLOCK])
+            return None  # the adapter encodes float32 directly, with no float64 copy
+        return self._prepare_data
