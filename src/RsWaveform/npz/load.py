@@ -1,9 +1,15 @@
-"""Load implementation for generic waveform."""
+"""Load implementation for generic waveform.
+
+The class is the legacy front of the npz adapter in ``_model``: the adapter reads the
+archive and reports every entry, and this module wraps the entries in the legacy
+``ParentStorage``.
+
+The adapter and the model are imported when a method first needs them, because
+importing ``RsWaveform`` must not import ``RsWaveform.model`` yet.
+"""
 
 from __future__ import annotations
 
-import logging
-import re
 import typing
 
 import numpy as np
@@ -13,15 +19,12 @@ from ..legacy.load_interface import LoadInterface
 from ..legacy.meta import Meta
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.storage import Storage
-from . import meta_json
 from .npz_inteface import NpzInterface, checked_dtype
-from .save import FORMAT_IDS
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
-
-LOGGER = logging.getLogger(__name__)
+    from ._model import EntryResult
 
 
 class Load(LoadInterface, NpzInterface):
@@ -46,6 +49,13 @@ class Load(LoadInterface, NpzInterface):
         complex128 samples as complex128. An explicit ``dtype`` (or else
         :attr:`dtype`) is honored.
 
+        The meta data of a storage is what the file stores for the entry, with no key
+        added or renamed. A file that stores no ``clock`` gives a storage without a
+        ``clock`` key. An entry that has no usable samples (no ``i`` values, or ``i``
+        and ``q`` values of different length) is skipped with a logged warning: its
+        storage is a placeholder of 1024 zeros with the default meta data, so the
+        index of every later entry stays the same.
+
         Args:
             file: The npz file.
             allow_pickle: Allow unpickling object arrays of files written by older
@@ -57,107 +67,15 @@ class Load(LoadInterface, NpzInterface):
             ValueError: If the file is an old file that needs pickle and
                 ``allow_pickle`` is False, if it does not match the schema, or if
                 ``dtype`` is neither complex nor float.
+            TypeError: If the ``i`` or ``q`` values of an entry are not numbers.
         """
+        from .. import _legacy_raw
+        from . import _model
+
         target = self.dtype if dtype is None else checked_dtype(dtype)
-        data_objs = self._read_objects(file, allow_pickle)
-        if not data_objs:
-            raise ValueError(f"File {file} is not compliant to data schema.")
-        parent = ParentStorage(number_of_storages=len(data_objs))
-        for idx, obj in enumerate(data_objs):
-            samples = self._samples(obj, idx, file)
-            if samples is None:
-                continue
-            storage = Storage()
-            storage.data = _as_dtype(samples, target)
-            storage.meta = Meta(no_defaults=True, **obj.get("meta", {}))
-            parent.storages[idx] = storage
-        return parent
-
-    @staticmethod
-    def _samples(obj: dict, idx: int, file: typing.Any) -> np.ndarray | None:
-        """Return the complex samples of one entry, or None if it is skipped."""
-        if obj.get("iq") is not None:
-            return obj["iq"]
-        i_values = obj.get("i")
-        q_values = obj.get("q")
-        if i_values is None:
-            LOGGER.warning(
-                ("Skipping index %s of file %s content because no i values are in it."),
-                idx,
-                str(file),
-            )
-            return None
-        if q_values is None:
-            q_values = np.zeros_like(i_values)
-        if len(i_values) != len(q_values):
-            LOGGER.warning(
-                (
-                    "Skipping index %s of file %s content because i value and"
-                    " q value lengths are not identical."
-                ),
-                idx,
-                str(file),
-            )
-            return None
-        return _combine(i_values, q_values)
-
-    def _read_objects(self, file: typing.Any, allow_pickle: bool) -> typing.Any:
-        """Read all entries and close the archive, also when a check fails."""
-        content = np.load(file=file, allow_pickle=allow_pickle)
-        try:
-            if "format" in content:
-                return self._read_entries(content, file)
-            return self._read_legacy_entries(content, file, allow_pickle)
-        finally:
-            close = getattr(content, "close", None)
-            if close is not None:
-                close()
-
-    @staticmethod
-    def _read_entries(content: typing.Any, file: typing.Any) -> list:
-        """Read the pickle-free layouts: ``iq_<n>`` or ``i_<n>``/``q_<n>``, and meta."""
-        if str(content["format"]) not in FORMAT_IDS:
-            raise ValueError(f"File {file} has an unknown npz format.")
-        count = int(content["count"])
-        present = {
-            match.group(1)
-            for name in content.files
-            if (match := re.fullmatch(r"(?:iq|i|q|meta)_(\d+)", name))
-        }
-        if not 0 <= count <= len(present):
-            raise ValueError(
-                f"File {file} announces {count} entries but holds {len(present)}."
-            )
-        entries = []
-        for index in range(count):
-            entry: dict[str, typing.Any] = {}
-            if f"iq_{index}" in content:
-                entry["iq"] = _complex_entry(content[f"iq_{index}"], index, file)
-            if f"i_{index}" in content:
-                entry["i"] = content[f"i_{index}"]
-            if f"q_{index}" in content:
-                entry["q"] = content[f"q_{index}"]
-            if f"meta_{index}" in content:
-                entry["meta"] = meta_json.loads(str(content[f"meta_{index}"]))
-            entries.append(entry)
-        return entries
-
-    @staticmethod
-    def _read_legacy_entries(
-        content: typing.Any, file: typing.Any, allow_pickle: bool
-    ) -> typing.Any:
-        """Read the layout of RsWaveform <= 0.5 (a pickled list of dicts)."""
-        try:
-            return content.get("storages")
-        except ValueError as exc:
-            if allow_pickle:
-                raise
-            raise ValueError(
-                f"File {file} was written by RsWaveform 0.5 or older and stores "
-                "pickled objects. Pass allow_pickle=True "
-                '(load_options={"allow_pickle": True} for convert) only if you '
-                "trust the file."
-            ) from exc
+        results = _model.decode_entries(file, allow_pickle=allow_pickle, dtype=target)
+        storages = [_storage_of(result, file, _legacy_raw) for result in results]
+        return _legacy_raw.new_parent_storage(storages)
 
     def load_in_chunks(
         self,
@@ -188,28 +106,23 @@ class Load(LoadInterface, NpzInterface):
         return parent
 
 
-def _complex_entry(values: np.ndarray, index: int, file: typing.Any) -> np.ndarray:
-    """Return the ``iq_<n>`` array of an entry, refusing non-complex values."""
-    if values.dtype.kind != "c":
-        raise ValueError(
-            f"File {file} entry {index} holds iq values of dtype {values.dtype}, "
-            "not complex values."
+def _storage_of(
+    result: EntryResult, file: typing.Any, legacy_raw: typing.Any
+) -> Storage:
+    """Return the storage of one entry, as the legacy loader built it.
+
+    An entry that has samples gives them as the file holds them, with the metadata
+    as stored. This holds also for an entry that the model refuses, such as one with
+    a clock of 0. An entry without samples gives the placeholder of a new storage,
+    except for ``i`` or ``q`` values that are not numbers, which are an error.
+    """
+    from . import _model
+
+    if result.stored is not None:
+        meta = Meta(no_defaults=True, **result.stored.meta)
+        return legacy_raw.new_storage(result.stored.iq, meta)
+    if result.reason is _model.SkipReason.NOT_NUMBERS:
+        raise TypeError(
+            f"File {file} entry {result.index} cannot be read: {result.error}"
         )
-    return values
-
-
-def _combine(i_values: np.ndarray, q_values: np.ndarray) -> np.ndarray:
-    """Join split i and q values into complex samples at their stored precision."""
-    out_type = np.result_type(i_values.dtype, q_values.dtype, np.complex64)
-    out = np.empty(i_values.shape, dtype=out_type)
-    out.real = i_values
-    out.imag = q_values
-    return out
-
-
-def _as_dtype(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
-    """Cast complex samples to the loader dtype; None keeps the stored precision."""
-    if dtype is None:
-        return samples
-    out_type = dtype if dtype.kind == "c" else np.result_type(dtype, np.complex64)
-    return samples.astype(out_type)
+    return Storage()

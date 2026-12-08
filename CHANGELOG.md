@@ -138,6 +138,12 @@
   to 15 times) and `vars()` about 3 to 4 microseconds (roughly 70 to 130 times).
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
+- `iqw.Load`, `iqw.Save`, `npz.Load` and `npz.Save` now read and write through the iqw
+  and npz adapters, and the duplicate decode and encode code is removed. Files and
+  results are the same, with these differences: `iqw.Load.load_in_chunks` raises
+  `ValueError` for a negative `samples` or `offset`; a failing `iqw.Save._prepare_data`
+  override leaves no file behind; an `npz.Load` of a pickled file with several entries
+  now loads.
 
 #### Deprecated
 
