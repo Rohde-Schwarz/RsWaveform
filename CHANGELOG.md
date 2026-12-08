@@ -109,15 +109,37 @@
   Call them with an explicit index.
 - `iqtar.Load` and `iqtar.Save` now decode and encode through the internal iq.tar adapter
   and wrap the result as `ParentStorage` and `Storage` objects; the old read and write
-  code is removed. Samples, saved bytes, metadata defaults, warnings and error types stay
-  the same, and the legacy options keep their meaning (a `bool` for `scale`, `samples` or
-  `offset` is still read as 0 or 1, and `None` there still raises `TypeError`). Two
-  corner cases differ: saving samples that are not a vector (shape `(n,)`) or a column
-  (shape `(n, 1)`), such as a `(2, 4)` array, now raises `ValueError` before anything is
-  written, where it wrote a file whose `Samples` element did not match its data; and a
-  window value too large for a file position (for `load_in_chunks`) raises `ValueError`
-  instead of `OverflowError`.
-- Type checkers see the item types of `wf.data` (`np.ndarray`) and `wf.meta` (`Meta`)
+  code is removed. Samples, saved bytes, metadata values and their key order, metadata
+  defaults, the pickle and npz bytes of loaded metadata, and the legacy options stay the
+  same (a `bool` for `scale`, `samples` or `offset` is still read as 0 or 1, and `None`
+  there still raises `TypeError`). A subclass that overrides a helper of the XML or
+  archive reading (`_split_data_via_tags`, `_extract_meta`, `_open_member`) or of the XML
+  writing (`_build_xml`, `_write_comment`, `_write_overhead` and the other `_write_*`
+  helpers) still controls `load`, `load_in_chunks` and `save`. The private `Load._read`,
+  `_read_in_chunks`, `_decode` and `Save._write` are gone, so an override of them is no
+  longer called. These cases differ:
+  - Saving samples that are not a vector (shape `(n,)`) or a column (shape `(n, 1)`) now
+    raises `ValueError("samples must be one-dimensional")` before anything is written.
+    This includes a row vector of shape `(1, n)` and a `(2, 4)` array. The old saver
+    wrote `Samples` as the first dimension and all values flattened in C order. Such a
+    file loads in non-strict mode with an `IqTarSpecWarning` and returns every sample
+    flattened; `strict=True` raises `IqTarParseError`.
+  - A `(n, 1)` column mixed with one-dimensional channels in a multichannel save now
+    saves. It raised `ValueError` before.
+  - A float window value for `load_in_chunks` raises
+    `TypeError("offset must be an int, got float")` before the file is opened, so a
+    damaged or non-tar file with a float window gives `TypeError` instead of
+    `IqTarParseError` or `tarfile.ReadError`. A numpy integer window value too large for
+    a file position raises `ValueError`; it overflowed before, with a `RuntimeWarning`
+    and then wrong or empty data or a `MemoryError`. A Python `int` that is too large
+    raises `ValueError` instead of `OverflowError`.
+  - The warning for a save without a clock (the default clock) and the numpy
+    `RuntimeWarning` for samples that are NaN in a file with a `ScalingFactor` other than
+    1 now report `iqtar/_model.py` instead of `iqtar/save.py` or `iqtar/load.py`. Text
+    and category are the same.
+  - If a save has more than one defect, the error that is raised can differ: the shape
+    of the samples and the clock are checked before the text of the XML. The type stays
+    `ValueError`.- Type checkers see the item types of `wf.data` (`np.ndarray`) and `wf.meta` (`Meta`)
   when reading. Item assignment is not checked against the type.
 - The legacy classes (`RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`, `Meta`
   with its submodules, `LoadInterface`, `SaveInterface`, `IndexedAccessor` and
