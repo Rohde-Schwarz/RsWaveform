@@ -273,10 +273,52 @@ def test_load_in_chunks_refuses_what_it_always_refused_with_type_error(
         Load().load_in_chunks(source, samples, offset)
 
 
-@pytest.mark.parametrize(("samples", "offset"), [(-1, 0), (2, -1), (-3, -3)])
-def test_load_in_chunks_refuses_a_negative_window(source, samples, offset):
+@pytest.mark.parametrize(
+    ("samples", "offset", "expected"),
+    [
+        (-1, 0, SAMPLES),  # a negative count reads to the end, as read(-1) does
+        (-1, 4, SAMPLES[4:]),
+        (-7, 2, SAMPLES[2:]),
+        (-1, 10, SAMPLES[0:0]),
+        (-1, 20, SAMPLES[0:0]),
+        (np.int64(-1), np.int32(3), SAMPLES[3:]),
+        (-(10**30), 1, SAMPLES[1:]),
+    ],
+    ids=str,
+)
+def test_load_in_chunks_reads_to_the_end_for_a_negative_count(
+    source, samples, offset, expected
+):
+    data = Load().load_in_chunks(source, samples, offset).storages[0].data
+    np.testing.assert_array_equal(data, expected)
+    assert data.dtype == np.complex64
+
+
+def test_load_in_chunks_reads_to_the_end_of_a_path_and_calls_the_hook(tmp_path):
+    path = tmp_path / "all.iqw"
+    path.write_bytes(_file_bytes(SAMPLES))
+    seen = []
+
+    class Recording(Load):
+        def _extract_iq(self, content):
+            seen.append(bytes(content))
+            return super()._extract_iq(content)
+
+    data = Recording().load_in_chunks(str(path), -1, 6).storages[0].data
+    np.testing.assert_array_equal(data, SAMPLES[6:])
+    assert seen == [_file_bytes(SAMPLES[6:])]
+
+
+@pytest.mark.parametrize(("samples", "offset"), [(2, -1), (-3, -3), (-1, -1)])
+def test_load_in_chunks_refuses_a_negative_offset(source, samples, offset):
     with pytest.raises(ValueError, match="negative"):
         Load().load_in_chunks(source, samples, offset)
+
+
+@pytest.mark.parametrize("samples", [-1.0, np.float64(-1)])
+def test_load_in_chunks_still_refuses_a_negative_float(source, samples):
+    with pytest.raises(TypeError):
+        Load().load_in_chunks(source, samples, 0)
 
 
 def test_load_in_chunks_of_a_missing_file_raises_file_not_found(tmp_path):
@@ -414,6 +456,82 @@ def test_save_of_no_storage_writes_an_empty_file():
     parent = ParentStorage()
     parent.storages = []
     assert _saved(parent) == b""
+
+
+def test_save_of_no_storage_to_a_path_creates_an_empty_file(tmp_path):
+    parent = ParentStorage()
+    parent.storages = []
+    path = tmp_path / "empty.iqw"
+    Save().save(str(path), parent)
+    assert path.exists()
+    assert path.stat().st_size == 0
+
+
+@pytest.mark.parametrize("meta", [None, "missing"], ids=["none", "deleted"])
+def test_save_does_not_need_the_meta_of_the_storage(meta):
+    parent = _parent(SAMPLES)
+    if meta is None:
+        parent.storages[0].meta = None  # ty: ignore[invalid-assignment]
+    else:
+        del parent.storages[0].meta
+    assert _saved(parent) == _file_bytes(SAMPLES)
+
+
+@pytest.mark.parametrize("hook", [None, 3, "text"])
+def test_a_prepare_hook_that_is_not_callable_raises_type_error(tmp_path, hook):
+    class Broken(Save):
+        _prepare_data = hook
+
+    path = tmp_path / "out.iqw"
+    with pytest.raises(TypeError, match="not callable"):
+        Broken().save(str(path), _parent(SAMPLES))
+    assert not path.exists()
+
+
+def test_a_prepare_hook_that_is_not_callable_is_not_looked_at_without_a_storage():
+    class Broken(Save):
+        _prepare_data = None
+
+    parent = ParentStorage()
+    parent.storages = []
+    assert _saved(parent, Broken()) == b""
+
+
+def test_the_protected_write_methods_still_write(tmp_path):
+    saver = Save()
+    path = tmp_path / "out.iqw"
+    saver._write(str(path), _parent(SAMPLES))
+    assert path.read_bytes() == _file_bytes(SAMPLES)
+    buffer = io.BytesIO()
+    saver._write_data(buffer, _parent(SAMPLES[:3]).storages[0])
+    assert buffer.getvalue() == _file_bytes(SAMPLES[:3])
+
+
+def test_the_protected_write_appends_the_storages_one_after_the_other():
+    parent = _parent(SAMPLES[:4])
+    parent.add_storage(Storage())
+    parent.storages[1].data = SAMPLES[4:7]
+    buffer = io.BytesIO()
+    Save()._write(buffer, parent)
+    assert buffer.getvalue() == _file_bytes(SAMPLES[:7])
+
+
+def test_the_protected_write_data_calls_an_overridden_prepare_hook():
+    class Halving(Save):
+        @staticmethod
+        def _prepare_data(iq_samples):
+            return Save._prepare_data(iq_samples) / 2
+
+    buffer = io.BytesIO()
+    Halving()._write_data(buffer, _parent(SAMPLES).storages[0])
+    assert buffer.getvalue() == _file_bytes(SAMPLES / 2)
+
+
+def test_a_loaded_storage_keeps_the_attribute_order_of_a_storage(source):
+    # Storage.serialize() pickles the attributes in this order.
+    assert list(vars(Load().load(source).storages[0])) == ["data", "meta"]
+    chunk = Load().load_in_chunks(source, 3, 1)
+    assert list(vars(chunk.storages[0])) == ["data", "meta"]
 
 
 def test_save_of_no_storage_does_not_call_the_prepare_hook():
@@ -582,6 +700,8 @@ def test_the_legacy_loader_does_not_read_the_file_itself():
 
 def test_the_legacy_saver_does_not_write_the_file_itself():
     used = _names_used(SOURCE / "save.py")
-    assert set(used) & {"write_file_handle", "write", "open"} == set()
+    assert set(used) & {"write", "open"} == set()
+    # Only the delegating ``_write`` opens a handle, for a subclass that calls it.
+    assert used.count("write_file_handle") == 1
     # The default of the hook is the one place that encodes samples.
     assert used.count("encode_float_iq") == 1

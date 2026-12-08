@@ -11,6 +11,7 @@ from RsWaveform import _legacy_raw
 from RsWaveform._legacy_raw import (
     new_parent_storage,
     new_storage,
+    unchecked_samples,
     unchecked_segments,
     unchecked_waveform,
 )
@@ -29,6 +30,7 @@ def test_the_module_exports_only_the_builders():
     assert _legacy_raw.__all__ == [
         "new_parent_storage",
         "new_storage",
+        "unchecked_samples",
         "unchecked_segments",
         "unchecked_waveform",
     ]
@@ -64,18 +66,33 @@ def test_new_parent_storage_holds_the_given_list_and_filename():
     assert parent.number_of_storages() == 1
 
 
-def test_new_parent_storage_has_an_empty_filename_by_default():
-    assert new_parent_storage([]).filename == ""
-
-
 def test_new_parent_storage_has_the_attributes_of_a_new_legacy_parent_storage():
-    assert sorted(vars(new_parent_storage([]))) == sorted(vars(ParentStorage()))
+    assert sorted(vars(new_parent_storage([], ""))) == sorted(vars(ParentStorage()))
 
 
 def test_new_parent_storage_takes_the_timestamp_of_the_call():
     before = datetime.now()
-    parent = new_parent_storage([])
+    parent = new_parent_storage([], "")
     assert before <= parent.timestamp <= datetime.now()
+
+
+# --- unchecked_samples ----------------------------------------------------------------
+
+
+def test_unchecked_samples_holds_the_data_itself_and_nothing_else():
+    data = np.arange(4, dtype=np.float64)
+    waveform = unchecked_samples(data)
+    assert isinstance(waveform, Waveform)
+    assert waveform.iq is data  # not converted, although a Waveform needs complex
+    assert waveform.meta == {}
+    assert waveform.clock == 1e9
+    assert isinstance(waveform.clock, DefaultClock)
+
+
+def test_unchecked_samples_accepts_a_list_and_a_two_dimensional_array():
+    listed = unchecked_samples([1, 2])  # ty: ignore[invalid-argument-type]
+    assert listed.iq == [1, 2]
+    assert unchecked_samples(np.zeros((2, 2))).iq.shape == (2, 2)
 
 
 # --- unchecked_waveform ---------------------------------------------------------------

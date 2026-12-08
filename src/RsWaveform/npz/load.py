@@ -10,6 +10,7 @@ importing ``RsWaveform`` must not import ``RsWaveform.model`` yet.
 
 from __future__ import annotations
 
+import logging
 import typing
 
 import numpy as np
@@ -25,6 +26,9 @@ if typing.TYPE_CHECKING:
     from pathlib import Path
 
     from ._model import EntryResult
+
+# The logger of the adapter, so that a handler on it still sees the warnings of a load.
+LOGGER = logging.getLogger("RsWaveform.npz.load")
 
 
 class Load(LoadInterface, NpzInterface):
@@ -74,8 +78,8 @@ class Load(LoadInterface, NpzInterface):
 
         target = self.dtype if dtype is None else checked_dtype(dtype)
         results = _model.decode_entries(file, allow_pickle=allow_pickle, dtype=target)
-        storages = [_storage_of(result, file, _legacy_raw) for result in results]
-        return _legacy_raw.new_parent_storage(storages)
+        storages = [_storage_of(result, file) for result in results]
+        return _legacy_raw.new_parent_storage(storages, "")
 
     def load_in_chunks(
         self,
@@ -106,9 +110,7 @@ class Load(LoadInterface, NpzInterface):
         return parent
 
 
-def _storage_of(
-    result: EntryResult, file: typing.Any, legacy_raw: typing.Any
-) -> Storage:
+def _storage_of(result: EntryResult, file: typing.Any) -> Storage:
     """Return the storage of one entry, as the legacy loader built it.
 
     An entry that has samples gives them as the file holds them, with the metadata
@@ -116,11 +118,12 @@ def _storage_of(
     a clock of 0. An entry without samples gives the placeholder of a new storage,
     except for ``i`` or ``q`` values that are not numbers, which are an error.
     """
+    from .. import _legacy_raw
     from . import _model
 
     if result.stored is not None:
         meta = Meta(no_defaults=True, **result.stored.meta)
-        return legacy_raw.new_storage(result.stored.iq, meta)
+        return _legacy_raw.new_storage(result.stored.iq, meta)
     if result.reason is _model.SkipReason.NOT_NUMBERS:
         raise TypeError(
             f"File {file} entry {result.index} cannot be read: {result.error}"

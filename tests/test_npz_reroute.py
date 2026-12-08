@@ -411,6 +411,24 @@ def test_the_type_error_of_a_non_numeric_entry_names_the_file_and_the_entry(tmp_
         Load().load(path, allow_pickle=True)
 
 
+def test_a_loaded_storage_keeps_the_attribute_order_of_a_storage(tmp_path):
+    # Storage.serialize() pickles the attributes in this order.
+    path = _file(tmp_path, [{"iq": SAMPLES, "meta": {"clock": 1e6}}])
+    assert list(vars(Load().load(path).storages[0])) == ["data", "meta"]
+
+
+def test_the_module_logger_of_the_loader_is_the_logger_of_the_warnings(
+    tmp_path, caplog
+):
+    from RsWaveform.npz import load as load_module
+
+    assert load_module.LOGGER is logging.getLogger("RsWaveform.npz.load")
+    path = _file(tmp_path, [{"q": SAMPLES.imag}])
+    with caplog.at_level(logging.WARNING, logger=load_module.LOGGER.name):
+        Load().load(path)
+    assert [record.name for record in caplog.records] == [load_module.LOGGER.name]
+
+
 def test_a_warning_that_precedes_the_type_error_is_logged(tmp_path, caplog):
     path = _file(tmp_path, [{"meta": {}}, {"i": np.array(["a"]), "meta": {}}])
     with caplog.at_level(logging.WARNING, logger="RsWaveform.npz.load"):

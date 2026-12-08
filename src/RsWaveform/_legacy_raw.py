@@ -11,12 +11,12 @@ builders for that case. It is internal.
 Loading: ``new_storage`` and ``new_parent_storage`` wrap decoded arrays and metadata
 in legacy objects, without a placeholder array and without default metadata keys.
 
-Saving: ``unchecked_waveform`` and ``unchecked_segments`` view legacy storages as model
-objects for an adapter's ``encode``. The model checks its invariants only when an
-object is constructed, so these builders skip them: the samples may be real, a list or
-two-dimensional, and the clock may be any value that the metadata holds. The returned
-objects are for the savers only. Do not hand them to code that relies on the
-invariants.
+Saving: ``unchecked_samples``, ``unchecked_waveform`` and ``unchecked_segments`` view
+legacy data as model objects for an adapter's ``encode``. The model checks its
+invariants only when an object is constructed, so these builders skip them: the
+samples may be real, a list or two-dimensional, and the clock may be any value that the
+metadata holds. The returned objects are for the savers only. Do not hand them to code
+that relies on the invariants.
 """
 
 from __future__ import annotations
@@ -26,10 +26,9 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ._legacy_view import _new_parent_storage
+from ._legacy_view import _new_parent_storage as new_parent_storage
 from .legacy.meta import Meta
 from .legacy.meta.defaults import DefaultClock
-from .legacy.parent_storage import ParentStorage
 from .legacy.storage import Storage
 from .model.multi import MultiSegmentWaveform
 from .model.waveform import Waveform
@@ -37,6 +36,7 @@ from .model.waveform import Waveform
 __all__ = [
     "new_parent_storage",
     "new_storage",
+    "unchecked_samples",
     "unchecked_segments",
     "unchecked_waveform",
 ]
@@ -58,15 +58,18 @@ def new_storage(data: np.ndarray, meta: Meta) -> Storage:
     return storage
 
 
-def new_parent_storage(storages: list[Storage], filename: str = "") -> ParentStorage:
-    """Return a ``ParentStorage`` that holds ``storages`` and nothing else.
+def unchecked_samples(data: np.ndarray) -> Waveform:
+    """Return a ``Waveform`` that holds ``data`` and nothing else, unchecked.
 
-    Args:
-        storages: The storages, in order. The list is kept as it is.
-        filename: The ``filename`` of the result. Its ``timestamp`` is the time of
-            this call.
+    ``iq`` is ``data`` as it is (not converted, not copied). The metadata is empty and
+    the clock is a ``DefaultClock`` of 1 GHz. This is for a format that stores no
+    metadata, so the storage is never asked for its ``meta``.
     """
-    return _new_parent_storage(storages, filename)
+    waveform = Waveform.__new__(Waveform)
+    waveform.iq = data
+    waveform.clock = DefaultClock(_DEFAULT_CLOCK_HZ)
+    waveform.meta = typing.cast(typing.Any, {})
+    return waveform
 
 
 def unchecked_waveform(storage: Storage) -> Waveform:
@@ -77,12 +80,10 @@ def unchecked_waveform(storage: Storage) -> Waveform:
     the metadata, whatever it holds. A storage without a ``clock`` key gets a
     ``DefaultClock`` of 1 GHz, which the savers read as "nobody set the clock".
     """
+    waveform = unchecked_samples(storage.data)
     meta = dict(storage.meta.items())
-    waveform = Waveform.__new__(Waveform)
-    waveform.iq = storage.data
-    waveform.clock = (
-        meta["clock"] if "clock" in meta else DefaultClock(_DEFAULT_CLOCK_HZ)
-    )
+    if "clock" in meta:
+        waveform.clock = meta["clock"]
     waveform.meta = typing.cast(typing.Any, meta)
     return waveform
 

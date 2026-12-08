@@ -14,9 +14,10 @@ import typing
 import numpy as np
 
 from ..formats.float32_iq import encode_float_iq
-from ..legacy.meta import Meta
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface, warn_gain_and_scale_ignored
+from ..legacy.storage import Storage
+from ..utility.file_handling import write_file_handle
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -65,24 +66,14 @@ class Save(SaveInterface):
         Raises:
             ValueError: ``datas`` has more than one segment. Nothing is written.
         """
-        from .. import _legacy_raw
-        from . import _model
-
         check_single_segment(datas)
         # The warning is raised here, not by the adapter, so that it points at the
         # caller of this method.
         warn_gain_and_scale_ignored("iqw", scale, gain)
         if not datas.storages:  # an empty file, as for any other number of samples
-            empty = _legacy_raw.new_storage(
-                np.empty(0, np.complex64), Meta(no_defaults=True)
-            )
-            _model.encode(file, _legacy_raw.unchecked_waveform(empty))
+            self._encode(file, np.empty(0, np.complex64), None)
             return
-        _model.encode(
-            file,
-            _legacy_raw.unchecked_waveform(datas.storages[0]),
-            prepare_data=self._prepare_data_hook(),
-        )
+        self._encode(file, datas.storages[0].data, self._prepare_data_hook())
 
     @staticmethod
     def _prepare_data(iq_samples: np.ndarray) -> np.ndarray:
@@ -90,7 +81,43 @@ class Save(SaveInterface):
         return encode_float_iq(np.asarray(iq_samples), "<f8")
 
     def _prepare_data_hook(self) -> typing.Callable[[np.ndarray], np.ndarray] | None:
-        """Return the hook of an overriding subclass, or None for the fast path."""
+        """Return the hook of an overriding subclass, or None for the fast path.
+
+        Raises:
+            TypeError: The subclass replaced ``_prepare_data`` by something that is
+                not callable.
+        """
         if type(self)._prepare_data is Save._prepare_data:
             return None  # the adapter encodes float32 directly, with no float64 copy
-        return self._prepare_data
+        hook = self._prepare_data
+        if not callable(hook):
+            raise TypeError(f"'{type(hook).__name__}' object is not callable")
+        return hook
+
+    @staticmethod
+    def _encode(
+        target: str | typing.IO | Path,
+        data: typing.Any,
+        hook: typing.Callable[[np.ndarray], np.ndarray] | None,
+    ) -> None:
+        """Write ``data`` through the adapter; iqw stores no metadata."""
+        from .. import _legacy_raw
+        from . import _model
+
+        _model.encode(target, _legacy_raw.unchecked_samples(data), prepare_data=hook)
+
+    def _write(self, file: str | typing.IO | Path, data: ParentStorage) -> None:
+        """Write the samples of every storage of ``data`` one after the other.
+
+        ``save`` does not call this method. It stays for a subclass that calls it.
+        """
+        with write_file_handle(file) as handle:
+            for storage in data.storages:
+                self._write_data(handle, storage)
+
+    def _write_data(self, file: typing.IO, data: Storage) -> None:
+        """Write the samples of one storage to an open stream.
+
+        ``save`` does not call this method. It stays for a subclass that calls it.
+        """
+        self._encode(file, data.data, self._prepare_data_hook())

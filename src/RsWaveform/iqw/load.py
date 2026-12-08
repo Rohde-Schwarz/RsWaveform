@@ -68,14 +68,15 @@ class Load(LoadInterface):
 
         Args:
             file: Path or binary stream.
-            samples: The number of samples to read.
+            samples: The number of samples to read. A negative number reads to the
+                end of the file, as ``read(-1)`` does.
             offset: The number of samples to skip.
 
         Raises:
             TypeError: ``samples`` or ``offset`` is not an integer (a float and None
                 are refused).
-            ValueError: ``samples`` or ``offset`` is negative, or the window does not
-                hold whole samples.
+            ValueError: ``offset`` is negative, or the window does not hold whole
+                samples.
         """
         from .. import _legacy_raw
         from . import _model
@@ -84,7 +85,7 @@ class Load(LoadInterface):
         _model.decode(
             file,
             offset=_whole_number("offset", offset),
-            count=_whole_number("samples", samples),
+            count=_count_of(samples),
             extract_iq=_keeping(self._extract_iq, kept),
         )
         storage = _legacy_raw.new_storage(kept[0], Meta())
@@ -127,6 +128,18 @@ def _whole_number(name: str, value: object) -> int:
     if isinstance(value, (bool, np.bool_)):
         return int(value)
     return typing.cast("int", value)  # any other type is refused by the adapter
+
+
+def _count_of(samples: object) -> int | None:
+    """Return the count for the adapter: None, which means "to the end", if negative.
+
+    The legacy method passed ``samples`` times the sample size to ``read``, and a
+    negative size reads to the end of the file.
+    """
+    count = _whole_number("samples", samples)
+    if isinstance(count, (int, np.integer)) and count < 0:
+        return None
+    return count
 
 
 def _keeping(

@@ -13,11 +13,7 @@ The module is internal. The package does not import it: no other code uses it ye
 from datetime import datetime
 from typing import Any, cast
 
-# The submodules, not the package: the legacy loaders import this module while the
-# package ``legacy`` is still being imported, and its names do not exist yet.
-from .legacy.meta import Meta
-from .legacy.parent_storage import ParentStorage
-from .legacy.storage import Storage
+from .legacy import Meta, ParentStorage, Storage
 from .model.meta_mapping import meta_to_legacy
 from .model.meta_types import WaveformMeta
 from .model.multi import MultiChannelWaveform, MultiSegmentWaveform, _merge_meta
