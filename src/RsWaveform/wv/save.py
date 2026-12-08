@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import typing
 
+import numpy as np
+
 from ..formats.int16_iq import FULL_SCALE
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface
+from ..legacy.storage import Storage
 from . import _encode
 
 if typing.TYPE_CHECKING:
@@ -112,7 +115,14 @@ class Save(SaveInterface):
             return None
         return self._prepare_data
 
-    _prepare_data = staticmethod(_encode.stock_prepare_data)
+    @staticmethod
+    def _prepare_data(
+        data: Storage,
+        scale: float = FULL_SCALE,
+        rounding: str = "half_away",
+    ) -> np.ndarray:
+        """Quantize the samples to interleaved little-endian int16."""
+        return _encode.stock_prepare_data(data, scale, rounding)
 
     # -- tag writers, kept as aliases for code that calls them ----------------------
 

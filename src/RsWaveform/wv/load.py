@@ -99,8 +99,17 @@ class Load(LoadInterface):
 
     # -- legacy template hooks (kept for downstream subclasses) -----------------
 
-    _extract_iq = staticmethod(_decode.stock_extract_iq)
-    _extract_iq_chunks = staticmethod(_decode.stock_extract_iq_chunks)
+    @staticmethod
+    def _extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray:
+        return _decode.stock_extract_iq(tags, dtype)
+
+    @staticmethod
+    def _extract_iq_chunks(
+        tags: dict, nr_samples: int, samples_offset: int
+    ) -> np.ndarray:
+        return _decode.stock_extract_iq_chunks(
+            tags, nr_samples, samples_offset, stacklevel=4
+        )
 
     # -- parser helpers of 0.5.x and 0.6.x, kept as aliases -------------------------
 

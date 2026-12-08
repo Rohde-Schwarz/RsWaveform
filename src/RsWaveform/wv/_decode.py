@@ -383,9 +383,9 @@ def stock_extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray
 
 
 def stock_extract_iq_chunks(
-    tags: dict, nr_samples: int, samples_offset: int
+    tags: dict, nr_samples: int, samples_offset: int, *, stacklevel: int = 3
 ) -> np.ndarray:
-    _deprecated("_extract_iq_chunks")
+    _deprecated("_extract_iq_chunks", stacklevel)
     iq_bytes = tags.pop("waveform")
     total = len(iq_bytes) // 4
     count = min(nr_samples, total)
@@ -675,11 +675,11 @@ def _get_regex_tokens() -> list:
     return token_specification
 
 
-def _deprecated(name: str) -> None:
+def _deprecated(name: str, stacklevel: int = 3) -> None:
     warnings.warn(
         f"Load.{name} is deprecated and will be removed in 1.0",
         DeprecationWarning,
-        stacklevel=3,
+        stacklevel=stacklevel,
     )
 
 

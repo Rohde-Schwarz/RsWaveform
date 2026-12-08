@@ -19,6 +19,7 @@ from RsWaveform import codecs, wv
 from RsWaveform.errors import WvParseError
 from RsWaveform.legacy import Meta, ParentStorage, Storage
 from RsWaveform.meta.defaults import DefaultClock
+from RsWaveform.model.waveform import Waveform
 from RsWaveform.wv import _model
 
 from ._wvhelp import make_wv_from_codes
@@ -42,7 +43,13 @@ def multi_segment_file(
     return header + f"{{WAVEFORM-{len(raw) + 1}:#".encode() + raw + b"}"
 
 
-def single_file(clock: object = 1e6, extra: bytes = b"") -> bytes:
+def samples_of(waveform: object) -> np.ndarray:
+    """Return the samples of a single-segment model."""
+    assert isinstance(waveform, Waveform)
+    return waveform.iq
+
+
+def single_file(clock: float = 1e6, extra: bytes = b"") -> bytes:
     """Return a wv file with 20 samples; ``extra`` tags go in front of the clock."""
     return make_wv_from_codes(CODES, clock).replace(b"{CLOCK", extra + b"{CLOCK")
 
@@ -281,12 +288,12 @@ def test_adapter_takes_an_extract_iq_chunks_hook_for_a_window_only():
         offset=3,
         extract_iq_chunks=ChunkHook._extract_iq_chunks,
     )
-    np.testing.assert_allclose(hooked.iq, plain.iq[3:8] * 2)
+    np.testing.assert_allclose(samples_of(hooked), samples_of(plain)[3:8] * 2)
     assert len(ChunkHook.calls) == 1
     whole = _model.decode(
         io.BytesIO(content), extract_iq_chunks=ChunkHook._extract_iq_chunks
     )
-    np.testing.assert_array_equal(whole.iq, plain.iq)
+    np.testing.assert_array_equal(samples_of(whole), samples_of(plain))
     assert len(ChunkHook.calls) == 1
 
 
@@ -299,7 +306,7 @@ def test_the_stock_chunk_hook_is_no_override(recwarn):
         extract_iq_chunks=wv.Load._extract_iq_chunks,
     )
     plain = _model.decode(io.BytesIO(content), count=5, offset=3)
-    np.testing.assert_array_equal(stock.iq, plain.iq)
+    np.testing.assert_array_equal(samples_of(stock), samples_of(plain))
     assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
 
 
@@ -328,7 +335,7 @@ def test_load_passes_the_bound_hook_of_a_subclass_to_the_adapter(monkeypatch):
     spy = SpyOn(monkeypatch, "load_parent")
 
     class Instance(wv.Load):
-        def _extract_iq(self, tags):  # ty: ignore[invalid-method-override]
+        def _extract_iq(self, tags):  # ty: ignore[incompatible-method-override]
             return np.zeros(1, dtype=np.complex64)
 
     loader = Instance()
@@ -420,7 +427,7 @@ def test_the_adapter_names_its_hook_when_rounding_is_not_accepted():
 def test_legacy_save_names_the_subclass_when_rounding_is_not_accepted():
     class Old(wv.Save):
         @staticmethod
-        def _prepare_data(data, scale=32767):  # ty: ignore[invalid-method-override]
+        def _prepare_data(data, scale=32767):  # ty: ignore[incompatible-method-override]
             return wv.Save._prepare_data(data, scale)
 
     parent = parent_of(storage(np.zeros(2, dtype=np.complex64), clock=1e6))
@@ -597,9 +604,22 @@ def test_the_legacy_modules_hold_no_decoder_or_encoder(module, name):
     assert name not in (SOURCE / module).read_text(encoding="utf-8")
 
 
-def test_the_legacy_hooks_are_the_stock_functions_of_the_helpers():
-    from RsWaveform.wv import _decode, _encode
+def test_the_legacy_hooks_decode_the_payload_as_before():
+    codes = np.arange(-4, 4, dtype="<i2")
+    raw = codes.tobytes()
+    expected = (codes[0::2] + 1j * codes[1::2]) / 32767
+    plain = wv.Load._extract_iq({"waveform": raw}, np.complex128)
+    assert plain.dtype == np.complex128
+    np.testing.assert_allclose(plain, expected)
+    with pytest.warns(DeprecationWarning, match="_extract_iq_chunks") as caught:
+        chunk = wv.Load._extract_iq_chunks({"waveform": raw}, 2, 1)
+    np.testing.assert_allclose(chunk, expected[1:3])
+    assert caught[0].filename == __file__
 
-    assert wv.Load._extract_iq is _decode.stock_extract_iq
-    assert wv.Load._extract_iq_chunks is _decode.stock_extract_iq_chunks
-    assert wv.Save._prepare_data is _encode.stock_prepare_data
+
+def test_the_legacy_prepare_hook_quantizes_as_before():
+    data = storage(np.array([0.5 + 0.25j, -1 + 1j], dtype=np.complex64), clock=1e6)
+    codes = wv.Save._prepare_data(data)
+    assert codes.dtype == np.dtype("<i2")
+    assert codes.tolist() == [16384, 8192, -32767, 32767]
+    assert wv.Save._prepare_data(data, 32767, "half_even").tolist() == codes.tolist()

@@ -169,8 +169,12 @@ def decode(
         CodecNotFoundError: If the payload is encrypted and no codec serves it.
     """
     offset, count = checked_window(offset, count)
-    extract_iq = _replacement(extract_iq, stock_extract_iq)
-    extract_iq_chunks = _replacement(extract_iq_chunks, stock_extract_iq_chunks)
+    from .load import Load  # deferred, see ``_replacement``
+
+    extract_iq = _replacement(extract_iq, stock_extract_iq, Load._extract_iq)
+    extract_iq_chunks = _replacement(
+        extract_iq_chunks, stock_extract_iq_chunks, Load._extract_iq_chunks
+    )
     if count is None:
         # "To the end" reads the whole file and cuts the samples here. The window
         # reader needs a count, moves a window back into the file and leaves
@@ -277,13 +281,15 @@ def encode(
             the tag.
     """
     ADAPTER.check_accepts(waveform)
+    from .save import Save  # deferred, see ``_replacement``
+
     save_parent(
         target,
         legacy_view(waveform),
         scale=scale,
         gain=gain,
         rounding=rounding,
-        prepare_data=_replacement(prepare_data, stock_prepare_data),
+        prepare_data=_replacement(prepare_data, stock_prepare_data, Save._prepare_data),
         owner="the prepare_data hook",
     )
 
@@ -307,13 +313,16 @@ def read_meta(source: str | typing.IO | Path) -> WvMeta:
 
 
 def _replacement(
-    hook: Callable[..., typing.Any] | None, stock: Callable[..., typing.Any]
+    hook: Callable[..., typing.Any] | None, *stock: Callable[..., typing.Any]
 ) -> Callable[..., typing.Any] | None:
-    """Return ``hook``, or ``None`` if it is missing or is the stock function itself.
+    """Return ``hook``, or ``None`` if it is missing or is one of the stock functions.
 
-    A hook that is the stock function is no override, so it keeps the payload codec.
+    A hook that is a stock function is no override, so it keeps the payload codec. The
+    legacy classes pass their own methods, which wrap the stock functions, so those
+    count too. ``Load`` and ``Save`` are imported by the caller: this module cannot
+    import them at the top, because they import the legacy package first.
     """
-    return None if hook is stock else hook
+    return None if any(hook is function for function in stock) else hook
 
 
 def _cut_samples(parent: ParentStorage, offset: int) -> None:
@@ -481,8 +490,7 @@ def _legacy_parent(parent: ParentStorage) -> ParentStorage:
         for storage in view.storages:
             # The file metadata is shared by the segments of the view, but each
             # segment of a legacy load had its own marker dict.
-            if "marker" in storage.meta:
-                storage.meta["marker"] = copy.deepcopy(storage.meta["marker"])
+            storage.meta["marker"] = copy.deepcopy(storage.meta["marker"])
     return view
 
 

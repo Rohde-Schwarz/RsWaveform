@@ -138,6 +138,10 @@
   to 15 times) and `vars()` about 3 to 4 microseconds (roughly 70 to 130 times).
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
+- `wv.Load` and `wv.Save` now decode and encode through the wv format adapter, so
+  there is one load and one save path. Results, messages, hooks (`_extract_iq`,
+  `_extract_iq_chunks`, `_prepare_data`) and written bytes are unchanged. The adapter's
+  `decode` gained an `extract_iq_chunks` keyword.
 
 #### Deprecated
 
