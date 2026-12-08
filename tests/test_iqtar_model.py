@@ -154,6 +154,21 @@ def test_a_numeric_text_is_still_accepted_as_a_scale_like_the_legacy_saver():
     assert as_text.getvalue() == as_number.getvalue()
 
 
+@pytest.mark.parametrize("date", ["2020-01-01", "2020-01-01T00:00:00", 20200101, None])
+def test_a_date_that_is_not_a_datetime_is_replaced_by_the_time_of_the_call(date):
+    meta: Any = {"date": date}
+    before = datetime.now().replace(microsecond=0)
+    buffer = io.BytesIO()
+
+    encode(buffer, Waveform(np.ones(2, np.complex64), 1e6, meta))
+    after = datetime.now()
+    buffer.seek(0)
+    written = decode(buffer).meta["date"]
+
+    assert isinstance(written, datetime)
+    assert before <= written <= after
+
+
 def test_a_file_with_a_scaling_factor_gives_full_scale_volts_back():
     buffer = io.BytesIO()
     waveform = Waveform(np.ones(3, np.complex64), 1e6, {"date": FIXED_DATE})

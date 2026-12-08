@@ -177,9 +177,10 @@ def encode(
     The samples are written unchanged, and several channels are interleaved by time.
     The metadata keys that the file holds are those of the legacy ``Save``:
     ``comment``, ``date``, ``name``, ``datatype`` and ``center_frequency``. The clock
-    is ``waveform.clock``, not a ``clock`` key. If no ``date`` is set, the time of the
-    call is used. Other keys are ignored, as the legacy ``Save`` ignores them. This
-    includes the legacy name ``scalingfactor``: use ``full_scale_volts``.
+    is ``waveform.clock``, not a ``clock`` key. If ``date`` is missing or not a
+    ``datetime`` (a string, for example), the time of the call is used, so the bytes
+    depend on the clock time. Other keys are ignored, as the legacy ``Save`` ignores
+    them. This includes the legacy name ``scalingfactor``: use ``full_scale_volts``.
 
     ``ScalingFactor``, the full-scale voltage, is ``scale`` if it is given, else the
     ``full_scale_volts`` metadata, else 1. A loader multiplies the samples by it.
