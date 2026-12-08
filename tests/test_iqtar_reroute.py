@@ -211,7 +211,8 @@ def test_the_legacy_saver_holds_no_encode_code(name):
 
 
 def test_load_returns_what_the_adapter_decoded_as_legacy_storages():
-    waveform = _model.decode(DATA_DIR / "dummy_multi_channel.iq.tar")
+    with pytest.warns(IqTarSpecWarning):
+        waveform = _model.decode(DATA_DIR / "dummy_multi_channel.iq.tar")
     parent = _load(str(DATA_DIR / "dummy_multi_channel.iq.tar"))
     assert type(parent) is ParentStorage
     assert parent.number_of_storages() == len(waveform.parts())
@@ -560,7 +561,9 @@ def test_a_date_that_is_not_a_datetime_is_replaced_by_the_time_of_the_parent_sto
     buffer.seek(0)
     with tarfile.open(fileobj=buffer) as tar:
         xml = next(m for m in tar.getmembers() if m.name.endswith(".xml"))
-        text = tar.extractfile(xml).read().decode()  # ty: ignore[possibly-missing-attribute]
+        handle = tar.extractfile(xml)
+        assert handle is not None
+        text = handle.read().decode()
         mtimes = {m.mtime for m in tar.getmembers()}
     assert f"<DateTime>{FIXED.isoformat()}</DateTime>" in text
     assert mtimes == {int(FIXED.timestamp())}
