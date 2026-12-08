@@ -17,19 +17,25 @@ holds unchanged:
 
 - ``extract_iq(tags)`` is called with the tag dictionary, and with ``dtype=`` only when
   the dtype is not ``complex64``. A hook that replaces the stock one skips the codec,
-  so it must decrypt an encrypted payload itself.
+  so it must decrypt an encrypted payload itself. It must return a one-dimensional
+  numpy array of complex numbers. The legacy ``Load`` took any return value; here
+  ``Waveform`` rejects a result that is not such an array (``TypeError`` for a list or
+  a real array, ``ValueError`` for an array that is not one-dimensional).
 - ``prepare_data(data, scale)`` is called with a legacy ``Storage`` that holds the
   samples and the metadata, and with ``rounding=`` only when it is not
   ``"half_away"``. A hook that does not take ``rounding`` or ``**kwargs`` makes a
   call with another rounding mode raise ``TypeError``. A hook that replaces the stock
-  one skips the codec, so it must encrypt the payload itself.
+  one skips the codec, so it must encrypt the payload itself. The storage shares
+  the samples (``data.data`` is the ``iq`` array of the waveform) and the nested
+  metadata values with the waveform, so a hook that changes them in place changes the
+  waveform. The metadata mapping itself is a copy: a key that the hook adds or removes
+  does not reach the waveform.
 
 The module is private. The public API does not use it yet.
 """
 
 from __future__ import annotations
 
-import sys
 import typing
 from collections.abc import Callable
 from pathlib import Path
@@ -40,7 +46,7 @@ from .._legacy_view import legacy_view
 from .._registry import FormatAdapter
 from .._window import checked_window
 from ..errors import WvParseError
-from ..legacy.storage import Storage
+from ..legacy import ParentStorage, Storage
 from ..model._equality import _same_value
 from ..model.meta_mapping import meta_from_legacy
 from ..model.meta_types import WvMeta
@@ -91,9 +97,14 @@ def decode(
             With a ``count`` the window is clamped to the file as in
             ``Load.load_in_chunks``: a ``count`` larger than the file gives the whole
             file, and a window that reaches past the end moves back to the last
-            ``count`` samples. With an ``offset`` alone an offset past the end gives
-            no samples. A window works for a file with one segment that is not
-            encrypted, with the dtype ``complex64``.
+            ``count`` samples. A window with a ``count`` is decoded as ``complex64``
+            only, for a file with one segment that is not encrypted, and its
+            metadata is the one the chunk reader gives. With an ``offset`` alone the
+            whole file is decoded and the first ``offset`` samples are cut, so the
+            result is ``decode(source).iq[offset:]`` with the metadata of the full
+            decode (``samples`` is the count of the file). That works for any
+            ``dtype`` and for an encrypted file; a multi-segment file raises
+            ``ValueError``. An offset past the end gives no samples.
         extract_iq: A replacement for ``Load._extract_iq``; see the module docstring.
             ``None`` uses the stock decoder and the payload codec.
 
@@ -101,26 +112,33 @@ def decode(
         The decoded ``Waveform`` or ``MultiSegmentWaveform``.
 
     Raises:
-        WvParseError: If the file is damaged, or if its clock is not a finite number
-            above zero. ``strict`` adds the specification deviations.
-        TypeError: If ``offset`` or ``count`` is not an integer or None.
-        ValueError: If ``offset`` or ``count`` is negative, or if a window is asked
-            for with another dtype or for a multi-segment file.
-        EncryptionNotSupportedError: If a window is asked for in an encrypted file.
+        WvParseError: If the parser finds a structural fault (a missing mandatory tag,
+            a size that does not match the payload, a malformed tag list and so on),
+            or if the clock is not a finite number above zero. ``strict`` adds the
+            specification deviations. A value that does not parse as the legacy
+            ``Load`` expects it, such as a non-numeric MARKER LIST entry, a bad DATE
+            or bytes that are not text in a tag, raises the ``ValueError`` of that
+            conversion (``UnicodeDecodeError`` is one) as ``Load`` does.
+        TypeError: If ``offset`` or ``count`` is not an integer or None, or if an
+            ``extract_iq`` hook returns a result that is not a complex numpy array.
+        ValueError: If ``offset`` or ``count`` is negative, if a window with a
+            ``count`` is asked for with another dtype, if a window is asked for in a
+            multi-segment file, or if an ``extract_iq`` hook returns an array that is
+            not one-dimensional.
+        EncryptionNotSupportedError: If a window with a ``count`` is asked for in an
+            encrypted file.
         CodecNotFoundError: If the payload is encrypted and no codec serves it.
     """
     offset, count = checked_window(offset, count)
     loader = _hooked(Load, "_extract_iq", extract_iq)()
-    if offset == 0 and count is None:
+    if count is None:
+        # "To the end" reads the whole file and cuts the samples here. The chunk reader
+        # needs a count, moves a window back into the file and leaves metadata out.
         parent = loader.load(source, strict=strict, dtype=dtype)
+        if offset:
+            _cut_samples(parent, offset)
     elif np.dtype(dtype) != np.dtype(np.complex64):
         raise ValueError("a window of samples is decoded as complex64 only")
-    elif count is None:
-        # The chunk reader needs a count and moves a window that reaches past the end
-        # back into the file. "To the end" therefore reads the file and cuts it here.
-        parent = loader.load_in_chunks(source, sys.maxsize, 0, strict=strict)
-        storage = parent.storages[0]
-        storage.data = storage.data[offset:]
     else:
         parent = loader.load_in_chunks(source, count, offset, strict=strict)
     fmt = "wv" if len(parent.storages) == 1 else "wvs"
@@ -155,8 +173,10 @@ def encode(
     ``MultiSegmentWaveform`` with one part is written as a file with one segment, as
     ``wv.Save`` does for one storage. The file metadata of a collection applies to
     every segment, and a key the segment holds wins. The typed keys ``rms``, ``peak``
-    and ``marker_mode`` are written as their legacy spelling does. The model is not
-    changed, also not by a hook.
+    and ``marker_mode`` are written as their legacy spelling does. ``encode`` does not
+    change the waveform. A ``prepare_data`` hook shares the samples and the nested
+    metadata values with it (see the module docstring), so only a hook that changes
+    those in place can.
 
     A clock that is the ``DefaultClock`` of the legacy defaults is written as 1 GHz
     with a ``UserWarning``, as ``wv.Save`` does.
@@ -198,7 +218,8 @@ def read_meta(source: str | typing.IO | Path) -> WvMeta:
         source: A path or a binary stream.
 
     Raises:
-        WvParseError: If the file is damaged.
+        WvParseError: If the parser finds a structural fault in the header.
+        ValueError: If a header value does not convert, as in ``decode``.
     """
     parent = Load().load_meta(source)
     return typing.cast(WvMeta, _typed_meta(parent.storages[0], "wv"))
@@ -214,6 +235,16 @@ def _hooked(base: type, name: str, hook: Callable[..., typing.Any] | None) -> ty
     if hook is None:
         return base
     return type(f"_Hooked{base.__name__}", (base,), {name: staticmethod(hook)})
+
+
+def _cut_samples(parent: ParentStorage, offset: int) -> None:
+    """Drop the first ``offset`` samples of the only segment of ``parent``."""
+    if len(parent.storages) != 1:
+        raise ValueError(
+            "a window of samples is not available for a multi segment file"
+        )
+    storage = parent.storages[0]
+    storage.data = storage.data[offset:]
 
 
 def _typed_meta(

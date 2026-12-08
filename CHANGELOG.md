@@ -76,7 +76,13 @@
   are the metadata of the collection. `offset` and `count` follow the shared window
   rule: None means 0 and "to the end", and a `bool` or a float is rejected with
   `TypeError`, which the existing `load_in_chunks` accepted (`True` as 1, a float
-  offset such as `1.0`). An `offset` without a `count` is allowed.
+  offset such as `1.0`). An `offset` without a `count` is allowed: the adapter decodes
+  the whole file with `Load.load` and cuts the first `offset` samples, so the metadata
+  (`control_list`, `encryption_flag`) is that of the full decode and a `complex128` or
+  an encrypted file works. A window with a `count` is decoded as `complex64` only, for
+  a file with one segment that is not encrypted, as in `load_in_chunks`. An
+  `extract_iq` hook must return a one-dimensional complex numpy array; the existing
+  `Load` accepted any return value.
 
 #### Changed
 
