@@ -553,7 +553,6 @@ def _entry_samples(
     q_values = obj.get("q")
     if i_values is None:
         return SkipReason.NO_I_VALUES, "no i values are in it"
-    given_q = q_values
     if q_values is None:
         q_values = np.zeros_like(i_values) if with_samples else i_values
     if len(i_values) != len(q_values):
@@ -561,8 +560,8 @@ def _entry_samples(
             SkipReason.LENGTH_MISMATCH,
             "i value and q value lengths are not identical",
         )
-    for name, values in (("i", i_values), ("q", given_q)):
-        if values is not None and values.dtype.kind not in "biufc":
+    for name, values in (("i", i_values), ("q", q_values)):
+        if values.dtype.kind not in "biufc":
             return (
                 SkipReason.NOT_NUMBERS,
                 f"{name} values have dtype {values.dtype}, not numbers",
