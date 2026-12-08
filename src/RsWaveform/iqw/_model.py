@@ -188,7 +188,12 @@ def _read_window(source: Source, offset: int, count: int | None) -> bytes:
         _skip(handle, offset * _BYTES_PER_SAMPLE)
         if count is None:
             return handle.read()
-        return _read_up_to(handle, count * _BYTES_PER_SAMPLE)
+        size = count * _BYTES_PER_SAMPLE
+        if handle.seekable():  # ask for no more than the stream holds
+            position = handle.tell()
+            size = min(size, handle.seek(0, os.SEEK_END) - position)
+            handle.seek(position)
+        return _read_up_to(handle, size)
 
 
 def _check_fits(name: str, value: int | None) -> None:
