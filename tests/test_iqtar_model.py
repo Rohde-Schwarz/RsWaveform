@@ -266,3 +266,30 @@ def test_the_block_layout_warning_points_to_the_caller_of_decode():
         decode(path)
 
     assert Path(caught[0].filename).name == Path(__file__).name
+
+
+@pytest.mark.parametrize("name", ["offset", "count"])
+@pytest.mark.parametrize("value", [True, np.True_, 1.0, "1", [1]])
+def test_a_window_value_that_is_not_an_integer_is_a_type_error(name, value):
+    with pytest.raises(TypeError, match=name):
+        decode(DATA / "dummy.iq.tar", **{name: value})
+
+
+def test_numpy_integers_are_accepted_as_a_window():
+    window = decode(DATA / "dummy.iq.tar", offset=np.int64(1), count=np.uint8(1))
+
+    assert len(window.iq) == 1
+
+
+@pytest.mark.parametrize("name", ["offset", "count"])
+def test_a_window_value_beyond_a_file_position_is_a_value_error_naming_it(name):
+    with pytest.raises(ValueError, match=f"{name} .* too large"):
+        decode(DATA / "dummy.iq.tar", **{name: 2**70})
+
+
+def test_a_window_past_the_end_is_clamped_without_reading_more_than_the_file_has():
+    huge = 2**59  # in bytes below the file position limit, far above the data
+
+    assert len(decode(DATA / "dummy.iq.tar", count=huge).iq) == 2
+    assert len(decode(DATA / "dummy.iq.tar", offset=huge).iq) == 0
+    assert len(decode(DATA / "dummy.iq.tar", offset=1, count=huge).iq) == 1

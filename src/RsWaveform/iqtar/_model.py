@@ -21,7 +21,8 @@ The module is internal. The package does not import it, and the legacy ``Load`` 
 
 from __future__ import annotations
 
-import operator
+import os
+import sys
 import typing
 import warnings
 from pathlib import Path
@@ -30,6 +31,7 @@ import numpy as np
 
 from .._legacy_view import legacy_view
 from .._registry import FormatAdapter
+from .._window import checked_window
 from ..errors import IqTarParseError, IqTarSpecWarning
 from ..legacy.meta.defaults import META_IQTAR_DEFAULTS
 from ..model.meta_types import IqTarMeta
@@ -197,15 +199,10 @@ ADAPTER = FormatAdapter(
 )
 
 
-def _window(offset: int | None, count: int | None) -> _Window | None:
-    """Return ``(offset, count)`` of a window read, or None for a full read."""
-    if offset is None and count is None:
-        return None
-    start = 0 if offset is None else operator.index(offset)
-    length = None if count is None else operator.index(count)
-    if start < 0 or (length is not None and length < 0):
-        raise ValueError("offset and count must not be negative")
-    return start, length
+def _window(offset: object, count: object) -> _Window | None:
+    """Return the checked `(offset, count)` of a window read, None for a full read."""
+    window = checked_window(offset, count)
+    return None if offset is None and count is None else window
 
 
 def _read_payload(tar: typing.Any, meta: dict, window: _Window | None) -> bytes:
@@ -219,8 +216,23 @@ def _read_payload(tar: typing.Any, meta: dict, window: _Window | None) -> bytes:
         wire, _bits, fmt = Load._sample_layout(meta)
         sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
         start, length = window
-        handle.seek(start * sample_bytes)
-        return handle.read(-1 if length is None else length * sample_bytes)
+        _check_position("offset", start, sample_bytes)
+        _check_position("count", length, sample_bytes)
+        # Clamp to the member, so a window that reaches past the end is shorter and
+        # a huge count does not reserve memory.
+        end = handle.seek(0, os.SEEK_END)
+        first = min(start * sample_bytes, end)
+        handle.seek(first)
+        wanted = end - first
+        if length is not None:
+            wanted = min(wanted, length * sample_bytes)
+        return handle.read(wanted)
+
+
+def _check_position(name: str, samples: int | None, sample_bytes: int) -> None:
+    """Raise `ValueError` if `samples` samples are more bytes than a file holds."""
+    if samples is not None and samples * sample_bytes > sys.maxsize:
+        raise ValueError(f"{name} {samples} is too large for a file position")
 
 
 def _typed_meta(meta: dict[str, typing.Any]) -> IqTarMeta:

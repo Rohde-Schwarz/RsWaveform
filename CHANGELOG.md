@@ -46,7 +46,12 @@
   `MultiChannelWaveform` (with an `offset`/`count` window for one channel), `encode`
   writes either, and `read_meta` reads the metadata only. The bytes equal those of the
   legacy saver for the same content, and the `ScalingFactor` is the `full_scale_volts`
-  metadata (or the `scale` argument of `encode`).
+  metadata (or the `scale` argument of `encode`). The window uses the shared `offset` and
+  `count` rule: a `bool` is rejected with `TypeError`, whereas the unchanged
+  `load_in_chunks` reads `True` as 1. A value too large for a file position raises
+  `ValueError` that names it, and a window past the end of the data is shorter. A file
+  whose `Clock` is zero or negative does not load through the adapter, because a
+  `Waveform` needs a clock above zero; the existing loader still accepts it.
 - Internal iqw and npz format adapters (`RsWaveform.iqw._model`, `RsWaveform.npz._model`),
   not used by other code yet. They read and write the typed model: iqw takes a
   `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.
