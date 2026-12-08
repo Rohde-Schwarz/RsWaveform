@@ -29,6 +29,7 @@ The module is private. The public API does not use it yet.
 
 from __future__ import annotations
 
+import sys
 import typing
 from collections.abc import Callable
 from pathlib import Path
@@ -37,6 +38,7 @@ import numpy as np
 
 from .._legacy_view import legacy_view
 from .._registry import FormatAdapter
+from .._window import checked_window
 from ..errors import WvParseError
 from ..legacy.storage import Storage
 from ..model._equality import _same_value
@@ -82,11 +84,16 @@ def decode(
         dtype: ``complex64`` (default) or ``complex128``.
         strict: Raise ``WvParseError`` on a deviation from the file specification
             instead of a ``WvSpecWarning``.
-        offset: Index of the first sample to read. Needs ``count``.
-        count: Number of samples to read. Needs ``offset``. Both values larger than
-            the file are clamped to its end, as in ``Load.load_in_chunks``. The window
-            works for a file with one segment that is not encrypted, and the dtype is
-            ``complex64``.
+        offset: Number of samples to skip. ``None`` means 0.
+        count: Number of samples to read. ``None`` means all samples after ``offset``.
+            Both are integers that are not negative; a ``bool`` or a float is
+            rejected (``Load.load_in_chunks`` accepted ``True`` and a float offset).
+            With a ``count`` the window is clamped to the file as in
+            ``Load.load_in_chunks``: a ``count`` larger than the file gives the whole
+            file, and a window that reaches past the end moves back to the last
+            ``count`` samples. With an ``offset`` alone an offset past the end gives
+            no samples. A window works for a file with one segment that is not
+            encrypted, with the dtype ``complex64``.
         extract_iq: A replacement for ``Load._extract_iq``; see the module docstring.
             ``None`` uses the stock decoder and the payload codec.
 
@@ -96,19 +103,24 @@ def decode(
     Raises:
         WvParseError: If the file is damaged, or if its clock is not a finite number
             above zero. ``strict`` adds the specification deviations.
-        ValueError: If only one of ``offset`` and ``count`` is given, if one of them
-            is negative, if a window is asked for with another dtype or for a
-            multi-segment file.
+        TypeError: If ``offset`` or ``count`` is not an integer or None.
+        ValueError: If ``offset`` or ``count`` is negative, or if a window is asked
+            for with another dtype or for a multi-segment file.
         EncryptionNotSupportedError: If a window is asked for in an encrypted file.
         CodecNotFoundError: If the payload is encrypted and no codec serves it.
     """
+    offset, count = checked_window(offset, count)
     loader = _hooked(Load, "_extract_iq", extract_iq)()
-    if offset is None and count is None:
+    if offset == 0 and count is None:
         parent = loader.load(source, strict=strict, dtype=dtype)
-    elif offset is None or count is None:
-        raise ValueError("offset and count must be given together")
     elif np.dtype(dtype) != np.dtype(np.complex64):
         raise ValueError("a window of samples is decoded as complex64 only")
+    elif count is None:
+        # The chunk reader needs a count and moves a window that reaches past the end
+        # back into the file. "To the end" therefore reads the file and cuts it here.
+        parent = loader.load_in_chunks(source, sys.maxsize, 0, strict=strict)
+        storage = parent.storages[0]
+        storage.data = storage.data[offset:]
     else:
         parent = loader.load_in_chunks(source, count, offset, strict=strict)
     fmt = "wv" if len(parent.storages) == 1 else "wvs"

@@ -351,18 +351,79 @@ def test_decode_window_is_a_slice_of_the_full_decode():
     np.testing.assert_array_equal(window.iq, full.iq[100:150])
 
 
-@pytest.mark.parametrize("options", [{"offset": 3}, {"count": 3}])
-def test_decode_window_needs_offset_and_count_together(options):
-    with pytest.raises(ValueError, match="offset and count"):
-        _model.decode(GOLDENS / "single.wv", **options)
+def test_decode_count_alone_reads_from_the_start():
+    path = GOLDENS / "single.wv"
+    legacy = wv.Load().load_in_chunks(str(path), 7, 0).storages[0]
+    result = _model.decode(path, count=7)
+    np.testing.assert_array_equal(result.iq, legacy.data)
+    assert len(result.iq) == 7
+
+
+@pytest.mark.parametrize("offset", [1, 100, 2047, 2048, 5000])
+def test_decode_offset_alone_reads_to_the_end(offset):
+    full = _model.decode(GOLDENS / "single.wv")
+    result = _model.decode(GOLDENS / "single.wv", offset=offset)
+    assert type(result) is Waveform
+    np.testing.assert_array_equal(result.iq, full.iq[offset:])
+    assert result.clock == full.clock
+    # The chunk reader leaves out the encryption flag, as before.
+    assert result.meta == {k: v for k, v in full.meta.items() if k != "encryption_flag"}
+
+
+def test_decode_offset_alone_equals_the_chunk_load_of_the_rest():
+    path = GOLDENS / "single_odd.wv"
+    legacy = wv.Load().load_in_chunks(str(path), 1001 - 10, 10).storages[0]
+    np.testing.assert_array_equal(_model.decode(path, offset=10).iq, legacy.data)
+
+
+def test_decode_window_with_none_values_is_the_full_decode():
+    full = _model.decode(GOLDENS / "single.wv")
+    same = _model.decode(GOLDENS / "single.wv", offset=None, count=None)
+    np.testing.assert_array_equal(same.iq, full.iq)
+
+
+def test_decode_window_accepts_numpy_integers():
+    full = _model.decode(GOLDENS / "single.wv")
+    window = _model.decode(GOLDENS / "single.wv", offset=np.int32(4), count=np.uint8(6))
+    np.testing.assert_array_equal(window.iq, full.iq[4:10])
 
 
 @pytest.mark.parametrize(
-    "options", [{"offset": -1, "count": 3}, {"offset": 0, "count": -1}]
+    "options",
+    [
+        {"offset": -1, "count": 3},
+        {"offset": 0, "count": -1},
+        {"offset": -1},
+        {"count": -1},
+    ],
 )
 def test_decode_window_rejects_negative_values(options):
     with pytest.raises(ValueError, match="negative"):
         _model.decode(GOLDENS / "single.wv", **options)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"offset": 1.0},
+        {"count": 2.0},
+        {"offset": True},
+        {"count": False},
+        {"offset": np.bool_(True)},
+        {"offset": "1"},
+    ],
+    ids=repr,
+)
+def test_decode_window_rejects_values_that_are_not_integers(options):
+    with pytest.raises(TypeError, match="offset|count"):
+        _model.decode(GOLDENS / "single.wv", **options)
+
+
+def test_decode_window_is_checked_before_the_file_is_read():
+    with pytest.raises(TypeError, match="offset"):
+        _model.decode("no/such/file.wv", offset=1.5)
+    with pytest.raises(ValueError, match="count"):
+        _model.decode("no/such/file.wv", count=-1)
 
 
 def test_decode_window_is_complex64_only():
