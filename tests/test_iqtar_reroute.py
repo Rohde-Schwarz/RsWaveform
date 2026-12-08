@@ -17,7 +17,7 @@ import io
 import tarfile
 import warnings
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -80,10 +80,26 @@ def _one(data: Any = _DEFAULT, **meta: Any) -> ParentStorage:
     return _parent(_storage(_c64() if data is _DEFAULT else data, **meta))
 
 
+_DIGEST_ZONE = timezone(timedelta(hours=1))
+_real_archive_mtime = _model._archive_mtime
+
+
+def _zoned_archive_mtime(moment: datetime) -> int:
+    """Read naive dates in a fixed zone so that digests do not depend on the host."""
+    return _real_archive_mtime(moment.replace(tzinfo=_DIGEST_ZONE))
+
+
 def _digest(parent: ParentStorage, *args: Any, **kwargs: Any) -> str:
-    """Return the SHA-1 of the saved stream; the writer name carries a fixed version."""
+    """Return the SHA-1 of the saved stream.
+
+    The writer name carries a fixed version and the tar header time of a naive date
+    is read in a fixed zone, so that the result is the same on every host.
+    """
     buffer = io.BytesIO()
-    with mock.patch.object(RsWaveform, "__version__", "0+test"):
+    with (
+        mock.patch.object(RsWaveform, "__version__", "0+test"),
+        mock.patch.object(_model, "_archive_mtime", _zoned_archive_mtime),
+    ):
         iqtar.Save().save(buffer, parent, *args, **kwargs)
     return hashlib.sha1(buffer.getvalue(), usedforsecurity=False).hexdigest()
 
