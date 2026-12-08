@@ -19,7 +19,7 @@ from ..formats.int16_iq import (
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.storage import Storage
 from ..utility.samples import require_one_dimensional
-from .save import Save
+from . import _encode
 
 _RESERVE_EXTRA = 128
 
@@ -67,7 +67,7 @@ class WvWriter:
     ) -> None:
         """Open `file` and prepare the header; `clock` is mandatory.
 
-        `gain` and the deprecated `scale` follow :meth:`Save.save`.
+        `gain` and the deprecated `scale` follow :meth:`RsWaveform.wv.Save.save`.
         """
         if not meta.get("clock"):
             raise ValueError("Clock is a mandatory parameter!")
@@ -123,17 +123,17 @@ class WvWriter:
             return False
 
     def _level_known(self) -> bool:
-        rms, peak = Save._level_offs_from_meta(self._storage.meta)
+        rms, peak = _encode._level_offs_from_meta(self._storage.meta)
         return rms is not None and peak is not None
 
     def _header(self, samples: int, payload_bytes: int) -> bytes:
         storage = self._storage
         storage.data = _Sized(samples)  # ty: ignore[invalid-assignment]
         with io.BytesIO() as header:
-            Save._write_common_header(
+            _encode._write_common_header(
                 header, self._parent, storage, level=self._level_known()
             )
-            Save._write_marker(header, storage)
+            _encode._write_marker(header, storage)
             return header.getvalue()
 
     def _build(self, samples: int, payload_bytes: int) -> bytes:

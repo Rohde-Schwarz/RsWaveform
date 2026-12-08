@@ -162,15 +162,13 @@ def test_write_many_error_is_a_package_error_and_value_error():
 
 
 def test_failed_item_leaves_no_partial_file(tmp_path, monkeypatch):
-    from RsWaveform.wv import save as save_module
+    from RsWaveform.wv import _encode as encode_module
 
     def broken_payload(file, view, encryption_flag=False):
         file.write(b"{WAVEFORM-")
         raise OSError("disk full")
 
-    monkeypatch.setattr(
-        save_module.Save, "_write_waveform", staticmethod(broken_payload)
-    )
+    monkeypatch.setattr(encode_module, "_write_waveform", broken_payload)
     path = tmp_path / "half.wv"
     with pytest.raises(RsWaveform.WriteManyError):
         RsWaveform.write_many([(path, _item(_iq()))])
