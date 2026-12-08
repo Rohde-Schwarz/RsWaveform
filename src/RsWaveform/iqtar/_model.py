@@ -35,7 +35,7 @@ from .._window import checked_window
 from ..errors import IqTarParseError, IqTarSpecWarning
 from ..legacy.meta.defaults import META_IQTAR_DEFAULTS
 from ..model.meta_types import IqTarMeta
-from ..model.multi import MultiChannelWaveform
+from ..model.multi import MultiChannelWaveform, _merge_meta
 from ..model.waveform import Waveform
 from ..utility.file_handling import read_file_handle_tar
 from .load import _LEGACY_WRITER_NAME, Load, _report
@@ -44,6 +44,16 @@ from .save import Save, _scaling_factor_text
 __all__ = ["ADAPTER", "decode", "encode", "read_meta"]
 
 _Window = tuple[int, int | None]
+
+# The metadata keys of the model that the saver writes into the file.
+_WRITTEN_KEYS = (
+    "comment",
+    "date",
+    "name",
+    "datatype",
+    "center_frequency",
+    "full_scale_volts",
+)
 
 
 def decode(
@@ -158,7 +168,8 @@ def encode(
     The metadata keys that the file holds are those of the legacy ``Save``:
     ``comment``, ``date``, ``name``, ``datatype`` and ``center_frequency``. The clock
     is ``waveform.clock``, not a ``clock`` key. If no ``date`` is set, the time of the
-    call is used.
+    call is used. Other keys are ignored, as the legacy ``Save`` ignores them. This
+    includes the legacy name ``scalingfactor``: use ``full_scale_volts``.
 
     ``ScalingFactor``, the full-scale voltage, is ``scale`` if it is given, else the
     ``full_scale_volts`` metadata, else 1. A loader multiplies the samples by it.
@@ -182,7 +193,7 @@ def encode(
             ``meta_to_legacy``).
     """
     ADAPTER.check_accepts(waveform)
-    view = legacy_view(waveform)
+    view = legacy_view(_written_keys_only(waveform))
     declared = view.storages[0].meta.get("scalingfactor")
     if scale is None:
         scale = 1 if declared is None else declared
@@ -197,6 +208,27 @@ ADAPTER = FormatAdapter(
     encode=encode,
     read_meta=read_meta,
 )
+
+
+def _written_keys_only(
+    waveform: Waveform | MultiChannelWaveform,
+) -> Waveform | MultiChannelWaveform:
+    """Return ``waveform`` with only the metadata keys that the file holds.
+
+    The saver reads the merged file and first-channel metadata, so that is all that is
+    kept, on the first channel. Other keys are dropped before the typed-meta mapping,
+    which refuses or rewrites keys of other formats (for example a malformed
+    ``level_offs``) that the iq.tar saver ignores.
+    """
+    first = waveform.parts()[0]
+    file_meta = waveform.meta if isinstance(waveform, MultiChannelWaveform) else {}
+    merged = _merge_meta(file_meta, first.meta)
+    kept = {key: merged[key] for key in _WRITTEN_KEYS if key in merged}
+    if isinstance(waveform, Waveform):
+        return Waveform(waveform.iq, waveform.clock, typing.cast(IqTarMeta, kept))
+    parts = [Waveform(part.iq, part.clock) for part in waveform.parts()]
+    parts[0].meta = typing.cast(IqTarMeta, kept)
+    return MultiChannelWaveform(parts, {})
 
 
 def _window(offset: object, count: object) -> _Window | None:

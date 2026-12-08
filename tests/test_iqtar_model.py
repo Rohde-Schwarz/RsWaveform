@@ -293,3 +293,34 @@ def test_a_window_past_the_end_is_clamped_without_reading_more_than_the_file_has
     assert len(decode(DATA / "dummy.iq.tar", count=huge).iq) == 2
     assert len(decode(DATA / "dummy.iq.tar", offset=huge).iq) == 0
     assert len(decode(DATA / "dummy.iq.tar", offset=1, count=huge).iq) == 1
+
+
+# Keys of other formats that the typed-meta mapping refuses or rewrites. The iq.tar
+# saver never reads them, so they must neither fail a save nor change its bytes.
+_FOREIGN_KEYS = [
+    {"level_offs": "not numbers"},
+    {"marker_mode": "RESTART"},
+    {"marker_mode": {9: "x"}},
+    {"rms": 1.0, "level_offs": (2.0, 3.0)},
+    {"scalingfactor": 4.0},
+    {"unknown_tags": [("A", b"b")], "type": ("SMU-WV", 0)},
+]
+
+
+@pytest.mark.parametrize("foreign", _FOREIGN_KEYS, ids=lambda f: next(iter(f)))
+@pytest.mark.parametrize("as_channels", [1, 2])
+def test_keys_of_other_formats_do_not_change_or_fail_a_save(foreign, as_channels):
+    iq = np.arange(4, dtype=np.complex64)
+    own: Any = {"date": FIXED_DATE, "comment": "c", "full_scale_volts": 2.0}
+    merged: Any = {**own, **foreign}
+
+    def build(meta: Any) -> Any:
+        if as_channels == 1:
+            return Waveform(iq, 1e6, meta)
+        return MultiChannelWaveform([Waveform(iq, 1e6), Waveform(iq, 1e6)], meta)
+
+    plain, with_foreign = io.BytesIO(), io.BytesIO()
+    encode(plain, build(own))
+    encode(with_foreign, build(merged))
+
+    assert with_foreign.getvalue() == plain.getvalue()
