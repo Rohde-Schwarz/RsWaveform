@@ -41,6 +41,22 @@
   legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
   or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
   objects are built through the typed-meta mapping.
+- Internal iq.tar adapter `RsWaveform.iqtar._model`, not registered and not used by
+  `iqtar.Load` and `iqtar.Save` yet: `decode` reads a `Waveform` or a
+  `MultiChannelWaveform` (with an `offset`/`count` window for one channel), `encode`
+  writes either, and `read_meta` reads the metadata only. The bytes equal those of the
+  legacy saver for the same content, and the `ScalingFactor` is the `full_scale_volts`
+  metadata (or the `scale` argument of `encode`). The window uses the shared `offset` and
+  `count` rule: a `bool` is rejected with `TypeError`, whereas the unchanged
+  `load_in_chunks` reads `True` as 1. A value too large for a file position raises
+  `ValueError` that names it, and a window past the end of the data is shorter. A file
+  whose `Clock` is zero or negative does not load through the adapter, because a
+  `Waveform` needs a clock above zero; the existing loader still accepts it. `encode`
+  reads only the keys that the file holds and ignores all others, as the existing saver
+  does, so keys of other formats cannot fail a save; the legacy name `scalingfactor` is
+  not read, only `full_scale_volts`. A `bool` for `full_scale_volts` or `scale` raises
+  `TypeError` (the existing saver writes `True` as 1 V); a numeric text such as `"2"` is
+  still accepted, as in the existing saver.
 - Internal iqw and npz format adapters (`RsWaveform.iqw._model`, `RsWaveform.npz._model`),
   not used by other code yet. They read and write the typed model: iqw takes a
   `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.
