@@ -41,6 +41,27 @@
   legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
   or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
   objects are built through the typed-meta mapping.
+- Internal iqw and npz format adapters (`RsWaveform.iqw._model`, `RsWaveform.npz._model`),
+  not used by other code yet. They read and write the typed model: iqw takes a
+  `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.
+  They produce the same bytes and values as the existing `iqw` and `npz` loaders and
+  savers, and reject a wrong type with a `TypeError` that names the accepted types. The
+  npz adapter raises `ValueError` for an entry that it cannot read and names its index;
+  `decode_entries` reports every entry by its index instead. Files whose stored clock
+  is 0 or null do not load through the adapter, because a `Waveform` needs a finite
+  clock above zero; the existing loader still accepts them. For such an entry (also
+  one with two-dimensional samples), `decode_entries` keeps the samples and metadata
+  as stored in the `stored` field of its result, and for an entry that the existing
+  loader skips it gives the `warning` text that the loader logs, and every entry
+  without samples has a `SkipReason` code in `reason`. A split entry whose `i` or `q`
+  array holds no numbers (object, text or datetime) is a different case: the existing
+  loader raises `TypeError` there, while the adapter skips the entry with the code
+  `NOT_NUMBERS`, logs nothing, and raises `ValueError` from `decode` and `read_meta`.
+  A caller that wants the existing behavior raises `TypeError` for that code.
+  The npz adapter stores metadata keys as they are and renames none. The shared
+  `offset` and `count` rule accepts None for either value and rejects a `bool` or a
+  negative number. The iqw adapter raises `ValueError` that names the argument for an
+  `offset` or `count` that is too large for a file position.
 
 #### Changed
 
