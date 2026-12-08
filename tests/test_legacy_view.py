@@ -8,6 +8,7 @@ the typed-meta mapping. The file metadata of a collection is merged into every p
 the clock of the storage.
 """
 
+import gc
 import re
 import tracemalloc
 from datetime import datetime
@@ -428,11 +429,17 @@ def test_the_storages_have_the_same_attributes_as_new_legacy_objects():
 
 
 def _peak_bytes(build) -> int:
-    """Return the peak of newly traced memory while ``build()`` runs."""
-    if tracemalloc.is_tracing():
-        pytest.skip("tracemalloc is already running")
+    """Return the peak of newly traced memory while ``build()`` runs.
+
+    Only the difference to the traced memory before the call counts, so the helper
+    also works when ``tracemalloc`` is already running, for example with
+    ``python -X tracemalloc``. It stops ``tracemalloc`` only if it started it.
+    """
     build()  # warm up lazy imports and caches
-    tracemalloc.start()
+    gc.collect()
+    started_here = not tracemalloc.is_tracing()
+    if started_here:
+        tracemalloc.start()
     try:
         tracemalloc.reset_peak()
         before = tracemalloc.get_traced_memory()[0]
@@ -440,7 +447,8 @@ def _peak_bytes(build) -> int:
         peak = tracemalloc.get_traced_memory()[1] - before
         del result
     finally:
-        tracemalloc.stop()
+        if started_here:
+            tracemalloc.stop()
     return peak
 
 
