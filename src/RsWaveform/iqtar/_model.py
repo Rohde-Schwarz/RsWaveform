@@ -88,11 +88,19 @@ def decode(
         number announced in the file.
 
     Raises:
-        IqTarParseError: If the archive or its XML is damaged, or if a spec deviation
-            occurs in ``strict`` mode. A ``Clock`` that is not above zero always
-            raises it, because a waveform cannot hold such a clock.
-        ValueError: If ``offset`` or ``count`` is negative, or if a window is read
-            from a file with several channels.
+        IqTarParseError: If the XML or the archive structure is damaged (for example
+            a missing data member), or if a spec deviation occurs in ``strict`` mode.
+            A ``Clock`` that is not above zero always raises it, because a waveform
+            cannot hold such a clock.
+        tarfile.ReadError: If the input is not a tar archive. This is inherited from
+            the legacy ``Load``, which raises it too.
+        TypeError: If ``offset`` or ``count`` is a ``bool``, a float, a string or
+            another value that is not an integer or ``None``.
+        ValueError: If ``offset`` or ``count`` is negative, or too large for a file
+            position (more than ``sys.maxsize`` bytes), or if a window is read from a
+            file with several channels. numpy raises it as well if the data member
+            holds a number of bytes that is not a multiple of the sample size, as
+            with the legacy ``Load``.
     """
     window = _window(offset, count)
     with read_file_handle_tar(source) as tar:
@@ -146,6 +154,8 @@ def read_meta(source: str | typing.IO | Path, *, strict: bool = False) -> IqTarM
     Raises:
         IqTarParseError: If the archive or its XML is damaged, or if a spec deviation
             occurs in ``strict`` mode.
+        tarfile.ReadError: If the input is not a tar archive (as in the legacy
+            ``Load``).
     """
     with read_file_handle_tar(source) as tar:
         xml = Load._read_xml(tar)

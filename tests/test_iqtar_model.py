@@ -291,6 +291,28 @@ def test_a_window_value_beyond_a_file_position_is_a_value_error_naming_it(name):
         decode(DATA / "dummy.iq.tar", **{name: 2**70})
 
 
+@pytest.mark.parametrize("reader", [decode, read_meta], ids=["decode", "read_meta"])
+def test_input_that_is_not_a_tar_archive_raises_the_tarfile_error(reader):
+    # Inherited from the legacy loader, which raises the same error.
+    with pytest.raises(tarfile.ReadError):
+        reader(io.BytesIO(b"not a tar archive"))
+    with pytest.raises(tarfile.ReadError):
+        iqtar.Load().load(io.BytesIO(b"not a tar archive"))
+
+
+@pytest.mark.parametrize("window", [{}, {"offset": 0}])
+def test_a_data_member_of_a_partial_sample_raises_the_numpy_error(window):
+    # 13 bytes are not a whole number of complex float32 samples. The legacy loader
+    # raises the same numpy error.
+    archive = _archive(_FILE_DEFAULT_ORDER.format(name="x"), data=b"\0" * 13)
+
+    with pytest.raises(ValueError, match="multiple of element size"):
+        decode(archive, **window)
+    archive.seek(0)
+    with pytest.raises(ValueError, match="multiple of element size"):
+        iqtar.Load().load(archive)
+
+
 @pytest.mark.parametrize("name", ["offset", "count"])
 def test_the_position_limit_is_counted_in_bytes_of_the_sample_layout(name):
     # A complex float32 sample takes 8 bytes: the first count of samples whose bytes
