@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -21,12 +22,15 @@ from RsWaveform.wv.save import Save
 SAMPLES = np.array([0.8 + 0.6j, -0.2 + 0.1j, 0.5 - 0.5j, 0.0 + 0.3j], np.complex64)
 GAIN = 0.5
 TOLERANCE = 1e-5  # the levels are written with six decimals
+# Every saved waveform carries this DATE. Without it a save takes the wall clock,
+# and two saves that cross a second boundary write different bytes.
+FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)
 
 
 def _segment(samples: np.ndarray = SAMPLES, **meta) -> Storage:
     storage = Storage()
     storage.data = samples
-    storage.meta.update({"clock": 1e6, **meta})
+    storage.meta.update({"clock": 1e6, "date": FIXED_DATE, **meta})
     return storage
 
 
@@ -86,7 +90,7 @@ def test_caller_given_levels_are_not_shifted_by_gain():
 
 def test_stream_writer_levels_match_the_one_shot_save_with_gain(tmp_path):
     path = tmp_path / "gain.wv"
-    with WvWriter(str(path), clock=1e6, gain=GAIN) as writer:
+    with WvWriter(str(path), clock=1e6, gain=GAIN, date=FIXED_DATE) as writer:
         writer.write(SAMPLES[:2])
         writer.write(SAMPLES[2:])
     streamed = _tag_values(path.read_bytes(), b"LEVEL OFFS")
@@ -96,7 +100,7 @@ def test_stream_writer_levels_match_the_one_shot_save_with_gain(tmp_path):
 
 def test_stream_writer_without_gain_keeps_the_full_scale_levels(tmp_path):
     path = tmp_path / "full.wv"
-    with WvWriter(str(path), clock=1e6) as writer:
+    with WvWriter(str(path), clock=1e6, date=FIXED_DATE) as writer:
         writer.write(SAMPLES)
     offset, peak = _tag_values(path.read_bytes(), b"LEVEL OFFS")
     assert peak == pytest.approx(-calculate_peak(SAMPLES), abs=TOLERANCE)
@@ -104,7 +108,7 @@ def test_stream_writer_without_gain_keeps_the_full_scale_levels(tmp_path):
 
 
 def test_write_many_levels_follow_the_gain(tmp_path):
-    item: WaveformItem = {"data": SAMPLES, "meta": {"clock": 1e6}}
+    item: WaveformItem = {"data": SAMPLES, "meta": {"clock": 1e6, "date": FIXED_DATE}}
     write_many([(tmp_path / "many.wv", item)], gain=GAIN)
     _, peak = _tag_values((tmp_path / "many.wv").read_bytes(), b"LEVEL OFFS")
     assert peak == pytest.approx(-calculate_peak(SAMPLES * GAIN), abs=TOLERANCE)
@@ -114,6 +118,7 @@ def test_instance_save_with_gain_writes_shifted_levels():
     instance = RsWaveform()
     instance.data[0] = SAMPLES
     instance.meta[0]["clock"] = 1e6
+    instance.meta[0]["date"] = FIXED_DATE
     buf = io.BytesIO()
     instance.save(buf, gain=GAIN)
     _, peak = _tag_values(buf.getvalue(), b"LEVEL OFFS")
