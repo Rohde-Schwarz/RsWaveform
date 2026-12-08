@@ -78,6 +78,27 @@
   `offset` and `count` rule accepts None for either value and rejects a `bool` or a
   negative number. The iqw adapter raises `ValueError` that names the argument for an
   `offset` or `count` that is too large for a file position.
+- Internal wv format adapter (`RsWaveform.wv._model`), not used by other code yet. It
+  reads a wv file into a `Waveform` (one segment) or a `MultiSegmentWaveform`, and
+  writes either. It runs the existing `wv.Load` and `wv.Save`, so samples and bytes are
+  the same as with the existing classes for every option (`gain`, `scale`, `rounding`,
+  `dtype`, `strict`, `offset` and `count`), and the payload codec of an encrypted file
+  is looked up through `get_codec` on every call. The `extract_iq` and `prepare_data`
+  hooks replace the payload decode and encode like an override of
+  `Load._extract_iq` and `Save._prepare_data`. Differences from the existing classes:
+  a file whose CLOCK is not a finite number above zero raises `WvParseError`, because a
+  `Waveform` needs a valid clock (the existing loader accepts it); the clock is
+  `Waveform.clock` and not in `meta`; in a multi-segment file the keys of the whole file
+  are the metadata of the collection. `offset` and `count` follow the shared window
+  rule: None means 0 and "to the end", and a `bool` or a float is rejected with
+  `TypeError`, which the existing `load_in_chunks` accepted (`True` as 1, a float
+  offset such as `1.0`). An `offset` without a `count` is allowed: the adapter decodes
+  the whole file with `Load.load` and cuts the first `offset` samples, so the metadata
+  (`control_list`, `encryption_flag`) is that of the full decode and a `complex128` or
+  an encrypted file works. A window with a `count` is decoded as `complex64` only, for
+  a file with one segment that is not encrypted, as in `load_in_chunks`. An
+  `extract_iq` hook must return a one-dimensional complex numpy array; the existing
+  `Load` accepted any return value.
 
 #### Changed
 
