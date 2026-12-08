@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io  # noqa: F401 - a name of the 0.6.0 root namespace
 import typing
 import warnings
 from importlib.metadata import PackageNotFoundError, version
@@ -44,6 +43,7 @@ from .errors import (
     WvParseError,
     WvSpecWarning,
 )
+from .io import load, save
 from .legacy import (  # noqa: F401
     IndexedAccessor,
     IqTar,
@@ -57,6 +57,9 @@ from .legacy import (  # noqa: F401
 )
 from .legacy.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS  # noqa: F401
 from .legacy.rswaveform import _KNOWN_META_KEYS  # noqa: F401
+from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from .model.protocol import WaveformLike
+from .model.waveform import Waveform
 from .utility.dsp import (
     calculate_par,
     calculate_peak,
@@ -65,6 +68,12 @@ from .utility.dsp import (
     normalize,
 )
 from .wv.writer import WvWriter
+
+# The import of the submodule .io above binds the name `io` of this package to it.
+# The root namespace of 0.6.0 has the standard library module under that name, so it
+# is bound again here.
+# isort: split
+import io  # noqa: F401
 
 __version__ = "unknown"
 try:
@@ -125,6 +134,12 @@ __all__ = [
     "CodecNotFoundError",
     "WvSpecWarning",
     "IqTarSpecWarning",
+    "load",
+    "save",
+    "Waveform",
+    "MultiSegmentWaveform",
+    "MultiChannelWaveform",
+    "WaveformLike",
 ]
 
 # The legacy classes read these names from their own module now. In 0.6.0 they read

@@ -1,9 +1,10 @@
 """One waveform segment, the common case of the lean model (ADR 0001).
 
 ``Waveform`` holds decoded samples, the sample rate and the metadata of one segment.
-It does no file I/O. Its checks are the invariants that ADR 0001 names: ``iq`` is a
-1-D complex array and ``clock`` is finite and greater than zero. The array is kept
-without a copy, so a change to the caller's array is visible in the waveform.
+Its checks are the invariants that ADR 0001 names: ``iq`` is a 1-D complex array and
+``clock`` is finite and greater than zero. The array is kept without a copy, so a
+change to the caller's array is visible in the waveform. The class holds no file
+logic: ``load`` and ``save`` call ``RsWaveform.load`` and ``RsWaveform.save``.
 """
 
 import math
@@ -13,7 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from typing_extensions import Self
 
+from .._types import PathOrStream
 from ._equality import _same_array, _same_clock, _same_meta
 from .meta_types import WaveformMeta
 
@@ -107,6 +110,62 @@ class Waveform:
         part per segment or channel.
         """
         return (self,)
+
+    @classmethod
+    def load(
+        cls,
+        source: PathOrStream,
+        *,
+        format: str | None = None,
+        offset: int | None = None,
+        count: int | None = None,
+        **options: Any,
+    ) -> Self:
+        """Load a file that holds one waveform.
+
+        The result is an instance of the class that is called. A file that holds
+        several segments or channels raises ``RsWaveformError`` with a hint to
+        ``MultiSegmentWaveform.load`` or ``MultiChannelWaveform.load``.
+
+        Args:
+            source: A path or a binary stream.
+            format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
+                from the suffix of a path; a stream needs it.
+            offset: The number of samples to skip. ``None`` means 0.
+            count: The number of samples to read after ``offset``. ``None`` means all.
+            **options: Options of the format, such as ``dtype``, ``strict`` or
+                ``clock`` (iqw).
+
+        Returns:
+            The waveform.
+
+        Raises:
+            RsWaveformError: If the file holds several parts.
+
+        See ``RsWaveform.load`` for the other errors and for the options.
+        """
+        from ..io import load
+
+        return load(
+            source, as_type=cls, format=format, offset=offset, count=count, **options
+        )
+
+    def save(
+        self, target: PathOrStream, *, format: str | None = None, **options: Any
+    ) -> None:
+        """Save the waveform to a file.
+
+        Args:
+            target: A path or a binary stream. A path is written atomically.
+            format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
+                from the suffix of a path; a stream needs it.
+            **options: Options of the format, such as ``gain`` (wv).
+
+        See ``RsWaveform.save`` for the errors and for the options.
+        """
+        from ..io import save
+
+        save(self, target, format=format, **options)
 
     def __repr__(self) -> str:
         """Show the dtype and shape of the samples, not the samples themselves."""

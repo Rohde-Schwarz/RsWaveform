@@ -79,9 +79,19 @@ class TestWaveformLikeRuntime:
     def test_unrelated_objects_are_not_instances(self, other):
         assert not isinstance(other, WaveformLike)
 
-    def test_any_object_with_parts_satisfies_the_protocol(self):
+    def test_any_object_with_parts_and_save_satisfies_the_protocol(self):
         class Duck:
             def parts(self):
                 return (_waveform(),)
 
+            def save(self, target, **options):
+                raise NotImplementedError
+
         assert isinstance(Duck(), WaveformLike)
+
+    def test_an_object_with_parts_but_no_save_does_not_satisfy_the_protocol(self):
+        class OnlyParts:
+            def parts(self):
+                return (_waveform(),)
+
+        assert not isinstance(OnlyParts(), WaveformLike)

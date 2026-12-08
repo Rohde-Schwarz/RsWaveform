@@ -31,7 +31,7 @@ holds unchanged:
   waveform. The metadata mapping itself is a copy: a key that the hook adds or removes
   does not reach the waveform.
 
-The module is private. The public API does not use it yet.
+The module is private. ``RsWaveform.load`` and ``RsWaveform.save`` call it.
 """
 
 from __future__ import annotations

@@ -22,3 +22,97 @@ PUBLIC_ERRORS = [
 def test_error_class_is_exported_from_package_root(name):
     assert name in RsWaveform.__all__
     assert getattr(RsWaveform, name) is getattr(errors, name)
+
+
+NEW_NAMES = [
+    "load",
+    "save",
+    "Waveform",
+    "MultiSegmentWaveform",
+    "MultiChannelWaveform",
+    "WaveformLike",
+]
+
+# The names of the root namespace before load and save were added.
+EXISTING_NAMES = [
+    "RsWaveform",
+    "Iqw",
+    "IqTar",
+    "load_interface",
+    "save_interface",
+    "calculate_par",
+    "calculate_peak",
+    "calculate_rms",
+    "normalize",
+    "convert_to_db",
+    "convert",
+    "write_many",
+    "read_many",
+    "WaveformItem",
+    "WvWriter",
+    *PUBLIC_ERRORS,
+    "ReadManyError",
+    "BulkError",
+]
+
+
+@pytest.mark.parametrize("name", NEW_NAMES)
+def test_new_name_is_exported_from_package_root(name):
+    assert name in RsWaveform.__all__
+    assert hasattr(RsWaveform, name)
+
+
+@pytest.mark.parametrize("name", EXISTING_NAMES)
+def test_existing_name_is_still_exported(name):
+    assert name in RsWaveform.__all__
+    assert hasattr(RsWaveform, name)
+
+
+def test_new_names_are_the_model_objects():
+    from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
+    from RsWaveform.model.protocol import WaveformLike
+    from RsWaveform.model.waveform import Waveform
+
+    assert RsWaveform.Waveform is Waveform
+    assert RsWaveform.MultiSegmentWaveform is MultiSegmentWaveform
+    assert RsWaveform.MultiChannelWaveform is MultiChannelWaveform
+    assert RsWaveform.WaveformLike is WaveformLike
+
+
+def test_load_and_save_are_functions_of_the_io_module():
+    import importlib
+
+    module = importlib.import_module("RsWaveform.io")
+
+    assert RsWaveform.load is module.load
+    assert RsWaveform.save is module.save
+    assert callable(RsWaveform.load)
+    assert callable(RsWaveform.save)
+
+
+def test_all_has_no_duplicates_and_every_name_resolves():
+    assert len(RsWaveform.__all__) == len(set(RsWaveform.__all__))
+    for name in RsWaveform.__all__:
+        assert hasattr(RsWaveform, name), name
+
+
+def test_star_import_provides_the_new_names():
+    namespace: dict[str, object] = {}
+
+    exec("from RsWaveform import *", namespace)  # noqa: S102 - fixed statement
+
+    for name in NEW_NAMES:
+        assert namespace[name] is getattr(RsWaveform, name)
+
+
+def test_the_root_names_of_the_legacy_api_are_unchanged():
+    # A new name must not shadow an old one: these keep their meaning.
+    assert RsWaveform.RsWaveform is RsWaveform.legacy.RsWaveform
+    assert RsWaveform.Storage is RsWaveform.legacy.Storage
+    assert RsWaveform.ParentStorage is RsWaveform.legacy.ParentStorage
+    assert RsWaveform.io is __import__("io")
+
+
+def test_the_public_names_are_documented():
+    for name in NEW_NAMES:
+        assert getattr(RsWaveform, name).__doc__, name

@@ -4,17 +4,19 @@
 may differ in length and clock. ``MultiChannelWaveform`` holds parallel channels, as
 an iq.tar file does. Its channels must share one length and one clock.
 
-The collections do no file I/O. They keep the parts they are given, without copying
-them, and they check the rules of their type when they are built.
+The collections keep the parts they are given, without copying them, and they check the
+rules of their type when they are built. They hold no file logic: ``load`` and ``save``
+call ``RsWaveform.load`` and ``RsWaveform.save``.
 """
 
 import operator
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, SupportsIndex
+from typing import Any, SupportsIndex, cast
 
 from typing_extensions import Self
 
+from .._types import PathOrStream
 from ._equality import _same_clock, _same_meta
 from .meta_types import IqTarMeta, WvsMeta
 from .waveform import Waveform
@@ -117,6 +119,75 @@ class _WaveformCollection:
                 class (channel length or clock for ``MultiChannelWaveform``).
         """
         return cls(list(parts), {} if meta is None else meta)
+
+    @classmethod
+    def load(
+        cls,
+        source: PathOrStream,
+        *,
+        format: str | None = None,
+        offset: int | None = None,
+        count: int | None = None,
+        **options: Any,
+    ) -> Self:
+        """Load a file as this collection type.
+
+        The result is an instance of the class that is called. A file with one part
+        loads as a collection with one part, and the metadata of that part becomes
+        the metadata of the collection. A format that cannot hold the type raises
+        ``TypeError``: wv holds ``MultiSegmentWaveform``, iq.tar holds
+        ``MultiChannelWaveform``, npz holds both and iqw holds neither.
+
+        Args:
+            source: A path or a binary stream.
+            format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
+                from the suffix of a path; a stream needs it.
+            offset: The number of samples to skip in every part. ``None`` means 0.
+            count: The number of samples to read after ``offset``. ``None`` means all.
+            **options: Options of the format, such as ``dtype`` or ``strict``.
+
+        Returns:
+            The collection.
+
+        Raises:
+            TypeError: If the format cannot hold this type.
+            ValueError: For ``MultiChannelWaveform``, if the entries of an npz file
+                differ in length or clock.
+
+        See ``RsWaveform.load`` for the other errors and for the options.
+        """
+        from ..io import load
+
+        # ``cls`` is a subclass of one of the two concrete collections. The type
+        # checker only knows the private base class, which ``load`` does not name.
+        return load(
+            source,
+            as_type=cast("type[Any]", cls),
+            format=format,
+            offset=offset,
+            count=count,
+            **options,
+        )
+
+    def save(
+        self, target: PathOrStream, *, format: str | None = None, **options: Any
+    ) -> None:
+        """Save the collection to a file.
+
+        Args:
+            target: A path or a binary stream. A path is written atomically.
+            format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
+                from the suffix of a path; a stream needs it.
+            **options: Options of the format, such as ``gain`` (wv).
+
+        Raises:
+            TypeError: If the format cannot hold this type.
+
+        See ``RsWaveform.save`` for the other errors and for the options.
+        """
+        from ..io import save
+
+        save(cast("Any", self), target, format=format, **options)
 
     def parts(self) -> Sequence[Waveform]:
         """Return the parts in order, as stored: their metadata is not merged.

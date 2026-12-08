@@ -5,7 +5,9 @@ A ``FormatAdapter`` bundles the operations of one file format on the typed model
 ``read_meta`` reads the metadata alone. It also names the model types that the format
 can hold. The registry maps a format name to its adapter.
 
-This module is private and not used by the public API. It is separate from
+This module is private. ``RsWaveform.load`` and ``RsWaveform.save`` look an adapter up
+here first, and use the adapter of a format that ships with the package if the name is
+not registered. The package registers none of its own adapters. It is separate from
 ``conversion._FORMATS``, which maps a name to the legacy ``Load`` and ``Save``
 classes, and from ``codecs``, which holds payload codecs. Looking up a name that is
 not registered raises ``ValueError`` with the message of the ``_FORMATS`` lookup in

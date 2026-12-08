@@ -15,8 +15,9 @@ metadata. All metadata of an iq.tar file belongs to the whole file. It is the
 channels have empty metadata. Only the keys that the file holds are present: the
 default keys of the legacy ``Meta`` are not added.
 
-The module is internal. The package does not import it, and the legacy ``Load`` and
-``Save`` do not use it yet.
+The module is internal. ``RsWaveform.load`` and ``RsWaveform.save`` import it on first
+use. The package does not import it otherwise, and the legacy ``Load`` and ``Save`` do
+not use it yet.
 """
 
 from __future__ import annotations
