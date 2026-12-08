@@ -266,7 +266,8 @@ def _check_position(name: str, samples: int | None, sample_bytes: int) -> None:
 
     The clamp in `_read_payload` would make any such window an empty or shorter one.
     The error is kept for parity with the iqw adapter, which also refuses a window
-    value that is too large: a position that no file can hold is a mistake of the caller, not a window beyond the end of the data.
+    value that is too large: a position that no file can hold is a mistake of the
+    caller, not a window beyond the end of the data.
     """
     if samples is not None and samples * sample_bytes > sys.maxsize:
         raise ValueError(f"{name} {samples} is too large for a file position")
