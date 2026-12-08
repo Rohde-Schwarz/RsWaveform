@@ -35,6 +35,16 @@ from RsWaveform.utility.clock import DEFAULT_CLOCK_WARNING
 from RsWaveform.wv import _model
 
 from ._wvhelp import make_wv_from_codes, payload_codes
+from .test_legacy_contract import (
+    EncryptingSave,
+    KwargsSave,
+    RecordingLoad,
+    RoundingSave,
+    TagsOnlyLoad,
+    ThirdPartyLoad,
+    ThirdPartySave,
+    ZeroingSave,
+)
 
 DATA = Path(__file__).parent / "data"
 GOLDENS = Path(__file__).parent / "goldens"
@@ -155,6 +165,13 @@ def assert_same_meta(actual: dict[str, Any], legacy_meta: Any) -> None:
     probe = np.zeros(1, dtype=np.complex64)
     assert Waveform(probe, 1.0, meta_of(actual)) == Waveform(
         probe, 1.0, meta_of(expected_typed_meta(legacy_meta))
+    )
+
+
+def assert_same_typed_meta(actual: dict[str, Any], expected: dict[str, Any]) -> None:
+    probe = np.zeros(1, dtype=np.complex64)
+    assert Waveform(probe, 1.0, meta_of(actual)) == Waveform(
+        probe, 1.0, meta_of(expected)
     )
 
 
@@ -377,8 +394,47 @@ def test_decode_offset_alone_reads_to_the_end(offset):
     assert type(result) is Waveform
     np.testing.assert_array_equal(result.iq, full.iq[offset:])
     assert result.clock == full.clock
-    # The chunk reader leaves out the encryption flag, as before.
-    assert result.meta == {k: v for k, v in full.meta.items() if k != "encryption_flag"}
+    assert_same_typed_meta(result.meta, full.meta)
+
+
+@pytest.mark.parametrize("offset", [1, 4096, 100_000, 100_030, 200_000])
+def test_decode_offset_alone_cuts_a_file_of_more_than_one_chunk(offset):
+    path = DATA / "huge_dummy.wv"
+    full = decode_one(path)
+    assert len(full.iq) == 100_030
+    result = decode_one(path, offset=offset)
+    np.testing.assert_array_equal(result.iq, full.iq[offset:])
+    assert len(result.iq) == max(0, 100_030 - offset)
+    assert_same_typed_meta(result.meta, full.meta)
+
+
+def test_decode_offset_alone_keeps_the_control_list_and_the_encryption_flag():
+    full = decode_one(DATA / "dummy.wv")
+    assert full.meta["control_list"] is not None
+    assert "encryption_flag" in full.meta
+    result = decode_one(DATA / "dummy.wv", offset=10)
+    np.testing.assert_array_equal(result.iq, full.iq[10:])
+    assert_same_typed_meta(result.meta, full.meta)
+
+
+def test_decode_offset_alone_works_for_complex128():
+    waveform, _ = single_pair(count=300, dtype=np.complex128, comment="wide")
+    content = adapter_bytes(waveform)
+    full = decode_one(io.BytesIO(content), dtype=np.complex128)
+    result = decode_one(io.BytesIO(content), dtype=np.complex128, offset=100)
+    assert result.iq.dtype == np.complex128
+    np.testing.assert_array_equal(result.iq, full.iq[100:])
+    assert_same_typed_meta(result.meta, full.meta)
+
+
+def test_decode_offset_alone_works_for_an_encrypted_file(reverse_codec):
+    content, waveform = encrypted_file(comment="secret")
+    full = decode_one(io.BytesIO(content))
+    result = decode_one(io.BytesIO(content), offset=20)
+    np.testing.assert_array_equal(result.iq, full.iq[20:])
+    np.testing.assert_allclose(result.iq, waveform.iq[20:], atol=1 / 32767)
+    assert result.meta["encryption_flag"] is True
+    assert_same_typed_meta(result.meta, full.meta)
 
 
 def test_decode_offset_alone_equals_the_chunk_load_of_the_rest():
@@ -456,9 +512,10 @@ def test_decode_window_is_complex64_only():
     assert window.iq.dtype == np.complex64
 
 
-def test_decode_window_of_a_multi_segment_file_raises():
+@pytest.mark.parametrize("options", [{"offset": 0, "count": 10}, {"offset": 1}])
+def test_decode_window_of_a_multi_segment_file_raises(options):
     with pytest.raises(ValueError, match="multi segment"):
-        decode_one(DATA / "dummy_mwv.wv", offset=0, count=10)
+        _model.decode(DATA / "dummy_mwv.wv", **options)
 
 
 def test_decode_window_of_an_encrypted_file_raises(reverse_codec):
@@ -734,6 +791,15 @@ def test_file_and_part_meta_keeps_a_differing_or_missing_key_on_the_parts():
     ]
 
 
+def test_file_and_part_meta_keeps_a_key_with_the_value_none_on_the_parts_that_hold_it():
+    file_meta, parts = _model._file_and_part_meta([{"extra": None}, {}])
+    assert file_meta == {}
+    assert parts == [{"extra": None}, {}]
+    file_meta, parts = _model._file_and_part_meta([{"extra": None}, {"extra": None}])
+    assert file_meta == {"extra": None}
+    assert parts == [{}, {}]
+
+
 def test_file_and_part_meta_compares_arrays_and_nested_values_by_value():
     metas = [
         {"control_list": np.array([True, False]), "marker": {"a": [[1, 2]]}, "rms": 1},
@@ -839,6 +905,41 @@ def test_extract_iq_hook_equals_the_legacy_subclass_override():
     np.testing.assert_array_equal(result.iq, legacy.data)
 
 
+CONTRACT_LOADS = [ThirdPartyLoad, TagsOnlyLoad, RecordingLoad]
+CONTRACT_SAVES = [
+    ThirdPartySave,
+    KwargsSave,
+    RoundingSave,
+    ZeroingSave,
+    EncryptingSave,
+]
+
+
+@pytest.mark.parametrize("load_cls", CONTRACT_LOADS, ids=lambda cls: cls.__name__)
+def test_extract_iq_hook_equals_the_contract_load_subclass(load_cls):
+    path = GOLDENS / "single.wv"
+    legacy_loader, hook_loader = load_cls(), load_cls()
+    legacy = legacy_loader.load(str(path)).storages[0]
+    result = decode_one(path, extract_iq=hook_loader._extract_iq)
+    np.testing.assert_array_equal(result.iq, legacy.data)
+    assert result.clock == legacy.meta["clock"]
+    assert getattr(hook_loader, "seen", b"") == getattr(legacy_loader, "seen", b"")
+
+
+def test_extract_iq_hook_of_the_contract_gets_the_dtype_like_the_load_subclass():
+    path = GOLDENS / "single.wv"
+    legacy = ThirdPartyLoad().load(str(path), dtype=np.complex128).storages[0]
+    result = decode_one(
+        path, extract_iq=ThirdPartyLoad._extract_iq, dtype=np.complex128
+    )
+    assert result.iq.dtype == np.complex128
+    np.testing.assert_array_equal(result.iq, legacy.data)
+    with pytest.raises(TypeError):
+        TagsOnlyLoad().load(str(path), dtype=np.complex128)
+    with pytest.raises(TypeError):
+        decode_one(path, extract_iq=TagsOnlyLoad()._extract_iq, dtype=np.complex128)
+
+
 def test_extract_iq_hook_with_only_tags_works_for_the_default_dtype():
     calls: list[dict[str, Any]] = []
 
@@ -893,6 +994,31 @@ def test_extract_iq_hook_exceptions_propagate():
 
     with pytest.raises(RuntimeError, match="hook failed"):
         decode_one(GOLDENS / "single.wv", extract_iq=fail)
+
+
+@pytest.mark.parametrize(
+    ("result", "error", "message"),
+    [
+        (lambda: [0j] * 2048, TypeError, "numpy.ndarray"),
+        (lambda: np.zeros(2048, dtype=np.float32), TypeError, "complex"),
+        (lambda: np.zeros(2048, dtype=np.int16), TypeError, "complex"),
+        (lambda: np.zeros((2048, 1), dtype=np.complex64), ValueError, "1-D"),
+    ],
+    ids=["list", "float", "int", "two-dimensional"],
+)
+def test_extract_iq_hook_must_return_a_one_dimensional_complex_array(
+    result, error, message
+):
+    with pytest.raises(error, match=message):
+        decode_one(GOLDENS / "single.wv", extract_iq=lambda tags: result())
+
+
+def test_extract_iq_hook_may_return_complex128_for_the_default_dtype():
+    result = decode_one(
+        GOLDENS / "single.wv",
+        extract_iq=lambda tags: np.zeros(2048, dtype=np.complex128),
+    )
+    assert result.iq.dtype == np.complex128
 
 
 def test_decode_runs_the_codec_of_an_encrypted_file(reverse_codec):
@@ -1038,11 +1164,57 @@ def test_prepare_data_hook_equals_the_legacy_subclass_override():
     assert b"{WWAVEFORM-" in buffer.getvalue()
 
 
+@pytest.mark.parametrize("save_cls", CONTRACT_SAVES, ids=lambda cls: cls.__name__)
+@pytest.mark.parametrize(
+    "options", [{}, {"rounding": "half_even"}], ids=["plain", "even"]
+)
+def test_prepare_data_hook_equals_the_contract_save_subclass(save_cls, options):
+    waveform, _ = single_pair(comment="c", clock=2e6)
+    _, parent = single_pair(comment="c", clock=2e6)
+    legacy, adapter = io.BytesIO(), io.BytesIO()
+    outcomes = []
+    for write in (
+        lambda: save_cls().save(legacy, parent, **options),
+        lambda: _model.encode(
+            adapter, waveform, prepare_data=save_cls._prepare_data, **options
+        ),
+    ):
+        try:
+            write()
+            outcomes.append(None)
+        except TypeError as exc:
+            outcomes.append(type(exc))
+    assert outcomes[0] == outcomes[1]
+    if outcomes[0] is None:
+        assert adapter.getvalue() == legacy.getvalue()
+    else:
+        assert adapter.getvalue() == b""
+        assert save_cls is ThirdPartySave
+
+
 def test_prepare_data_hook_changes_to_the_storage_do_not_reach_the_model():
     waveform, _ = single_pair(comment="m")
     adapter_bytes(waveform, prepare_data=xor_hook)
     assert "encryption_flag" not in waveform.meta
     assert waveform.meta == {"comment": "m"}
+
+
+def test_prepare_data_hook_shares_the_samples_and_nested_values_with_the_model():
+    waveform, _ = single_pair(comment="s", marker={"list": [1, 2]})
+    before = waveform.iq.copy()
+
+    def hook(data, scale):
+        data.data *= 2
+        data.meta["marker"]["list"].append(3)
+        data.meta["added"] = "x"
+        del data.meta["comment"]
+        return wv.Save._prepare_data(data, scale)
+
+    adapter_bytes(waveform, prepare_data=hook)
+    np.testing.assert_array_equal(waveform.iq, 2 * before)
+    assert waveform.meta["marker"] == {"list": [1, 2, 3]}
+    assert waveform.meta["comment"] == "s"
+    assert "added" not in waveform.meta
 
 
 def test_prepare_data_override_skips_the_codec(reverse_codec):
@@ -1205,7 +1377,7 @@ def entry_points(monkeypatch):
     codecs.clear_codec_cache()
 
 
-@pytest.mark.parametrize("entry_name", ["WWAVEFORM", "scramble-plugin"])
+@pytest.mark.parametrize("entry_name", ["WWAVEFORM", "other-name"])
 def test_codec_from_an_entry_point_encrypts_and_decrypts_the_same(
     entry_points, entry_name
 ):
