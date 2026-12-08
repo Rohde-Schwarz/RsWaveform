@@ -40,15 +40,22 @@ def storages_of(
 ) -> ParentStorage:
     """Return the legacy ``ParentStorage`` view of a decoded file.
 
-    The view shares the samples of the model. The metadata of each storage gets the
-    default keys of the legacy ``Meta`` first, as the legacy loader always created it.
-    The filename is set for a text path only.
+    The view shares the samples of the model. The metadata of each storage is a legacy
+    ``Meta`` that has its default keys and the keys of the file in the order of the
+    file, as ``Meta(**keys)`` of the legacy loader built it. The order matters for
+    ``list(meta)``, ``repr``, pickles and the files that a conversion writes. The
+    filename is set for a text path only.
     """
     parent = legacy_view(waveform, filename=file if isinstance(file, str) else "")
+    # The view moves ``scalingfactor`` to the end; the file has it in its own place.
+    file_order = [
+        "scalingfactor" if key == "full_scale_volts" else key for key in waveform.meta
+    ]
     for storage in parent.storages:
-        meta = Meta()
-        meta.update(storage.meta.items())
-        storage.meta = meta
+        items = dict(storage.meta.items())
+        keys = {key: items.pop(key) for key in file_order if key in items}
+        keys.update(items)  # what the view adds, the clock
+        storage.meta = Meta(**keys)
     return parent
 
 

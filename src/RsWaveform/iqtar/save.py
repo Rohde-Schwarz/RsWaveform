@@ -117,6 +117,7 @@ class Save(SaveInterface):
             waveform,
             scale=float(scale),
             legacy_block_layout=legacy_block_layout,
+            _saver=self,
         )
 
     @staticmethod

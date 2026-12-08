@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import pickle
 import tarfile
 import warnings
+import zipfile
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,12 +28,14 @@ import numpy as np
 import pytest
 
 import RsWaveform
-from RsWaveform import iqtar
+from RsWaveform import iqtar, npz
+from RsWaveform.conversion import convert
 from RsWaveform.errors import IqTarParseError, IqTarSpecWarning
 from RsWaveform.iqtar import _model
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.legacy.meta import Meta
 from RsWaveform.legacy.meta.defaults import DefaultClock
+from RsWaveform.utility.file_handling import read_file_handle_tar
 
 DATA_DIR = Path(__file__).parent / "data"
 REFERENCE_FILES = (
@@ -86,7 +90,9 @@ _real_archive_mtime = _model._archive_mtime
 
 def _zoned_archive_mtime(moment: datetime) -> int:
     """Read naive dates in a fixed zone so that digests do not depend on the host."""
-    return _real_archive_mtime(moment.replace(tzinfo=_DIGEST_ZONE))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=_DIGEST_ZONE)
+    return _real_archive_mtime(moment)
 
 
 def _digest(parent: ParentStorage, *args: Any, **kwargs: Any) -> str:
@@ -741,3 +747,205 @@ def test_a_reference_file_loaded_and_saved_again_keeps_its_samples_and_header(
         np.testing.assert_array_equal(old.data, new.data)
         assert new.meta["clock"] == old.meta["clock"]
         assert new.meta["comment"] == old.meta["comment"]
+
+
+# --------------------------------------------------------------------------- #
+# The key order of the loaded metadata is the one of the 0.6 loader
+# --------------------------------------------------------------------------- #
+
+# The default keys of the legacy Meta first, then the keys of the file that are no
+# default, in the order in which the loader reads the XML.
+REFERENCE_KEY_ORDER = [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "scalingfactor",
+    "datatype",
+    "format",
+    "name",
+    "center_frequency",
+]
+
+
+def _file_style_meta(path: Path) -> Meta:
+    """Return the metadata as the 0.6 loader built it: ``Meta(**keys of the XML)``."""
+    loader = iqtar.Load()
+    with read_file_handle_tar(str(path)) as tar, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        keys = loader._extract_meta(loader._split_data_via_tags(loader._read_xml(tar)))
+    keys.pop("datafilename")
+    keys.pop("numberofchannels", None)
+    return Meta(**keys)
+
+
+def _npz_member(parent: ParentStorage, member: str) -> bytes:
+    buffer = io.BytesIO()
+    npz.Save().save(buffer, parent)
+    with zipfile.ZipFile(buffer) as archive:
+        return archive.read(member)
+
+
+@pytest.mark.parametrize("name", REFERENCE_FILES)
+def test_the_loaded_metadata_has_the_key_order_of_the_legacy_loader(name):
+    for storage in _load(str(DATA_DIR / name)).storages:
+        assert list(storage.meta) == REFERENCE_KEY_ORDER
+
+
+def test_the_chunk_of_a_file_has_the_key_order_of_the_legacy_loader():
+    parent = iqtar.Load().load_in_chunks(str(DATA_DIR / "dummy_huge.iq.tar"), 3, 5)
+    assert list(parent.storages[0].meta) == REFERENCE_KEY_ORDER
+
+
+@pytest.mark.parametrize("name", REFERENCE_FILES)
+def test_the_loaded_metadata_is_the_one_built_from_the_keys_of_the_file(name):
+    path = DATA_DIR / name
+    expected = _file_style_meta(path)
+    for storage in _load(str(path)).storages:
+        assert storage.meta == expected
+        assert repr(storage.meta) == repr(expected)
+        assert pickle.dumps(storage.meta) == pickle.dumps(expected)
+
+
+@pytest.mark.parametrize("name", ["dummy.iq.tar", "dummy_multi_channel.iq.tar"])
+def test_converting_a_reference_file_to_npz_writes_the_metadata_of_the_legacy_loader(
+    name, tmp_path
+):
+    path = DATA_DIR / name
+    target = tmp_path / "converted.npz"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        convert(str(path), str(target))
+    expected = _load(str(path))
+    for storage in expected.storages:
+        storage.meta = _file_style_meta(path)
+    with zipfile.ZipFile(target) as archive:
+        for index in range(expected.number_of_storages()):
+            member = f"meta_{index}.npy"
+            assert archive.read(member) == _npz_member(expected, member)
+
+
+# --------------------------------------------------------------------------- #
+# Subclasses of Load and Save keep control through their helpers
+# --------------------------------------------------------------------------- #
+
+
+class _CommentTagsLoad(iqtar.Load):
+    def _split_data_via_tags(self, content, strict=False):
+        tags = super()._split_data_via_tags(content, strict)
+        tags["comment"] = ["from the tags", None]
+        return tags
+
+
+class _ExtractingLoad(iqtar.Load):
+    def _extract_meta(self, tags, strict=False):
+        meta = super()._extract_meta(tags, strict)
+        meta["name"] = "from the extraction"
+        return meta
+
+
+class _RecordingLoad(iqtar.Load):
+    def __init__(self) -> None:
+        self.opened: list[str] = []
+
+    def _open_member(self, tar, filename):
+        self.opened.append(filename)
+        return super()._open_member(tar, filename)
+
+
+class _CustomXmlSave(iqtar.Save):
+    @staticmethod
+    def _write_comment(file, data):
+        file.write(b"<Comment>from the subclass</Comment>\n")
+
+    @staticmethod
+    def _write_overhead(file, name="RsWaveform"):
+        iqtar.Save._write_overhead(file, "Custom Writer")
+
+
+class _WholeXmlSave(iqtar.Save):
+    def _build_xml(self, data, data_type, filename, factor):
+        xml = super()._build_xml(data, data_type, filename, factor)
+        return xml.replace(b"<Format>", b"<!-- from the subclass -->\n<Format>")
+
+
+def _xml_of(buffer: io.BytesIO) -> str:
+    with tarfile.open(fileobj=io.BytesIO(buffer.getvalue())) as tar:
+        member = next(m for m in tar.getmembers() if m.name.endswith(".xml"))
+        handle = tar.extractfile(member)
+        assert handle is not None
+        return handle.read().decode()
+
+
+def _chunk_of(loader: iqtar.Load) -> ParentStorage:
+    return loader.load_in_chunks(str(DATA_DIR / "dummy_huge.iq.tar"), 3, 5)
+
+
+def _whole(loader: iqtar.Load) -> ParentStorage:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return loader.load(str(DATA_DIR / "dummy.iq.tar"))
+
+
+@pytest.mark.parametrize("read", [_whole, _chunk_of], ids=["load", "load_in_chunks"])
+def test_a_loader_that_overrides_the_tag_split_controls_the_metadata(read):
+    assert read(_CommentTagsLoad()).storages[0].meta["comment"] == "from the tags"
+
+
+@pytest.mark.parametrize("read", [_whole, _chunk_of], ids=["load", "load_in_chunks"])
+def test_a_loader_that_overrides_the_meta_extraction_controls_the_metadata(read):
+    assert read(_ExtractingLoad()).storages[0].meta["name"] == "from the extraction"
+
+
+@pytest.mark.parametrize(
+    ("read", "name"),
+    [(_whole, "dummy.iq.tar"), (_chunk_of, "dummy_huge.iq.tar")],
+    ids=["load", "load_in_chunks"],
+)
+def test_a_loader_that_overrides_the_member_lookup_is_asked_for_the_data(read, name):
+    loader = _RecordingLoad()
+    read(loader)
+    meta = iqtar.Load().load_meta(str(DATA_DIR / name)).storages[0].meta
+    assert loader.opened == [meta["datafilename"]]
+
+
+def test_a_saver_that_overrides_the_xml_pieces_controls_the_file():
+    buffer = io.BytesIO()
+    _CustomXmlSave().save(buffer, _one())
+    xml = _xml_of(buffer)
+    assert "<Comment>from the subclass</Comment>" in xml
+    assert "<Name>Custom Writer</Name>" in xml
+
+
+def test_a_saver_that_overrides_the_whole_xml_controls_the_file():
+    buffer = io.BytesIO()
+    _WholeXmlSave().save(buffer, _one())
+    assert "<!-- from the subclass -->" in _xml_of(buffer)
+
+
+# --------------------------------------------------------------------------- #
+# Cases that a mutation of the wrappers found uncovered
+# --------------------------------------------------------------------------- #
+
+
+def test_real_float64_samples_keep_their_precision_in_a_float64_file():
+    samples = np.array([1 / 3, 2 / 3, 0.1, 1e-9])
+    buffer = io.BytesIO()
+    iqtar.Save().save(buffer, _one(samples, datatype="float64"))
+    again = _load(io.BytesIO(buffer.getvalue()), dtype=np.complex128)
+    np.testing.assert_array_equal(again.storages[0].data, samples.astype(np.complex128))
+
+
+@pytest.mark.parametrize("text", ["0", "-5"])
+def test_a_chunk_of_a_file_with_a_clock_of_zero_or_below_loads(text):
+    parent = iqtar.Load().load_in_chunks(io.BytesIO(_clock_file(text)), 2, 1)
+    assert parent.storages[0].meta["clock"] == float(text)
+    assert len(parent.storages[0].data) == 2

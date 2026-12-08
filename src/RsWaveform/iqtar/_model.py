@@ -84,6 +84,7 @@ def decode(
     offset: int | None = None,
     count: int | None = None,
     _from_legacy: bool = False,
+    _loader: Load | None = None,
 ) -> Waveform | MultiChannelWaveform:
     """Read an iq.tar archive into the model.
 
@@ -105,6 +106,9 @@ def decode(
             below then does not raise: the waveform keeps that clock, as the legacy
             ``Load`` returned it. The warning about a legacy multichannel file then
             points at the caller of ``Load.load``.
+        _loader: Internal. The legacy ``Load`` passes itself, so that a subclass that
+            overrides a helper of the XML or archive reading still controls the read.
+            Defaults to a new ``Load``.
 
     Returns:
         A ``Waveform`` for a file with one channel, else a ``MultiChannelWaveform``.
@@ -127,17 +131,18 @@ def decode(
             with the legacy ``Load``.
     """
     window = _window(offset, count)
+    loader = Load() if _loader is None else _loader
     with read_file_handle_tar(source) as tar:
         # These calls stay in this function: the stack level of their spec warnings
         # points to the caller of ``decode``.
-        tags = Load()._split_data_via_tags(Load._read_xml(tar), strict)
-        meta = Load._extract_meta(tags, strict)
+        tags = loader._split_data_via_tags(loader._read_xml(tar), strict)
+        meta = loader._extract_meta(tags, strict)
         if meta.get("scalingfactor") == 0:
             _report("iq.tar ScalingFactor must not be zero", strict)
         channels = meta.pop("numberofchannels", 1)
         if window is not None and channels > 1:
             raise ValueError("Reading in chunks only supported for single channel!")
-        content = _read_payload(tar, meta, window)
+        content = _read_payload(tar, meta, window, loader)
     if (
         channels > 1
         and not legacy_block_layout
@@ -195,6 +200,7 @@ def encode(
     *,
     scale: float | None = None,
     legacy_block_layout: bool = False,
+    _saver: Save | None = None,
 ) -> None:
     """Write a ``Waveform`` or a ``MultiChannelWaveform`` as an iq.tar archive.
 
@@ -221,6 +227,9 @@ def encode(
         legacy_block_layout: Store multichannel data channel after channel, as
             RsWaveform <= 0.5 did. Readers of the specification expect the
             time-interleaved default; use this only for 0.5.x tooling.
+        _saver: Internal. The legacy ``Save`` passes itself, so that a subclass that
+            overrides a helper that writes the XML still controls the file. Defaults
+            to a new ``Save``.
 
     Raises:
         TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiChannelWaveform``,
@@ -238,7 +247,13 @@ def encode(
     if scale is None:
         scale = 1 if declared is None else declared
     factor = _scaling_factor_text(scale)
-    _write_archive(target, view, legacy_block_layout, factor)
+    _write_archive(
+        target,
+        view,
+        legacy_block_layout,
+        factor,
+        Save() if _saver is None else _saver,
+    )
 
 
 ADAPTER = FormatAdapter(
@@ -277,7 +292,9 @@ def _window(offset: object, count: object) -> _Window | None:
     return None if offset is None and count is None else window
 
 
-def _read_payload(tar: typing.Any, meta: dict, window: _Window | None) -> bytes:
+def _read_payload(
+    tar: typing.Any, meta: dict, window: _Window | None, loader: Load
+) -> bytes:
     """Return the bytes of the data member, or those of the window of samples."""
     name = meta.pop("datafilename", None)
     if name is None:
@@ -286,7 +303,7 @@ def _read_payload(tar: typing.Any, meta: dict, window: _Window | None) -> bytes:
         # The legacy chunk reader refused an unknown layout before it opened the member.
         wire, _bits, fmt = _sample_layout(meta)
         sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
-    with Load._open_member(tar, name) as handle:
+    with loader._open_member(tar, name) as handle:
         if window is None:
             return handle.read()
         start, length = window
@@ -413,10 +430,8 @@ def _encode_channels(
     data: ParentStorage, wire: str, legacy_block_layout: bool
 ) -> bytes:
     """Encode the channels time-interleaved, or block by block if legacy."""
+    # The channels have the same length: a ``MultiChannelWaveform`` requires it.
     channels = [np.asarray(s.data) for s in data.storages]
-    length = len(channels[0])
-    if any(len(channel) != length for channel in channels):
-        raise ValueError("all channels must have the same number of samples")
     if legacy_block_layout:
         ordered = np.concatenate(channels)
     elif len(channels) > 1:
@@ -431,10 +446,11 @@ def _write_archive(
     data: ParentStorage,
     legacy_block_layout: bool,
     factor: str,
+    saver: Save,
 ) -> None:
     """Assemble the archive in memory and write it: binary member, then XML member.
 
-    The XML comes from the ``Save._build_xml`` helper of the legacy saver.
+    The XML comes from the ``_build_xml`` helper of ``saver``, the legacy saver.
     """
     data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
     if data_type not in _FLOAT_TYPES:
@@ -447,7 +463,7 @@ def _write_archive(
     binary_name = f"{stem}.complex.{channels}ch.{data_type}"
     xml_name = f"{stem}.xml"
     binary = _encode_channels(data, _FLOAT_TYPES[data_type], legacy_block_layout)
-    xml = Save()._build_xml(data, data_type, binary_name, factor)
+    xml = saver._build_xml(data, data_type, binary_name, factor)
     warn_default_clock([data.storages[0].meta.get("clock")])
     date = data.storages[0].meta.get("date")
     mtime = _archive_mtime(date if isinstance(date, datetime) else data.timestamp)

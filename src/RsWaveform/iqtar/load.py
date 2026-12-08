@@ -107,6 +107,7 @@ class Load(LoadInterface):
             legacy_block_layout=legacy_block_layout,
             dtype=dtype,
             _from_legacy=True,
+            _loader=self,
         )
         return _legacy.storages_of(waveform, file)
 
@@ -140,6 +141,7 @@ class Load(LoadInterface):
             offset=_legacy.plain_int(offset),
             count=_legacy.plain_int(samples),
             _from_legacy=True,
+            _loader=self,
         )
         return _legacy.storages_of(waveform, file)
 
