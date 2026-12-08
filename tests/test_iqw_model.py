@@ -924,3 +924,24 @@ def test_decode_asks_a_pipe_for_blocks_of_the_count_as_before():
     stream = _Pipe(_iqw_bytes(samples))
     waveform = decode(stream, offset=1, count=10**6)
     np.testing.assert_array_equal(waveform.iq, samples[1:])
+
+
+class _Unseekable(io.BytesIO):
+    """A stream that can neither seek nor tell, like a pipe."""
+
+    def seekable(self) -> bool:
+        return False
+
+    def tell(self) -> int:
+        raise io.UnsupportedOperation("tell")
+
+    def seek(self, *args: Any, **kwargs: Any) -> int:
+        raise io.UnsupportedOperation("seek")
+
+
+def test_decode_a_count_from_a_stream_that_cannot_seek_or_tell():
+    samples = _samples(6)
+    stream = _Unseekable(_iqw_bytes(samples))
+    waveform = decode(stream, offset=1, count=10**6)
+    np.testing.assert_array_equal(waveform.iq, samples[1:])
+    assert decode(_Unseekable(_iqw_bytes(samples)), count=2).iq.shape == (2,)

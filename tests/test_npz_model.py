@@ -2081,7 +2081,9 @@ NON_NUMERIC = ["object", "object-numbers", "text", "bytes", "datetime", "timedel
 
 
 @pytest.mark.parametrize("kind", NON_NUMERIC)
-@pytest.mark.parametrize("layout", ["i-only", "i-and-q", "numeric-i-bad-q"])
+@pytest.mark.parametrize(
+    "layout", ["i-only", "i-and-q", "numeric-i-bad-q", "bad-i-numeric-q"]
+)
 def test_non_numeric_arrays_are_skipped_with_a_code_where_the_legacy_loader_raises(
     tmp_path, caplog, kind, layout
 ):
@@ -2090,6 +2092,7 @@ def test_non_numeric_arrays_are_skipped_with_a_code_where_the_legacy_loader_rais
         "i-only": {"i_0": bad},
         "i-and-q": {"i_0": bad, "q_0": bad},
         "numeric-i-bad-q": {"i_0": np.array([1.0, 2.0]), "q_0": bad},
+        "bad-i-numeric-q": {"i_0": bad, "q_0": np.array([1.0, 2.0])},
     }[layout]
     path = _split_file(tmp_path, f"{kind}_{layout}", **arrays)
     with pytest.raises(TypeError):  # DTypePromotionError is a TypeError
@@ -2099,6 +2102,8 @@ def test_non_numeric_arrays_are_skipped_with_a_code_where_the_legacy_loader_rais
     assert result.reason is SkipReason.NOT_NUMBERS
     assert result.stored is None and result.waveform is None
     assert result.warning is None and "not numbers" in str(result.error)
+    name = "q" if layout == "numeric-i-bad-q" else "i"
+    assert str(result.error).startswith(f"{name} values have dtype")
     assert caplog.records == []  # the legacy loader logs nothing before it raises
     for function in (decode, read_meta):
         with pytest.raises(ValueError, match="entry 0 cannot be read.*not numbers"):
