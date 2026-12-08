@@ -124,6 +124,36 @@ def test_full_scale_volts_is_the_scaling_factor_of_the_legacy_saver(scale):
     assert buffer.getvalue() == expected
 
 
+@pytest.mark.parametrize("value", [True, False, np.True_])
+def test_a_bool_is_not_a_full_scale_voltage(value):
+    meta: Any = {"date": FIXED_DATE, "full_scale_volts": value}
+    waveform = Waveform(np.ones(2, np.complex64), 1e6, meta)
+
+    with pytest.raises(TypeError, match="full_scale_volts"):
+        encode(io.BytesIO(), waveform)
+    with pytest.raises(TypeError, match="full_scale_volts"):
+        encode(io.BytesIO(), MultiChannelWaveform([waveform, waveform], meta))
+
+
+@pytest.mark.parametrize("value", [True, False, np.True_])
+def test_a_bool_is_not_a_scale(value):
+    waveform = Waveform(np.ones(2, np.complex64), 1e6, {"date": FIXED_DATE})
+
+    with pytest.raises(TypeError, match="scale"):
+        encode(io.BytesIO(), waveform, scale=value)
+
+
+def test_a_numeric_text_is_still_accepted_as_a_scale_like_the_legacy_saver():
+    meta: Any = {"date": FIXED_DATE, "full_scale_volts": "2"}
+    waveform = Waveform(np.ones(2, np.complex64), 1e6, meta)
+    as_text, as_number = io.BytesIO(), io.BytesIO()
+
+    encode(as_text, waveform)
+    encode(as_number, waveform, scale=2.0)
+
+    assert as_text.getvalue() == as_number.getvalue()
+
+
 def test_a_file_with_a_scaling_factor_gives_full_scale_volts_back():
     buffer = io.BytesIO()
     waveform = Waveform(np.ones(3, np.complex64), 1e6, {"date": FIXED_DATE})

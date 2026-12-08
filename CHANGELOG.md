@@ -54,7 +54,9 @@
   `Waveform` needs a clock above zero; the existing loader still accepts it. `encode`
   reads only the keys that the file holds and ignores all others, as the existing saver
   does, so keys of other formats cannot fail a save; the legacy name `scalingfactor` is
-  not read, only `full_scale_volts`.
+  not read, only `full_scale_volts`. A `bool` for `full_scale_volts` or `scale` raises
+  `TypeError` (the existing saver writes `True` as 1 V); a numeric text such as `"2"` is
+  still accepted, as in the existing saver.
 - Internal iqw and npz format adapters (`RsWaveform.iqw._model`, `RsWaveform.npz._model`),
   not used by other code yet. They read and write the typed model: iqw takes a
   `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.

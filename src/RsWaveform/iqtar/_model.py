@@ -185,7 +185,9 @@ def encode(
     ``full_scale_volts`` metadata, else 1. A loader multiplies the samples by it.
     ``decode`` has already done that, so writing decoded samples with their own
     ``full_scale_volts`` applies the factor a second time on the next load; pass
-    ``scale=1`` to avoid that.
+    ``scale=1`` to avoid that. A ``bool`` is refused for both. Like the legacy
+    ``Save``, the value goes through ``float()``, so a numeric text such as ``"2"``
+    is accepted as 2 V.
 
     Args:
         target: Path or binary stream.
@@ -196,7 +198,8 @@ def encode(
             time-interleaved default; use this only for 0.5.x tooling.
 
     Raises:
-        TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiChannelWaveform``.
+        TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiChannelWaveform``,
+            or if ``scale`` or ``full_scale_volts`` is a ``bool``.
         ValueError: If the scale or ``full_scale_volts`` is not a positive, finite
             number, if the channels differ in length, if a text holds characters that
             XML 1.0 cannot store, or if the metadata mapping finds a conflict (see
@@ -205,6 +208,8 @@ def encode(
     ADAPTER.check_accepts(waveform)
     view = legacy_view(_written_keys_only(waveform))
     declared = view.storages[0].meta.get("scalingfactor")
+    _refuse_bool("full_scale_volts", declared)
+    _refuse_bool("scale", scale)
     if scale is None:
         scale = 1 if declared is None else declared
     factor = _scaling_factor_text(scale)
@@ -281,6 +286,12 @@ def _check_position(name: str, samples: int | None, sample_bytes: int) -> None:
     """
     if samples is not None and samples * sample_bytes > sys.maxsize:
         raise ValueError(f"{name} {samples} is too large for a file position")
+
+
+def _refuse_bool(name: str, value: object) -> None:
+    """Raise `TypeError` for a bool: `True` is not a voltage of 1 V."""
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(f"{name} must be a number, not {type(value).__name__}")
 
 
 def _typed_meta(meta: dict[str, typing.Any]) -> IqTarMeta:
