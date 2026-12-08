@@ -9,6 +9,7 @@ and the ``DateTime`` element come from the ``date`` metadata (see
 """
 
 import io
+import sys
 import tarfile
 import warnings
 from collections.abc import Callable
@@ -168,7 +169,7 @@ _FILE_DEFAULT_ORDER = (
 )
 
 
-def _archive(elements: str) -> io.BytesIO:
+def _archive(elements: str, data: bytes | None = None) -> io.BytesIO:
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<RS_IQ_TAR_FileFormat fileFormatVersion="2">\n'
@@ -177,7 +178,10 @@ def _archive(elements: str) -> io.BytesIO:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as tar:
         for name, payload in (
-            ("d.complex.1ch.float32", np.arange(4, dtype="<f4").tobytes()),
+            (
+                "d.complex.1ch.float32",
+                np.arange(4, dtype="<f4").tobytes() if data is None else data,
+            ),
             ("d.xml", xml),
         ):
             info = tarfile.TarInfo(name)
@@ -285,6 +289,18 @@ def test_numpy_integers_are_accepted_as_a_window():
 def test_a_window_value_beyond_a_file_position_is_a_value_error_naming_it(name):
     with pytest.raises(ValueError, match=f"{name} .* too large"):
         decode(DATA / "dummy.iq.tar", **{name: 2**70})
+
+
+@pytest.mark.parametrize("name", ["offset", "count"])
+def test_the_position_limit_is_counted_in_bytes_of_the_sample_layout(name):
+    # A complex float32 sample takes 8 bytes: the first count of samples whose bytes
+    # no longer fit in a file position is refused, the one before it is only clamped.
+    limit = sys.maxsize // 8
+    path = DATA / "dummy.iq.tar"
+
+    assert len(decode(path, **{name: limit}).iq) == (0 if name == "offset" else 2)
+    with pytest.raises(ValueError, match=f"{name} {limit + 1} is too large"):
+        decode(path, **{name: limit + 1})
 
 
 def test_a_window_past_the_end_is_clamped_without_reading_more_than_the_file_has():
