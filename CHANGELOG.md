@@ -66,8 +66,12 @@
   clock above zero; the existing loader still accepts them. For such an entry (also
   one with two-dimensional samples), `decode_entries` keeps the samples and metadata
   as stored in the `stored` field of its result, and for an entry that the existing
-  loader skips it gives the `warning` text that the loader logs. A split entry whose
-  `i` or `q` array is not numeric raises `ValueError` from `decode` and `read_meta`.
+  loader skips it gives the `warning` text that the loader logs, and every entry
+  without samples has a `SkipReason` code in `reason`. A split entry whose `i` or `q`
+  array holds no numbers (object, text or datetime) is a different case: the existing
+  loader raises `TypeError` there, while the adapter skips the entry with the code
+  `NOT_NUMBERS`, logs nothing, and raises `ValueError` from `decode` and `read_meta`.
+  A caller that wants the existing behavior raises `TypeError` for that code.
   The npz adapter stores metadata keys as they are and renames none. The shared
   `offset` and `count` rule accepts None for either value and rejects a `bool` or a
   negative number. The iqw adapter raises `ValueError` that names the argument for an

@@ -891,3 +891,57 @@ def test_decode_leaves_a_stream_at_the_end_of_the_data_for_a_window_past_it():
     stream.seek(16)
     assert decode(stream, offset=1000).iq.shape == (0,)
     assert stream.tell() == len(content)
+
+
+def test_decode_asks_a_seekable_stream_for_no_more_than_it_holds():
+    samples = _samples(2)  # 16 bytes
+    stream = _RecordingStream(_iqw_bytes(samples))
+    waveform = decode(stream, count=10**6)
+    np.testing.assert_array_equal(waveform.iq, samples)
+    assert max(stream.sizes) <= 16
+
+
+def test_decode_asks_for_the_bytes_left_after_the_offset_and_the_position():
+    samples = _samples(5)  # 40 bytes
+    stream = _RecordingStream(b"\x00" * 8 + _iqw_bytes(samples))
+    stream.seek(8)
+    waveform = decode(stream, offset=2, count=10**6)
+    np.testing.assert_array_equal(waveform.iq, samples[2:])
+    assert max(stream.sizes) <= 24
+    assert stream.tell() == 48
+
+
+def test_decode_a_count_from_a_small_file_reads_the_samples_that_exist(tmp_path):
+    samples = _samples(2)
+    path = tmp_path / "small.iqw"
+    path.write_bytes(_iqw_bytes(samples))
+    np.testing.assert_array_equal(decode(str(path), count=10**6).iq, samples)
+    assert decode(str(path), offset=5, count=10**6).iq.shape == (0,)
+
+
+def test_decode_asks_a_pipe_for_blocks_of_the_count_as_before():
+    samples = _samples(6)
+    stream = _Pipe(_iqw_bytes(samples))
+    waveform = decode(stream, offset=1, count=10**6)
+    np.testing.assert_array_equal(waveform.iq, samples[1:])
+
+
+class _Unseekable(io.BytesIO):
+    """A stream that can neither seek nor tell, like a pipe."""
+
+    def seekable(self) -> bool:
+        return False
+
+    def tell(self) -> int:
+        raise io.UnsupportedOperation("tell")
+
+    def seek(self, *args: Any, **kwargs: Any) -> int:
+        raise io.UnsupportedOperation("seek")
+
+
+def test_decode_a_count_from_a_stream_that_cannot_seek_or_tell():
+    samples = _samples(6)
+    stream = _Unseekable(_iqw_bytes(samples))
+    waveform = decode(stream, offset=1, count=10**6)
+    np.testing.assert_array_equal(waveform.iq, samples[1:])
+    assert decode(_Unseekable(_iqw_bytes(samples)), count=2).iq.shape == (2,)
