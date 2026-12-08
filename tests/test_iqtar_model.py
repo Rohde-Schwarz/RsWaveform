@@ -317,6 +317,45 @@ def test_the_block_layout_warning_points_to_the_caller_of_decode():
     assert Path(caught[0].filename).name == Path(__file__).name
 
 
+@pytest.mark.parametrize(
+    ("writer", "warns"),
+    [
+        ("Python iq.tar Writer", True),
+        ("Python iq.tar Writer 0.5.2", True),
+        ("A copy of Python iq.tar Writer", False),
+        ("Python iq.tar Writer?", True),
+        ("python iq.tar writer", False),
+    ],
+)
+def test_the_block_layout_warning_is_for_names_that_start_like_the_old_writer(
+    writer, warns
+):
+    elements = _FILE_DEFAULT_ORDER.format(name=writer)
+    elements += "<NumberOfChannels>2</NumberOfChannels>\n"
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        decode(_archive(elements))
+
+    assert any("legacy_block_layout" in str(w.message) for w in caught) is warns
+
+
+def test_a_window_of_a_multichannel_file_names_the_single_channel_rule():
+    with pytest.raises(ValueError, match="single channel"):
+        decode(DATA / "dummy_multi_channel.iq.tar", offset=0, count=1)
+
+
+def test_the_position_limit_of_one_byte_samples_is_the_file_position_limit():
+    elements = _FILE_DEFAULT_ORDER.format(name="x")
+    elements = elements.replace("<Format>complex<", "<Format>real<")
+    elements = elements.replace("<DataType>float32<", "<DataType>int8<")
+    limit = sys.maxsize
+
+    assert len(decode(_archive(elements), offset=limit).iq) == 0
+    with pytest.raises(ValueError, match=f"offset {limit + 1} is too large"):
+        decode(_archive(elements), offset=limit + 1)
+
+
 @pytest.mark.parametrize("name", ["offset", "count"])
 @pytest.mark.parametrize("value", [True, np.True_, 1.0, "1", [1]])
 def test_a_window_value_that_is_not_an_integer_is_a_type_error(name, value):
