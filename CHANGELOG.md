@@ -107,6 +107,16 @@
   `IndexError`, with a message that includes the index and the number of items.
 - The getter functions behind `wf.data` and `wf.meta` no longer default `index` to `0`.
   Call them with an explicit index.
+- `iqtar.Load` and `iqtar.Save` now decode and encode through the internal iq.tar adapter
+  and wrap the result as `ParentStorage` and `Storage` objects; the old read and write
+  code is removed. Samples, saved bytes, metadata defaults, warnings and error types stay
+  the same, and the legacy options keep their meaning (a `bool` for `scale`, `samples` or
+  `offset` is still read as 0 or 1, and `None` there still raises `TypeError`). Two
+  corner cases differ: saving samples that are not a vector (shape `(n,)`) or a column
+  (shape `(n, 1)`), such as a `(2, 4)` array, now raises `ValueError` before anything is
+  written, where it wrote a file whose `Samples` element did not match its data; and a
+  window value too large for a file position (for `load_in_chunks`) raises `ValueError`
+  instead of `OverflowError`.
 - Type checkers see the item types of `wf.data` (`np.ndarray`) and `wf.meta` (`Meta`)
   when reading. Item assignment is not checked against the type.
 - The legacy classes (`RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`, `Meta`

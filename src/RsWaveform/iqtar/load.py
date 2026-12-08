@@ -20,7 +20,6 @@ from ..errors import IqTarParseError, IqTarSpecWarning
 from ..legacy.load_interface import LoadInterface
 from ..legacy.meta import Meta
 from ..legacy.parent_storage import ParentStorage
-from ..legacy.storage import Storage
 from ..utility.file_handling import read_file_handle_tar
 from ..utility.meta_utils import map_meta_information_name
 
@@ -47,13 +46,6 @@ _ELEMENT_ORDER = (
     "PreviewData",
 )
 _MANDATORY = ("Samples", "Clock", "Format", "DataType", "DataFilename")
-_WIRE_TYPES = {
-    "int8": ("<i1", 8),
-    "int16": ("<i2", 16),
-    "int32": ("<i4", 32),
-    "float32": ("<f4", 0),
-    "float64": ("<f8", 0),
-}
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
 _MAX_MEMBERS = 4096
 _MAX_XML_BYTES = 1 << 20
@@ -106,10 +98,17 @@ class Load(LoadInterface):
                 interleaves the channels by time, which is the default.
             dtype: ``complex64`` (default) or ``complex128``.
         """
-        parent_storage = self._read(file, strict, legacy_block_layout, dtype)
-        if isinstance(file, str):
-            parent_storage.filename = file
-        return parent_storage
+        # Imported late: both modules import this module for its XML helpers.
+        from . import _legacy, _model
+
+        waveform = _model.decode(
+            file,
+            strict=strict,
+            legacy_block_layout=legacy_block_layout,
+            dtype=dtype,
+            _from_legacy=True,
+        )
+        return _legacy.storages_of(waveform, file)
 
     def load_in_chunks(
         self,
@@ -132,10 +131,17 @@ class Load(LoadInterface):
         """
         if samples < 0 or offset < 0:
             raise ValueError("samples and offset must not be negative")
-        parent_storage = self._read_in_chunks(file, samples, offset, strict)
-        if isinstance(file, str):
-            parent_storage.filename = file
-        return parent_storage
+        from . import _legacy, _model  # imported late, see ``load``
+
+        # The window rule of the adapter refuses a bool; this method read it as 0 or 1.
+        waveform = _model.decode(
+            file,
+            strict=strict,
+            offset=_legacy.plain_int(offset),
+            count=_legacy.plain_int(samples),
+            _from_legacy=True,
+        )
+        return _legacy.storages_of(waveform, file)
 
     def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from iqtar file."""
@@ -338,133 +344,3 @@ class Load(LoadInterface):
         if member is None:
             raise IqTarParseError(f"the iq.tar archive has no entry {filename!r}")
         return cls._open_checked(tar, member)
-
-    # -- sample decoding ---------------------------------------------------------
-
-    @staticmethod
-    def _sample_layout(meta: dict) -> tuple[str, int, str]:
-        """Return the wire dtype, the bit depth and the format of the samples."""
-        data_type = str(meta.get("datatype", "float32")).strip().lower()
-        fmt = str(meta.get("format", "complex")).strip().lower()
-        if data_type not in _WIRE_TYPES:
-            raise IqTarParseError(f"unsupported DataType {data_type!r}")
-        if fmt not in ("complex", "real", "polar"):
-            raise IqTarParseError(f"unsupported Format {fmt!r}")
-        wire, bits = _WIRE_TYPES[data_type]
-        return wire, bits, fmt
-
-    @staticmethod
-    def _decode(
-        content: bytes,
-        meta: dict,
-        channels: int,
-        dtype: typing.Any = np.complex64,
-        legacy_block_layout: bool = False,
-    ) -> list[np.ndarray]:
-        wire, bits, fmt = Load._sample_layout(meta)
-        raw = np.frombuffer(content, dtype=wire)
-        per_sample = 1 if fmt == "real" else 2
-        if raw.size % (per_sample * channels):
-            raise IqTarParseError("the binary size does not match the channel layout")
-        real_type = np.float32 if np.dtype(dtype) == np.complex64 else np.float64
-        values: typing.Any = raw.astype(real_type)
-        if bits:
-            values /= real_type(2 ** (bits - 1))
-        scaling = float(meta.get("scalingfactor", 1))
-        # Polar samples carry the ScalingFactor in the magnitude column only.
-        if fmt != "polar" and scaling != 1:
-            values *= real_type(scaling)
-        if legacy_block_layout:
-            blocks = values.reshape(channels, -1, per_sample)
-        else:
-            blocks = values.reshape(-1, channels, per_sample).transpose(1, 0, 2)
-        result = []
-        for block in blocks:
-            out = np.empty(block.shape[0], dtype=dtype)
-            if fmt == "real":
-                out.real, out.imag = block[:, 0], 0
-            elif fmt == "polar":
-                out[:] = block[:, 0] * real_type(scaling) * np.exp(1j * block[:, 1])
-            else:
-                view = out.view(real_type).reshape(-1, 2)
-                view[...] = block
-            result.append(out)
-        return result
-
-    def _read(
-        self,
-        file: str | typing.IO | Path,
-        strict: bool = False,
-        legacy_block_layout: bool = False,
-        dtype: typing.Any = np.complex64,
-    ) -> ParentStorage:
-        with read_file_handle_tar(file) as tar:
-            xml_content = self._read_xml(tar)
-            tags = self._split_data_via_tags(xml_content, strict)
-            meta = self._extract_meta(tags, strict)
-            if meta.get("scalingfactor") == 0:
-                _report("iq.tar ScalingFactor must not be zero", strict)
-            binary_file_name = meta.pop("datafilename", None)
-            if binary_file_name is None:
-                raise IqTarParseError("the iq.tar XML has no DataFilename")
-            with self._open_member(tar, binary_file_name) as handle:
-                content = handle.read()
-        channels = meta.pop("numberofchannels", 1)
-        if (
-            channels > 1
-            and not legacy_block_layout
-            and str(meta.get("name", "")).startswith(_LEGACY_WRITER_NAME)
-        ):
-            warnings.warn(
-                "this multichannel file was written by RsWaveform <= 0.5 with "
-                "channels stored one after another; pass legacy_block_layout=True "
-                "to read it that way",
-                IqTarSpecWarning,
-                stacklevel=3,
-            )
-        channel_data = self._decode(content, meta, channels, dtype, legacy_block_layout)
-        announced = meta.get("samples")
-        if announced is not None and any(len(c) != announced for c in channel_data):
-            _report(
-                f"iq.tar XML Samples is {announced} but the binary holds "
-                f"{len(channel_data[0])} samples per channel",
-                strict,
-            )
-        parent_storage = ParentStorage()
-        parent_storage.storages = []
-        for samples in channel_data:
-            storage = Storage()
-            storage.data = samples
-            storage.meta = Meta(**meta)
-            parent_storage.storages.append(storage)
-        return parent_storage
-
-    def _read_in_chunks(
-        self,
-        file: str | typing.IO | Path,
-        nr_samples: int,
-        samples_offset: int,
-        strict: bool = False,
-    ) -> ParentStorage:
-        with read_file_handle_tar(file) as tar:
-            tags = self._split_data_via_tags(self._read_xml(tar), strict)
-            meta = self._extract_meta(tags, strict)
-            if meta.get("scalingfactor") == 0:
-                _report("iq.tar ScalingFactor must not be zero", strict)
-            if meta.pop("numberofchannels", 1) > 1:
-                raise ValueError("Reading in chunks only supported for single channel!")
-            binary_file_name = meta.pop("datafilename", None)
-            if binary_file_name is None:
-                raise IqTarParseError("the iq.tar XML has no DataFilename")
-            wire, _bits, fmt = self._sample_layout(meta)
-            sample_bytes = np.dtype(wire).itemsize * (1 if fmt == "real" else 2)
-            with self._open_member(tar, binary_file_name) as handle:
-                handle.seek(samples_offset * sample_bytes)
-                content = handle.read(nr_samples * sample_bytes)
-        samples = self._decode(content, meta, 1)[0]
-        parent_storage = ParentStorage()
-        storage = Storage()
-        storage.data = samples
-        storage.meta = Meta(**meta)
-        parent_storage.storages = [storage]
-        return parent_storage
