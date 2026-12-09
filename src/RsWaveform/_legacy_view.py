@@ -7,7 +7,8 @@ is a change to the other. The metadata is built through the typed-meta mapping
 (``meta_to_legacy``), which returns a new ``Meta`` that shares its values with the
 model.
 
-The module is internal. The package does not import it: no other code uses it yet.
+The module is internal. The legacy loaders of the formats that decode through their
+adapter use it (iq.tar so far). The root package does not import it.
 """
 
 from datetime import datetime

@@ -8,24 +8,18 @@ from __future__ import annotations
 import io
 import math
 import re
-import tarfile
 import typing
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-import numpy as np
-
-from ..formats.float32_iq import encode_float_iq
 from ..legacy.meta.defaults import META_IQTAR_DEFAULTS as META_DEFAULTS
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface, warn_gain_ignored
 from ..legacy.storage import Storage
-from ..utility.clock import require_clock, warn_default_clock
-from ..utility.file_handling import write_file_handle_tar
+from ..utility.clock import require_clock
 
 _LEGACY_WRITER_NAME = "Python iq.tar Writer"
-_FLOAT_TYPES = {"float32": "<f4", "float64": "<f8"}
 
 
 _XML_ILLEGAL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
@@ -112,8 +106,19 @@ class Save(SaveInterface):
             ValueError: If ``scale`` is not a positive, finite number.
         """
         warn_gain_ignored("iq.tar", gain)
-        factor = _scaling_factor_text(scale)
-        self._write(file, datas, legacy_block_layout, factor)
+        _scaling_factor_text(scale)  # refuse a bad scale before looking at the data
+        # Imported late: both modules import this module for its XML helpers.
+        from . import _legacy, _model
+
+        waveform = _legacy.waveform_of(datas)
+        # float(): the adapter refuses a bool, which this method read as 0 or 1.
+        _model.encode(
+            file,
+            waveform,
+            scale=float(scale),
+            legacy_block_layout=legacy_block_layout,
+            _saver=self,
+        )
 
     @staticmethod
     def _write_date(file: typing.IO, data: ParentStorage, storage=None):
@@ -203,51 +208,3 @@ class Save(SaveInterface):
             self._write_center_frequency(xml_file, first)
             xml_file.write(b"</RS_IQ_TAR_FileFormat>\n")
             return xml_file.getvalue()
-
-    @staticmethod
-    def _encode_channels(
-        data: ParentStorage, wire: str, legacy_block_layout: bool
-    ) -> bytes:
-        """Encode the channels time-interleaved, or block by block if legacy."""
-        channels = [np.asarray(s.data) for s in data.storages]
-        length = len(channels[0])
-        if any(len(channel) != length for channel in channels):
-            raise ValueError("all channels must have the same number of samples")
-        if legacy_block_layout:
-            ordered = np.concatenate(channels)
-        elif len(channels) > 1:
-            ordered = np.stack(channels, axis=1)
-        else:
-            ordered = channels[0]
-        return encode_float_iq(ordered.reshape(-1), wire).tobytes()
-
-    def _write(
-        self,
-        file: str | typing.IO | Path,
-        data: ParentStorage,
-        legacy_block_layout: bool,
-        factor: str,
-    ):
-        data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
-        if data_type not in _FLOAT_TYPES:
-            data_type = "float32"
-        channels = data.number_of_storages()
-        if isinstance(file, (str, Path)):
-            stem = re.sub(r"\.iq\.tar$", "", Path(file).name, flags=re.IGNORECASE)
-        else:
-            stem = "data"
-        binary_name = f"{stem}.complex.{channels}ch.{data_type}"
-        xml_name = f"{stem}.xml"
-        binary = self._encode_channels(
-            data, _FLOAT_TYPES[data_type], legacy_block_layout
-        )
-        xml = self._build_xml(data, data_type, binary_name, factor)
-        warn_default_clock([data.storages[0].meta.get("clock")])
-        date = data.storages[0].meta.get("date")
-        mtime = _archive_mtime(date if isinstance(date, datetime) else data.timestamp)
-        with write_file_handle_tar(file) as tar:
-            for name, payload in ((binary_name, binary), (xml_name, xml)):
-                info = tarfile.TarInfo(name)
-                info.size = len(payload)
-                info.mtime = mtime
-                tar.addfile(info, io.BytesIO(payload))
