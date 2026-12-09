@@ -164,6 +164,20 @@
   `Meta` of an iq.tar or npz load keeps its `clock` key at its place, and the saved
   bytes are the same. A file that the public `save` wrote after an npz load writes the
   `clock` key after the other keys of the entry.
+- npz files record what a collection is. `save` writes two optional members for a
+  `MultiSegmentWaveform` or `MultiChannelWaveform`: `layout` (`segments` or `channels`)
+  and `file_meta` (the file metadata, as JSON text like the entry metadata). `load`
+  without `as_type` then returns the same collection type, also for a file with one
+  entry, with its file metadata on the collection and only the metadata of its own
+  part on each entry. An explicit `as_type` still wins and is checked (channels need
+  equal lengths and clocks); `Waveform.load` of a collection with one entry merges the
+  file metadata into the waveform. A file without `layout` loads as before, and an
+  unknown `layout` value gives a `UserWarning` and loads like a file without one. A
+  `Waveform` is saved as before. Behavior change: the file metadata of a collection is
+  no longer merged into every entry of the saved file, so readers that ignore the new
+  members, such as `npz.Load` and 0.6.x, see the entries without it; they read the
+  same samples and clocks. `npz.Save`, `convert` and `write_many` do not write the
+  members, so their files are byte for byte what they were.
 
 #### Changed
 

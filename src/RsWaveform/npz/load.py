@@ -65,6 +65,10 @@ class Load(LoadInterface, NpzInterface):
         storage is a placeholder of 1024 zeros with the default meta data, so the
         index of every later entry stays the same.
 
+        The members ``layout`` and ``file_meta`` that the typed ``RsWaveform.save``
+        writes for a collection are ignored: every entry is a storage, in file order,
+        with its own metadata.
+
         Args:
             file: The npz file.
             allow_pickle: Allow unpickling object arrays of files written by older

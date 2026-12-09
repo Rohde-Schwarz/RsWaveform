@@ -1,9 +1,40 @@
 """npz adapter: read and write npz files on the typed model.
 
 An npz file holds one entry per part: the samples and the metadata of that part under
-the legacy key names. It does not say whether the parts are sequential segments or
-parallel channels, so the adapter reads several entries as a ``MultiSegmentWaveform``
-unless the caller asks for another type. It writes all three model types.
+the legacy key names. It writes all three model types.
+
+File format
+-----------
+
+An npz file is a zip archive of arrays. These members make a file:
+
+- ``format``: the text ``rswaveform-npz-3`` (complex samples) or ``rswaveform-npz-2``
+  (split samples).
+- ``count``: the number of entries.
+- ``iq_<n>``, or ``i_<n>`` and ``q_<n>``: the samples of entry ``n``, from 0.
+- ``meta_<n>``: the metadata of entry ``n`` as JSON text (``meta_json``).
+- ``layout`` (optional): the text ``segments`` or ``channels``. It says what the
+  entries of a collection are. A file without it, and every file written before the
+  member existed, has no layout.
+- ``file_meta`` (optional): the file metadata of a collection as JSON text, written
+  with the same encoding as ``meta_<n>``. It is read only together with a known
+  ``layout``.
+
+A ``Waveform`` is written without ``layout`` and ``file_meta``, as plain entries. A
+collection is written with both, and its entries hold only the metadata of their own
+parts. ``decode`` uses ``layout`` as the default type: ``segments`` gives a
+``MultiSegmentWaveform`` and ``channels`` a ``MultiChannelWaveform``, also for a file
+with one entry, and ``file_meta`` is the metadata of the collection. A file without a
+known ``layout`` gives a ``Waveform`` for one entry and a ``MultiSegmentWaveform`` for
+several, and every key is on the entry it was stored with. A value of ``layout`` that
+is not known (a file of a newer version) raises a ``UserWarning`` and reads as a file
+without a layout. An explicit ``as_type`` always wins over ``layout``.
+
+Readers that do not know the two members, such as the legacy loader and releases from
+before they existed, ignore them and read the entries as before: the samples and the
+clocks are the same, but they cannot tell channels from segments and do not see the
+file metadata. The legacy ``Save`` does not write them, so its files stay byte for
+byte what they were.
 
 The module is private. The legacy ``Load`` and ``Save`` classes run on it and wrap the
 result in legacy storages. It is not registered in the format registry on import;
@@ -34,6 +65,7 @@ import enum
 import logging
 import re
 import typing
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -44,7 +76,12 @@ from .._window import checked_window
 from ..legacy.meta.defaults import DefaultClock
 from ..legacy.save_interface import warn_gain_and_scale_ignored
 from ..model.meta_types import WaveformMeta
-from ..model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from ..model.multi import (
+    FileMeta,
+    MultiChannelWaveform,
+    MultiSegmentWaveform,
+    _merge_meta,
+)
 from ..model.waveform import Waveform
 from . import meta_json
 from .npz_inteface import checked_dtype
@@ -54,6 +91,14 @@ FORMAT_ID = "rswaveform-npz-3"
 # Split samples in ``i_<n>`` and ``q_<n>``; written when the dtype is a real float.
 FORMAT_ID_SPLIT = "rswaveform-npz-2"
 FORMAT_IDS = (FORMAT_ID, FORMAT_ID_SPLIT)
+
+# The optional members of a collection: what its entries are, and its file metadata.
+LAYOUT_KEY = "layout"
+FILE_META_KEY = "file_meta"
+LAYOUT_SEGMENTS = "segments"
+LAYOUT_CHANNELS = "channels"
+LAYOUTS = (LAYOUT_SEGMENTS, LAYOUT_CHANNELS)
+_MAX_LAYOUT_ITEMSIZE = 64  # bytes of a text array: 16 unicode characters
 
 # The logger of the legacy loader, so that existing log filters keep working.
 LOGGER = logging.getLogger("RsWaveform.npz.load")
@@ -233,15 +278,25 @@ def decode(
             to keep all samples from ``offset`` on. The window must lie inside every
             entry. A window is copied, so the result does not keep the whole entry.
         as_type: The type to build: ``Waveform``, ``MultiSegmentWaveform``,
-            ``MultiChannelWaveform`` or a subclass of one of them. If it is None, a
-            file with one entry gives a ``Waveform`` and a file with several entries
-            gives a ``MultiSegmentWaveform``.
+            ``MultiChannelWaveform`` or a subclass of one of them. It wins over the
+            ``layout`` of the file. If it is None, the member ``layout`` decides: a
+            file of a collection gives that collection, also with one entry. A file
+            without a known ``layout`` gives a ``Waveform`` for one entry and a
+            ``MultiSegmentWaveform`` for several entries.
 
     Returns:
-        The model object. A collection has an empty file metadata dict, because an
-        npz file holds only the metadata of its entries: also a file with one entry
-        that is read with a collection type keeps its metadata on the part, as a file
-        with several entries does.
+        The model object. A file with a known ``layout`` gives a collection with the
+        metadata of ``file_meta`` (an empty dict if there is none) and entries that
+        hold only their own metadata, with every collection type. If ``as_type`` is
+        a ``Waveform`` type, the file metadata is merged into the entry as in
+        ``split()``, and a key of the entry wins. A file without a known ``layout``
+        has no file metadata: a collection has an empty metadata dict, and also a
+        file with one entry that is read with a collection type keeps its metadata
+        on the part, as a file with several entries does.
+
+    Warns:
+        UserWarning: If the member ``layout`` holds a value that this version does not
+            know. The file is then read as a file without a layout.
 
     Raises:
         TypeError: If ``as_type`` is not a model type, or ``offset`` or ``count`` is
@@ -249,17 +304,27 @@ def decode(
         ValueError: If the file is an old file that needs pickle and ``allow_pickle``
             is False, if it does not match the schema, if an entry cannot be read
             (the message names its index; see ``decode_entries`` for the cases), if
-            ``dtype`` is neither complex nor float, if the window lies outside an
-            entry, if ``offset`` or ``count`` is negative, if ``as_type`` is a
-            ``Waveform`` type and the file holds several entries, or if the entries
-            break the rules of ``MultiChannelWaveform``.
+            ``file_meta`` is not valid metadata, if ``dtype`` is neither complex nor
+            float, if the window lies outside an entry, if ``offset`` or ``count`` is
+            negative, if ``as_type`` is a ``Waveform`` type and the file holds
+            several entries, or if the entries break the rules of
+            ``MultiChannelWaveform``.
         FileNotFoundError: If a path does not exist.
     """
     wanted = _checked_type(as_type)
-    results = _entries(
-        source, allow_pickle, dtype, offset, count, with_samples=True, log=False
-    )
-    return _build(_waveforms(results, source), wanted, source)
+    target = checked_dtype(dtype)
+    start, length = checked_window(offset, count)
+    archive = _read_objects(source, allow_pickle, with_samples=True, with_layout=True)
+    results = _results(archive.entries, source, target, start, length, True, False)
+    layout = archive.layout
+    if layout is not None and layout not in LAYOUTS:
+        warnings.warn(
+            f"File {source} has an unknown layout {layout!r}; reading it as a file "
+            "without a layout.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return _build(_waveforms(results, source), wanted, source, layout, archive.meta)
 
 
 def encode(
@@ -269,14 +334,20 @@ def encode(
     scale: float = 1.0,
     gain: float | None = None,
     dtype: npt.DTypeLike | None = None,
+    _without_layout: bool = False,
 ) -> None:
     """Write a model object to an npz file.
 
     The file holds plain arrays and the metadata of each part as JSON text
     (``meta_<n>``), so it loads without pickle. The samples of each part are one
     complex array ``iq_<n>``, or ``i_<n>`` and ``q_<n>`` when ``dtype`` is a real
-    float. A collection is written as one entry per part, with the file metadata
-    merged into each part and the keys of the part on top.
+    float. A ``Waveform`` is written as one plain entry. A collection is written as
+    one entry per part, and two more members say what it is: ``layout`` (``segments``
+    for a ``MultiSegmentWaveform`` and ``channels`` for a ``MultiChannelWaveform``,
+    also for a subclass) and ``file_meta`` (the file metadata, encoded as
+    ``meta_<n>``). The entries then hold only the metadata of their own parts, so
+    ``decode`` returns the collection as it was written. Readers that do not know
+    the two members ignore them; they see the entries without the file metadata.
 
     The metadata is stored as it is, the same as the legacy saver does it: no key is
     renamed or folded, so ``level offs`` or ``full_scale_volts`` stay what the caller
@@ -298,6 +369,10 @@ def encode(
         dtype: ``None`` stores complex64 and complex128 samples as they are. A complex
             dtype casts the samples to it. A real float dtype writes the split layout
             of format ``rswaveform-npz-2``.
+        _without_layout: Internal. The legacy ``Save`` sets it. It writes a collection
+            as it was written before ``layout`` existed: no ``layout`` and no
+            ``file_meta``, and the file metadata merged into each part, with the keys
+            of the part on top. The file is the same, byte for byte.
 
     Raises:
         TypeError: If ``waveform`` is not a model object, or a metadata value cannot
@@ -310,10 +385,11 @@ def encode(
     stored = checked_dtype(dtype)
     warn_gain_and_scale_ignored("npz", scale, gain)
     split = stored is not None and stored.kind == "f"
-    parts = [waveform] if isinstance(waveform, Waveform) else waveform.split()
+    parts, extra = _parts_and_members(waveform, _without_layout)
     arrays: dict[str, typing.Any] = {
         "format": np.array(FORMAT_ID_SPLIT if split else FORMAT_ID),
         "count": np.array(len(parts)),
+        **extra,
     }
     for index, part in enumerate(parts):
         samples = np.asarray(part.iq)
@@ -326,6 +402,26 @@ def encode(
     np.savez_compressed(target, **arrays)
 
 
+def _parts_and_members(
+    waveform: Model, without_layout: bool
+) -> tuple[list[Waveform], dict[str, typing.Any]]:
+    """Return the entries to write and the members that describe the collection."""
+    if isinstance(waveform, Waveform):
+        return [waveform], {}
+    if without_layout:
+        return waveform.split(), {}
+    layout = (
+        LAYOUT_CHANNELS
+        if isinstance(waveform, MultiChannelWaveform)
+        else LAYOUT_SEGMENTS
+    )
+    members = {
+        LAYOUT_KEY: np.array(layout),
+        FILE_META_KEY: np.array(meta_json.dumps(dict(waveform.meta))),
+    }
+    return list(waveform.parts), members
+
+
 def read_meta(
     source: Source, *, allow_pickle: bool = False
 ) -> list[dict[str, typing.Any]]:
@@ -336,7 +432,8 @@ def read_meta(
     ``decode`` checks it, with the same entry rules and the same errors; only a window
     error cannot occur, because there is no window. The dicts are the stored metadata
     as it is, with the key ``clock`` if the file holds one. ``decode`` returns that
-    clock as the field ``clock`` of the part, not in ``Waveform.meta``.
+    clock as the field ``clock`` of the part, not in ``Waveform.meta``. The member
+    ``file_meta`` of a collection is not part of the result.
 
     Args:
         source: A path or a binary stream.
@@ -380,9 +477,24 @@ def _entries(
     """
     target = checked_dtype(dtype)
     start, length = checked_window(offset, count)
-    stored = _read_objects(source, allow_pickle, with_samples=with_samples)
+    archive = _read_objects(
+        source, allow_pickle, with_samples=with_samples, with_layout=False
+    )
+    return _results(archive.entries, source, target, start, length, with_samples, log)
+
+
+def _results(
+    stored: list[dict[str, typing.Any]],
+    source: Source,
+    dtype: np.dtype | None,
+    offset: int,
+    count: int | None,
+    with_samples: bool,
+    log: bool,
+) -> list[EntryResult]:
+    """Return the result of every stored entry, in file order."""
     return [
-        _entry(index, obj, source, target, start, length, with_samples, log)
+        _entry(index, obj, source, dtype, offset, count, with_samples, log)
         for index, obj in enumerate(stored)
     ]
 
@@ -410,21 +522,68 @@ def _checked_type(as_type: object) -> type[Model] | None:
     )
 
 
+class _Archive(typing.NamedTuple):
+    """What an npz file holds: its entries and, if asked for, the collection members."""
+
+    entries: list[dict[str, typing.Any]]
+    layout: str | None = None
+    """The text of the member ``layout``, or None if the file has none."""
+    meta: dict[str, typing.Any] | None = None
+    """The metadata of ``file_meta``; None unless ``layout`` is a known value."""
+
+
 def _read_objects(
-    source: Source, allow_pickle: bool, *, with_samples: bool
-) -> list[dict[str, typing.Any]]:
-    """Return the entries of the file and close the archive, also after an error."""
+    source: Source, allow_pickle: bool, *, with_samples: bool, with_layout: bool
+) -> _Archive:
+    """Return the entries of the file and close the archive, also after an error.
+
+    The members ``layout`` and ``file_meta`` are read only with ``with_layout``, so the
+    legacy loader and ``read_meta`` do not look at them. ``file_meta`` is read only for
+    a known ``layout``.
+    """
     content = np.load(file=source, allow_pickle=allow_pickle)
     if not isinstance(content, np.lib.npyio.NpzFile):
         raise ValueError(f"File {source} is not an npz archive.")
+    layout = meta = None
     with content:
         if "format" in content:
             entries = _read_entries(content, source, with_samples)
+            if with_layout:
+                layout = _layout_of(content)
+                if layout in LAYOUTS:
+                    meta = _file_meta_of(content, source)
         else:
             entries = _read_legacy_entries(content, source, allow_pickle)
     if entries is None or len(entries) == 0:
         raise ValueError(f"File {source} is not compliant to data schema.")
-    return list(entries)
+    return _Archive(list(entries), layout, meta)
+
+
+def _layout_of(content: typing.Any) -> str | None:
+    """Return the text of the member ``layout``, or None if the file has none.
+
+    A member that is not one short text value (an array, a number, a long text) gives
+    a description of it that is not a known layout, and is not read. That keeps the
+    memory for a damaged or hostile member small.
+    """
+    if LAYOUT_KEY not in content:
+        return None
+    shape, dtype = _array_header(content, LAYOUT_KEY)
+    if shape != () or dtype.kind != "U" or dtype.itemsize > _MAX_LAYOUT_ITEMSIZE:
+        return f"<array of shape {shape} and dtype {dtype}>"
+    return str(content[LAYOUT_KEY])
+
+
+def _file_meta_of(content: typing.Any, source: Source) -> dict[str, typing.Any]:
+    """Return the file metadata of a collection, or an empty dict if there is none."""
+    if FILE_META_KEY not in content:
+        return {}
+    try:
+        return meta_json.loads(str(content[FILE_META_KEY]))
+    except ValueError as exc:
+        raise ValueError(
+            f"File {source} holds {FILE_META_KEY} that cannot be read: {exc}"
+        ) from exc
 
 
 def _read_entries(
@@ -629,20 +788,48 @@ def _window(
     return iq[offset:stop].copy()
 
 
-def _build(parts: list[Waveform], as_type: type[Model] | None, source: Source) -> Model:
-    """Return the object of the wanted type that holds ``parts``."""
+def _build(
+    parts: list[Waveform],
+    as_type: type[Model] | None,
+    source: Source,
+    layout: str | None,
+    file_meta: dict[str, typing.Any] | None,
+) -> Model:
+    """Return the object of the wanted type that holds ``parts``.
+
+    Args:
+        parts: The entries of the file.
+        as_type: The type that the caller asked for, or None.
+        source: The file, for messages.
+        layout: The text of ``layout``, or None for a file without one. A value that
+            is not known acts like None.
+        file_meta: The metadata of the collection, or None if the file has no known
+            ``layout``.
+    """
     if as_type is None:
-        as_type = Waveform if len(parts) == 1 else MultiSegmentWaveform
+        as_type = _default_type(len(parts), layout)
     if not issubclass(as_type, Waveform):
-        return as_type.join(parts, {})
+        return as_type.join(parts, typing.cast("FileMeta | None", file_meta))
     if len(parts) != 1:
         raise ValueError(
             f"File {source} holds {len(parts)} entries, but {as_type.__name__} "
             "holds exactly one"
         )
+    part = parts[0]
+    if file_meta:
+        part = Waveform(part.iq, part.clock, _merge_meta(file_meta, part.meta))
     if as_type is Waveform:
-        return parts[0]
-    return as_type(parts[0].iq, parts[0].clock, parts[0].meta)
+        return part
+    return as_type(part.iq, part.clock, part.meta)
+
+
+def _default_type(count: int, layout: str | None) -> type[Model]:
+    """Return the type of a file when the caller names none."""
+    if layout == LAYOUT_CHANNELS:
+        return MultiChannelWaveform
+    if layout == LAYOUT_SEGMENTS or count != 1:
+        return MultiSegmentWaveform
+    return Waveform
 
 
 def _stored_meta(part: Waveform) -> dict[str, typing.Any]:
