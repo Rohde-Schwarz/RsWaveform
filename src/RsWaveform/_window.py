@@ -27,6 +27,7 @@ It differs from the legacy methods in these points:
 import operator
 
 import numpy as np
+import numpy.typing as npt
 
 
 def checked_window(
@@ -51,6 +52,27 @@ def checked_window(
     return 0 if offset is None else _checked("offset", offset), (
         None if count is None else _checked("count", count)
     )
+
+
+def checked_complex_dtype(
+    dtype: npt.DTypeLike | None, *, allow_none: bool = False
+) -> None:
+    """Raise ``ValueError`` unless ``dtype`` is complex64 or complex128.
+
+    Args:
+        dtype: The ``dtype`` option of a load.
+        allow_none: Accept None, which means the default of the format.
+
+    Raises:
+        TypeError: If numpy cannot read ``dtype`` as a data type.
+        ValueError: If it is another data type.
+    """
+    if dtype is None:
+        if allow_none:
+            return
+        raise ValueError("dtype must be complex64 or complex128")
+    if np.dtype(dtype) not in (np.dtype(np.complex64), np.dtype(np.complex128)):
+        raise ValueError("dtype must be complex64 or complex128")
 
 
 def _checked(name: str, value: object) -> int:

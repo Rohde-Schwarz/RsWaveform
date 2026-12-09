@@ -314,9 +314,9 @@ def test_building_the_view_does_not_rewrite_the_model_meta_in_place():
 
     assert part_meta == part_before
     assert file_meta == file_before
-    assert multi.parts_[0].meta is part_meta
+    assert multi.parts[0].meta is part_meta
     assert multi.meta is file_meta
-    assert len(multi.parts_) == 1
+    assert len(multi.parts) == 1
 
 
 def test_editing_keys_of_the_view_meta_never_reaches_the_model():
@@ -332,7 +332,7 @@ def test_editing_keys_of_the_view_meta_never_reaches_the_model():
 
     assert part_meta == {"comment": "c"}
     assert file_meta == {"copyright": "f"}
-    assert multi.parts_[0].clock == 1e6
+    assert multi.parts[0].clock == 1e6
 
 
 def test_a_mutable_value_is_shared_so_an_in_place_edit_reaches_the_model():

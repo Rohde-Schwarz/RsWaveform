@@ -148,8 +148,17 @@ def test_dir_lists_every_root_name_of_060():
     assert set(ROOT_NAMES_060) <= set(dir(RsWaveform))
 
 
-def test_all_is_unchanged():
-    assert RsWaveform.__all__ == ALL_060
+def test_all_keeps_the_names_of_060_in_order_and_adds_only_the_public_model_api():
+    assert RsWaveform.__all__[: len(ALL_060)] == ALL_060
+    assert RsWaveform.__all__[len(ALL_060) :] == [
+        "load",
+        "save",
+        "Waveform",
+        "MultiSegmentWaveform",
+        "MultiChannelWaveform",
+        "WaveformLike",
+        "WaveformFileError",
+    ]
 
 
 @pytest.mark.parametrize(

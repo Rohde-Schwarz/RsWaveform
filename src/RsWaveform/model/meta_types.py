@@ -50,7 +50,7 @@ class WvMeta(CommonMeta, total=False, extra_items=Any):
     type: str | tuple[str, int]
     copyright: str
     samples: int | None
-    clock: float
+    clock: float  # only in read_meta; a loaded waveform has the field clock
     reflevel: float | None
     vector_max: float
     rms: float | None
@@ -110,7 +110,7 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
     """
 
     samples: int | None
-    clock: float
+    clock: float  # only in read_meta; a loaded waveform has the field clock
     full_scale_volts: float | None
     center_frequency: float
     datatype: str
@@ -143,7 +143,7 @@ class NpzMeta(CommonMeta, total=False, extra_items=Any):
     """
 
     samples: int | float | None
-    clock: float
+    clock: float  # only in read_meta; a loaded waveform has the field clock
     scalingfactor: float | None
     rms: float | None
     peak: float | None

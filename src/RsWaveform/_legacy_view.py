@@ -71,7 +71,7 @@ def legacy_view(
         parts: list[Waveform] = [source]
         file_meta: dict[str, Any] = {}
     elif isinstance(source, (MultiSegmentWaveform, MultiChannelWaveform)):
-        parts, file_meta = source.parts_, source.meta
+        parts, file_meta = source.parts, source.meta
     else:
         raise TypeError(
             "source must be a Waveform, MultiSegmentWaveform or MultiChannelWaveform, "

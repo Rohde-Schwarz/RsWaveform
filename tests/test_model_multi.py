@@ -8,6 +8,7 @@ own keys winning, and compare by type, metadata and parts. ``join()`` builds a
 collection of the receiving class from any iterable of parts.
 """
 
+import dataclasses
 from typing import Any
 
 import numpy as np
@@ -35,15 +36,82 @@ def _part(count: int = 4, clock: Any = 1e6, offset: int = 0, meta=None) -> Wavef
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
-def test_keeps_the_parts_list_and_the_meta_dict_as_given(collection):
-    parts = [_part()]
+def test_stores_the_part_objects_in_a_tuple_and_keeps_the_meta_dict_as_given(
+    collection,
+):
+    parts = [_part(), _part(offset=1)]
     meta: dict[str, Any] = {"comment": "file"}
 
     built = collection(parts, meta)
 
-    assert built.parts_ is parts
-    assert built.parts_[0] is parts[0]
+    assert isinstance(built.parts, tuple)
+    assert built.parts == tuple(parts)
+    assert built.parts[0] is parts[0]
     assert built.meta is meta
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_changing_the_list_that_was_given_does_not_change_the_collection(collection):
+    parts = [_part()]
+    built = collection(parts)
+
+    parts.append(_part())
+
+    assert len(built) == 1
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_parts_is_read_only(collection):
+    built = collection([_part()])
+
+    with pytest.raises(AttributeError, match="read-only"):
+        built.parts = (_part(),)
+    with pytest.raises(AttributeError):
+        del built.parts
+    assert len(built) == 1
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_the_other_field_can_still_be_replaced(collection):
+    built = collection([_part()])
+    new_meta = {"comment": "new"}
+
+    built.meta = new_meta
+
+    assert built.meta is new_meta
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_other_attributes_can_be_set_and_deleted(collection):
+    built = collection([_part()])
+
+    built.note = "x"  # type: ignore[attr-defined]
+    assert built.note == "x"  # type: ignore[attr-defined]
+    del built.note  # type: ignore[attr-defined]
+    assert not hasattr(built, "note")
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_there_is_no_parts_underscore_keyword_and_parts_is_not_a_method(collection):
+    part = _part()
+
+    with pytest.raises(TypeError):
+        collection(parts_=[part])
+    assert collection([part]).parts == (part,)
+    assert not callable(collection([part]).parts)
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+def test_dataclasses_replace_builds_a_new_checked_collection(collection):
+    built = collection([_part()], {"comment": "file"})
+
+    other = dataclasses.replace(built, parts=[_part(), _part(offset=1)])
+
+    assert len(other) == 2
+    assert other.meta == {"comment": "file"}
+    assert len(built) == 1
+    with pytest.raises(ValueError, match="at least one part"):
+        dataclasses.replace(built, parts=[])
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
@@ -66,14 +134,19 @@ def test_a_single_part_is_accepted(collection):
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
-def test_a_tuple_of_parts_is_rejected(collection):
-    """Provisional implementation choice: ``parts_`` must be a list.
+def test_a_tuple_of_parts_is_accepted(collection):
+    part = _part()
 
-    The declared type of the field is a list. A tuple is refused here, not converted; a
-    later change may accept any sequence and would change this test.
-    """
-    with pytest.raises(TypeError, match="parts_"):
-        collection((_part(),))
+    assert collection((part,)).parts == (part,)
+
+
+@pytest.mark.parametrize("collection", COLLECTIONS)
+@pytest.mark.parametrize(
+    "bad", [iter([_part()]), {"a": _part()}, "text", None, _part()]
+)
+def test_parts_that_are_not_a_list_or_a_tuple_are_rejected(collection, bad):
+    with pytest.raises(TypeError, match="parts must be a list or a tuple"):
+        collection(bad)
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
@@ -358,11 +431,11 @@ def test_index_out_of_range_raises_index_error(collection):
         built[-2]
 
 
-def test_parts_returns_the_parts_in_order_as_a_tuple_of_the_same_objects():
+def test_parts_are_the_parts_in_order_as_a_tuple_of_the_same_objects():
     first, second = _part(4, 1e6), _part(4, 1e6, offset=3)
     channels = MultiChannelWaveform([first, second], {"comment": "file"})
 
-    parts = channels.parts()
+    parts = channels.parts
 
     assert isinstance(parts, tuple)
     assert parts[0] is first
@@ -373,17 +446,13 @@ def test_parts_does_not_merge_the_file_metadata():
     part = _part(meta={"clock_tag": 1})
     segments = MultiSegmentWaveform([part], {"comment": "file"})
 
-    assert segments.parts()[0].meta == {"clock_tag": 1}
+    assert segments.parts[0].meta == {"clock_tag": 1}
 
 
-def test_parts_returns_a_new_tuple_on_each_call():
+def test_parts_is_the_same_tuple_on_each_access():
     segments = MultiSegmentWaveform([_part()])
 
-    first = segments.parts()
-    second = segments.parts()
-
-    assert first is not second
-    assert first == second
+    assert segments.parts is segments.parts
 
 
 # --------------------------------------------------------------------------- #
@@ -448,11 +517,11 @@ def test_split_keeps_the_sample_arrays_and_clock_objects_without_a_copy():
 
 def test_split_does_not_change_the_collection():
     built = MultiSegmentWaveform.join([_part()], {"comment": "file"})
-    before = (list(built.parts_), dict(built.meta), built[0].meta)
+    before = (list(built.parts), dict(built.meta), built[0].meta)
 
     built.split()
 
-    assert (list(built.parts_), dict(built.meta), built[0].meta) == before
+    assert (list(built.parts), dict(built.meta), built[0].meta) == before
     assert "comment" not in built[0].meta
 
 
@@ -492,8 +561,8 @@ def test_split_returns_plain_waveforms_for_a_subclass_part():
     piece = built.split()[0]
 
     assert type(piece) is Waveform
-    assert built.parts()[0] is part
-    assert type(built.parts()[0]) is TaggedWaveform
+    assert built.parts[0] is part
+    assert type(built.parts[0]) is TaggedWaveform
 
 
 def test_join_of_parts_and_meta_round_trips_to_an_equal_collection():
@@ -501,7 +570,7 @@ def test_join_of_parts_and_meta_round_trips_to_an_equal_collection():
         [_part(offset=1), _part(offset=2)], {"comment": "f"}
     )
 
-    rebuilt = MultiSegmentWaveform.join(built.parts(), built.meta)
+    rebuilt = MultiSegmentWaveform.join(built.parts, built.meta)
 
     assert rebuilt == built
 

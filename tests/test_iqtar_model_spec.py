@@ -144,7 +144,16 @@ def legacy_channels(source: Any, **options: Any) -> list[np.ndarray]:
 
 
 def channels_of(result: Any) -> list[np.ndarray]:
-    return [part.iq for part in result.parts()]
+    return [part.iq for part in result.parts]
+
+
+def decoded_reference_meta(path: Path) -> dict[str, Any]:
+    """The meta of a decode: the keys of the file, without the clock (a field)."""
+    return {
+        key: value
+        for key, value in expected_reference_meta(path).items()
+        if key != "clock"
+    }
 
 
 def expected_reference_meta(path: Path) -> dict[str, Any]:
@@ -573,8 +582,8 @@ def test_options_are_keyword_only(call):
 def test_reference_file_decodes_to_the_type_of_its_channel_count(name, channels):
     result = decode_quiet(DATA_DIR / name)
     assert type(result) is (Waveform if channels == 1 else MultiChannelWaveform)
-    assert len(result.parts()) == channels
-    assert all(isinstance(part, Waveform) for part in result.parts())
+    assert len(result.parts) == channels
+    assert all(isinstance(part, Waveform) for part in result.parts)
 
 
 @pytest.mark.parametrize("count", [2, 3])
@@ -582,7 +591,7 @@ def test_more_than_one_channel_decodes_to_a_multichannel_waveform(count):
     raw = archive(float_channels(count))
     result = decode_without_warnings(io.BytesIO(raw))
     assert type(result) is MultiChannelWaveform
-    assert len(result.parts()) == count
+    assert len(result.parts) == count
 
 
 def test_one_channel_decodes_to_a_waveform():
@@ -736,8 +745,8 @@ def test_a_multichannel_stream_decodes_like_the_path():
 
 def test_reference_clock_is_the_file_clock_as_float(reference):
     result = decode_quiet(reference)
-    assert [part.clock for part in result.parts()] == [10000.0] * len(result.parts())
-    assert all(isinstance(part.clock, float) for part in result.parts())
+    assert [part.clock for part in result.parts] == [10000.0] * len(result.parts)
+    assert all(isinstance(part.clock, float) for part in result.parts)
 
 
 @pytest.mark.parametrize(
@@ -753,7 +762,7 @@ def test_clock_of_an_own_archive_is_the_clock_element(text, value):
 def test_all_channels_share_the_file_clock():
     raw = archive(float_channels(3), clock="3e6")
     result = decode_without_warnings(io.BytesIO(raw))
-    assert [part.clock for part in result.parts()] == [3e6, 3e6, 3e6]
+    assert [part.clock for part in result.parts] == [3e6, 3e6, 3e6]
 
 
 @pytest.mark.parametrize("text", ["0", "0.0", "-1", "-2.5e6"])
@@ -771,13 +780,14 @@ def test_a_clock_that_is_zero_or_negative_is_a_parse_error(text, strict):
 
 def test_reference_meta_is_exactly_what_the_file_holds(reference):
     result = decode_quiet(reference)
-    assert result.meta == expected_reference_meta(reference)
+    assert result.meta == decoded_reference_meta(reference)
 
 
 def test_reference_meta_has_the_keys_of_the_file_and_no_others(reference):
     meta = decode_quiet(reference).meta
-    assert set(meta) == set(expected_reference_meta(reference))
+    assert set(meta) == set(decoded_reference_meta(reference))
     assert "center_frequency" not in meta
+    assert "clock" not in meta
 
 
 def test_meta_values_have_the_types_of_the_specification(reference):
@@ -787,7 +797,7 @@ def test_meta_values_have_the_types_of_the_specification(reference):
     assert type(meta["comment"]) is str
     assert isinstance(meta["date"], datetime.datetime)
     assert type(meta["samples"]) is int
-    assert type(meta["clock"]) is float
+    assert "clock" not in meta
     assert type(meta["format"]) is str
     assert type(meta["datatype"]) is str
     assert type(meta["full_scale_volts"]) is float
@@ -810,10 +820,10 @@ def test_legacy_key_names_and_dropped_elements_never_appear(reference):
 
 def test_the_meta_of_a_multichannel_file_is_file_level_and_the_parts_hold_none():
     result = decode_quiet(DATA_DIR / "dummy_multi_channel.iq.tar")
-    assert result.meta == expected_reference_meta(
+    assert result.meta == decoded_reference_meta(
         DATA_DIR / "dummy_multi_channel.iq.tar"
     )
-    assert [part.meta for part in result.parts()] == [{}, {}]
+    assert [part.meta for part in result.parts] == [{}, {}]
 
 
 def test_an_own_archive_gives_every_typed_key():
@@ -832,7 +842,6 @@ def test_an_own_archive_gives_every_typed_key():
         "comment": "a < b & c",
         "date": datetime.datetime(2020, 1, 2, 3, 4, 5),
         "samples": 4,
-        "clock": 2500000.5,
         "format": "complex",
         "datatype": "float32",
         "full_scale_volts": 2.5,
@@ -853,7 +862,6 @@ def test_optional_elements_that_are_missing_give_no_keys():
     assert meta == {
         "name": "only",
         "samples": 4,
-        "clock": 1000.0,
         "format": "complex",
         "datatype": "float32",
         "full_scale_volts": 1.0,
@@ -870,12 +878,11 @@ def test_the_meta_of_an_own_multichannel_archive_is_file_level():
         "comment": "three",
         "date": datetime.datetime(2020, 1, 2, 3, 4, 5),
         "samples": 4,
-        "clock": 1000.0,
         "format": "complex",
         "datatype": "float32",
         "full_scale_volts": 2.0,
     }
-    assert [part.meta for part in result.parts()] == [{}, {}, {}]
+    assert [part.meta for part in result.parts] == [{}, {}, {}]
 
 
 # --------------------------------------------------------------------------- #
@@ -1353,7 +1360,9 @@ def test_read_meta_equals_the_meta_of_a_decode(reference):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", IqTarSpecWarning)
         meta = read_meta(reference)
-    assert meta == decode_quiet(reference).meta
+    decoded = decode_quiet(reference)
+    # ``read_meta`` also returns the clock, which ``decode`` returns as a field.
+    assert meta == {**decoded.meta, "clock": decoded.parts[0].clock}
     assert meta == expected_reference_meta(reference)
 
 
@@ -1513,7 +1522,7 @@ def test_a_subclass_instance_is_written_like_its_base_class(subclass):
     if isinstance(base, Waveform):
         derived = _SubWaveform(base.iq, base.clock, cast(Any, dict(base.meta)))
     else:
-        derived = _SubMultiChannel(list(base.parts()), cast(Any, dict(base.meta)))
+        derived = _SubMultiChannel(list(base.parts), cast(Any, dict(base.meta)))
     plain, other = io.BytesIO(), io.BytesIO()
     encode(plain, base)
     encode(other, derived)
@@ -1523,7 +1532,7 @@ def test_a_subclass_instance_is_written_like_its_base_class(subclass):
 def test_channels_of_unequal_length_are_a_value_error_and_write_nothing(sink):
     chans = random_channels(2)
     multi = MultiChannelWaveform([Waveform(c, 1e6) for c in chans])
-    multi.parts_[1].iq = np.zeros(len(chans[0]) + 1, dtype=np.complex64)
+    multi.parts[1].iq = np.zeros(len(chans[0]) + 1, dtype=np.complex64)
     with pytest.raises(ValueError):
         encode(sink.target, multi)
     assert sink.untouched()
@@ -1576,7 +1585,7 @@ def test_encode_does_not_modify_a_multichannel_waveform():
     encode(io.BytesIO(), multi, scale=4.0, legacy_block_layout=True)
     assert multi == before
     assert list(multi.meta) == list(before.meta)
-    assert [list(part.meta) for part in multi.parts()] == [[], [], []]
+    assert [list(part.meta) for part in multi.parts] == [[], [], []]
 
 
 # --------------------------------------------------------------------------- #
@@ -1887,7 +1896,7 @@ def test_the_clock_of_the_waveform_wins_over_the_meta_clock():
     encode(buf, waveform)
     result = decode_without_warnings(io.BytesIO(buf.getvalue()))
     assert result.clock == 2e6
-    assert result.meta["clock"] == 2e6
+    assert "clock" not in result.meta
 
 
 def test_the_samples_element_is_the_length_of_the_data():
@@ -1965,8 +1974,8 @@ def test_a_round_trip_returns_the_samples_the_clock_and_the_type(count, block, s
     encode(sink.target, waveform, legacy_block_layout=block)
     result = decode_without_warnings(sink.source(), legacy_block_layout=block)
     assert type(result) is type(waveform)
-    assert len(result.parts()) == count
-    for part, chan in zip(result.parts(), chans, strict=True):
+    assert len(result.parts) == count
+    for part, chan in zip(result.parts, chans, strict=True):
         assert part.iq.dtype == np.complex64
         np.testing.assert_array_equal(part.iq, chan)
         assert part.clock == 4e6
@@ -1977,14 +1986,14 @@ def test_reading_with_the_other_layout_does_not_return_the_channels(block):
     chans = random_channels(3)
     content = adapter_bytes(chans, {"date": FIXED_DATE}, legacy_block_layout=block)
     result = decode_quiet(io.BytesIO(content), legacy_block_layout=not block)
-    assert not np.array_equal(result.parts()[0].iq, chans[0])
+    assert not np.array_equal(result.parts[0].iq, chans[0])
 
 
 def test_a_round_trip_of_complex128_samples_with_float64_data_is_exact():
     chans = random_channels(2, dtype=np.complex128)
     content = adapter_bytes(chans, {"date": FIXED_DATE, "datatype": "float64"})
     result = decode_without_warnings(io.BytesIO(content), dtype=np.complex128)
-    for part, chan in zip(result.parts(), chans, strict=True):
+    for part, chan in zip(result.parts, chans, strict=True):
         assert part.iq.dtype == np.complex128
         np.testing.assert_array_equal(part.iq, chan)
     assert result.meta["datatype"] == "float64"
@@ -2003,7 +2012,6 @@ def test_the_meta_of_a_round_trip_holds_the_keys_the_writer_used():
         "comment": "kept",
         "date": FIXED_DATE,
         "samples": 5,
-        "clock": 2e6,
         "format": "complex",
         "datatype": "float32",
         "full_scale_volts": 1.0,
@@ -2032,7 +2040,7 @@ def test_the_meta_of_a_multichannel_round_trip_is_file_level():
     )
     result = decode_without_warnings(io.BytesIO(content))
     assert result.meta["comment"] == "pair"
-    assert [part.meta for part in result.parts()] == [{}, {}]
+    assert [part.meta for part in result.parts] == [{}, {}]
 
 
 # --------------------------------------------------------------------------- #
@@ -2055,7 +2063,7 @@ def test_encoding_a_decoded_reference_file_equals_the_legacy_saver(reference, bl
     waveform = decode_quiet(reference, legacy_block_layout=block)
     meta = dict(waveform.meta)
     expected = _legacy_bytes_of_decoded(
-        reference, meta, waveform.parts()[0].clock, block=block
+        reference, meta, waveform.parts[0].clock, block=block
     )
     actual = io.BytesIO()
     encode(actual, waveform, scale=1, legacy_block_layout=block)
@@ -2079,6 +2087,6 @@ def test_a_decoded_reference_file_survives_a_second_round_trip(reference):
     encode(buf, first)
     second = decode_without_warnings(io.BytesIO(buf.getvalue()))
     assert type(second) is type(first)
-    for before, after in zip(first.parts(), second.parts(), strict=True):
+    for before, after in zip(first.parts, second.parts, strict=True):
         np.testing.assert_array_equal(after.iq, before.iq)
         assert after.clock == before.clock

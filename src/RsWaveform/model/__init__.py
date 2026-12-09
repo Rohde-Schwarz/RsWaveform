@@ -1,5 +1,7 @@
-"""Provisional typed model of waveform files.
+"""Typed model of waveform files.
 
-This package is internal for now. It is not exported from ``RsWaveform``, and it may
-change without a deprecation cycle until the public load and save API lands.
+``Waveform``, ``MultiSegmentWaveform``, ``MultiChannelWaveform`` and ``WaveformLike``
+are exported from ``RsWaveform``, together with ``RsWaveform.load`` and
+``RsWaveform.save``. The metadata types and the helpers in this package are not part
+of the public API and may change without a deprecation cycle.
 """
