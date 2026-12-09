@@ -65,7 +65,7 @@ import numpy as np
 
 from .._legacy_view import legacy_view
 from .._registry import FormatAdapter
-from .._window import checked_window
+from .._window import checked_complex_dtype, checked_window
 from ..errors import WvParseError
 from ..formats.int16_iq import gain_level_shift_db, resolve_wv_scale
 from ..legacy import ParentStorage, Storage
@@ -550,10 +550,26 @@ def _legacy_parent(parent: ParentStorage) -> ParentStorage:
     return view
 
 
+def check_load_options(
+    *,
+    dtype: type | str | np.dtype = np.complex64,
+    offset: object = None,
+    count: object = None,
+    **_ignored: typing.Any,
+) -> None:
+    """Raise for a bad value of the load options, before the file is opened."""
+    checked_window(offset, count)
+    checked_complex_dtype(dtype)
+    if count is not None and np.dtype(dtype) != np.dtype(np.complex64):
+        raise ValueError("a window of samples is decoded as complex64 only")
+
+
 ADAPTER = FormatAdapter(
     name="wv",
     accepted_types=(Waveform, MultiSegmentWaveform),
     decode=decode,
     encode=encode,
     read_meta=read_meta,
+    internal_options=frozenset({"extract_iq", "extract_iq_chunks", "prepare_data"}),
+    check_load=check_load_options,
 )

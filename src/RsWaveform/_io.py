@@ -34,6 +34,7 @@ from typing import Any, TypeAlias, TypeVar, overload
 
 from ._registry import FormatAdapter, adapter_names, get_adapter
 from ._types import PathOrStream
+from ._window import checked_window
 from .conversion import detect_format
 from .errors import RsWaveformError, WaveformFileError
 from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
@@ -155,10 +156,12 @@ def load(
             ``offset`` and ``count`` are integers that are not negative; a ``bool``
             is not accepted.
         **options: Options of the format, passed on to its adapter: ``dtype``
-            (wv, iqw, iqtar, npz), ``strict`` (wv, iqtar), ``legacy_block_layout``
-            (iqtar), ``clock`` (iqw: the file holds none), ``allow_pickle`` (npz).
-            An option that the format does not know raises ``TypeError``, and the
-            message names the format and lists its options.
+            (wv, iqw, iqtar: ``complex64`` or ``complex128``; npz: a complex or float
+            type), ``strict`` (wv, iqtar), ``legacy_block_layout`` (iqtar), ``clock``
+            (iqw: the file holds none), ``allow_pickle`` (npz). The values are checked
+            before the file is opened. An option that the format does not know, and
+            every hook or other internal parameter of an adapter, raises ``TypeError``,
+            and the message names the format and lists the options above.
 
     Returns:
         The loaded object: a ``Waveform``, a ``MultiSegmentWaveform`` or a
@@ -170,14 +173,17 @@ def load(
             model type, if the format cannot hold ``as_type``, or if an option is
             not known to the format or has the wrong type.
         ValueError: If the format cannot be told from the suffix and ``format`` is
-            not given, or if the format is unknown.
+            not given, if the format is unknown, or if ``offset``, ``count`` or
+            ``dtype`` has an invalid value (this is not reported as an unreadable
+            file).
         WaveformFileError: (a ``ValueError``) If the decoder of the format fails on
             the content, for example an empty or damaged file or a file of another
             format. The message names the format and the path, and the original
-            exception is the ``__cause__``. A damaged wv or iq.tar file raises
-            ``WvParseError`` or ``IqTarParseError`` instead, which also name the
-            problem and are ``ValueError`` too. An empty iqw file is a valid file
-            with no samples.
+            exception is the ``__cause__``. This includes an iq.tar file that is not
+            a readable tar archive. A wv file with a damaged structure raises
+            ``WvParseError``, and an iq.tar archive with a damaged XML or a missing
+            data member raises ``IqTarParseError``; both name the problem and are
+            ``ValueError`` too. An empty iqw file is a valid file with no samples.
         RsWaveformError: If ``as_type`` is a ``Waveform`` type and the file holds
             several parts.
         FileNotFoundError: If a path does not exist.
@@ -202,6 +208,7 @@ def load(
         options["offset"] = offset
     if count is not None:
         options["count"] = count
+    _check_values(adapter, options)
     if (
         wanted is not None
         and not issubclass(wanted, Waveform)
@@ -236,14 +243,17 @@ def save(
     Streams: ``target`` can be a binary file-like object (an ``io.BytesIO``, a file
     opened with ``"wb"``) for wv, iqw, iq.tar and npz. A stream has no file name and
     no suffix, so ``format`` is required; without it the call raises ``ValueError``.
-    A save to a stream writes the same bytes as a save to a path, with one exception:
-    an iq.tar archive names its members after the file name (``name.xml``), and a
-    stream has none, so the members are called ``data.xml`` and
-    ``data.complex.1ch.float32`` instead. The content is the same. After the save the
-    position of the stream is at the end of what was written. wv, iqw and npz can be
-    written to a stream that cannot seek; iq.tar needs to seek and raises
-    ``io.UnsupportedOperation`` on such a stream, so save it to an ``io.BytesIO`` and
-    write ``getvalue()`` to the stream.
+    A save to a stream writes the same bytes as a save to a path for wv and iqw. For
+    iq.tar the content is the same, but the members of the archive are named after
+    the file name (``name.xml``) and a stream has none, so they are called
+    ``data.xml`` and ``data.complex.1ch.float32`` instead. An npz file is a zip
+    archive, so its bytes differ when the stream is not at position 0 (the offsets
+    inside the zip shift) and when the stream cannot seek (the zip then uses data
+    descriptors); the arrays it holds are the same, and the output is deterministic.
+    After the save the position of the stream is at the end of what was written.
+    wv, iqw and npz can be written to a stream that cannot seek; iq.tar needs to seek
+    and raises ``io.UnsupportedOperation`` on such a stream, so save it to an
+    ``io.BytesIO`` and write ``getvalue()`` to the stream.
 
     Other limits of the formats that have nothing to do with streams: a wv file stores
     int16 samples, so a save and load round trip is not sample-exact. The error of a
@@ -271,8 +281,9 @@ def save(
             ``rounding`` (wv), ``legacy_block_layout`` (iqtar), ``dtype`` (npz).
             ``scale`` is deprecated for wv and means the volts of the full scale for
             iq.tar; iqw and npz ignore ``gain`` and ``scale`` with a warning. An
-            option that the format does not know raises ``TypeError``, and the
-            message names the format and lists its options.
+            option that the format does not know, and every hook or other internal
+            parameter of an adapter, raises ``TypeError``, and the message names the
+            format and lists the options above.
 
     Raises:
         TypeError: If ``waveform`` is not a model object, if ``target`` is not a path
@@ -443,6 +454,7 @@ def _check_options(adapter: FormatAdapter, verb: str, options: dict[str, Any]) -
         parameter.name
         for parameter in parameters[1 if verb == "load" else 2 :]
         if parameter.kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+        and not _is_internal(adapter, parameter.name)
     ]
     unknown = [name for name in options if name not in named]
     if not unknown:
@@ -453,6 +465,26 @@ def _check_options(adapter: FormatAdapter, verb: str, options: dict[str, Any]) -
         f"{adapter.name} {verb} does not take {', '.join(map(repr, unknown))}; "
         f"options: {listed}"
     )
+
+
+def _is_internal(adapter: FormatAdapter, name: str) -> bool:
+    """Return True for a hook or another internal parameter of the adapter.
+
+    The legacy classes pass these to the adapter functions directly. The public
+    ``load`` and ``save`` neither accept nor list them.
+    """
+    return name.startswith("_") or name in adapter.internal_options
+
+
+def _check_values(adapter: FormatAdapter, options: dict[str, Any]) -> None:
+    """Raise ``ValueError`` or ``TypeError`` for a bad option value, before decoding.
+
+    The errors are not wrapped: a bad ``offset`` or ``dtype`` is the fault of the
+    call, not of the file.
+    """
+    checked_window(options.get("offset"), options.get("count"))
+    if adapter.check_load is not None:
+        adapter.check_load(**options)
 
 
 def _parameters(function: Any) -> list[inspect.Parameter] | None:

@@ -669,10 +669,23 @@ def _complex_samples(samples: np.ndarray, dtype: np.dtype | None) -> np.ndarray:
     return samples.astype(np.complex128 if samples.dtype.kind == "c" else np.complex64)
 
 
+def check_load_options(
+    *,
+    dtype: npt.DTypeLike | None = None,
+    offset: object = None,
+    count: object = None,
+    **_ignored: typing.Any,
+) -> None:
+    """Raise for a bad value of the load options, before the file is opened."""
+    checked_window(offset, count)
+    checked_dtype(dtype)
+
+
 ADAPTER = FormatAdapter(
     name="npz",
     accepted_types=(Waveform, MultiSegmentWaveform, MultiChannelWaveform),
     decode=decode,
     encode=encode,
     read_meta=read_meta,
+    check_load=check_load_options,
 )

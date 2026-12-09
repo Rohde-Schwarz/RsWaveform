@@ -4,46 +4,50 @@
 
 #### Added
 
-- Provisional internal typed metadata model in `RsWaveform.model`, not exported yet. Adds
+- Typed metadata model in `RsWaveform.model`; the metadata types are not exported from
+  the package root. Adds
   `typing_extensions>=4.13` as a runtime dependency. Its multi-segment wv type names
   `filename`, which the saver writes as `MWV_SEGMENT_FILES`. The wv type names `rms`
   and `peak` and a `marker_mode` dict (keys 1 to 4, or int-like strings such as `"1"`);
   the legacy `level_offs` and `marker_mode_1` to `marker_mode_4` keys are still accepted
   when mapping from `Meta`. `level_offs` may also be spelled `level offs`; as in the
   saver, `level_offs` takes precedence when its key is present.
-- Provisional internal `Waveform` dataclass in `RsWaveform.model`, not exported yet: one
+- `Waveform` dataclass in `RsWaveform.model` (also exported from the package root, see
+  the public typed load and save below): one
   segment with `iq` (a 1-D complex array, kept without a copy; masked arrays are
   rejected), `clock` (finite and above zero, stored as given) and `meta` (a dict).
   Equality compares values and does not raise on arrays, including arrays nested in
   containers; NaN equals NaN in float, complex and numpy inexact values and arrays, and
   lists and tuples are equal only with the same concrete type. Clocks compare as float64
   values, `float(a) == float(b)`, the same rule as the channel check.
-- Provisional internal `MultiSegmentWaveform` and `MultiChannelWaveform` in
-  `RsWaveform.model`, not exported yet. Both hold the `Waveform` parts in the read-only
-  property `parts` (a tuple; the constructor takes a list or a tuple) and the file
+- `MultiSegmentWaveform` and `MultiChannelWaveform` in `RsWaveform.model` (also exported
+  from the package root, see the public typed load and save below). Both hold the
+  `Waveform` parts in the read-only attribute `parts`, a dataclass field (a tuple; the
+  constructor takes a list or a tuple), and the file
   metadata, and they support `len()`, iteration and integer indexing; a slice or a
   `bool` index raises `TypeError`. Segments may differ in length and clock. Channels
   must share one length and one clock, compared as float64 values; `join()` and the
   constructor raise `ValueError` on a mismatch. `split()` merges the file metadata into
   each part, and a key the part already holds wins.
-- Private format adapter registry in `RsWaveform._registry`, not exported and not used
-  by the public API yet. A `FormatAdapter` holds the `decode`, `encode` and `read_meta`
+- Private format adapter registry in `RsWaveform._registry`, not exported; the public
+  `load` and `save` look the formats up in it. A `FormatAdapter` holds the `decode`, `encode` and `read_meta`
   functions of one format and the model types it accepts; an unknown format name raises
   the same `ValueError` as the format lookup in `convert()`.
-- Provisional internal `WaveformLike` protocol in `RsWaveform.model`, not exported yet: a
-  structural type with a read-only `parts` property that `Waveform`,
-  `MultiSegmentWaveform` and `MultiChannelWaveform` satisfy. `Waveform.parts` is a tuple
-  that holds only the waveform itself. Typing tests check the protocol and that `join()` returns the class
+- `WaveformLike` protocol in `RsWaveform.model` (also exported from the package root): a
+  structural type with a read-only `parts` member that `Waveform`,
+  `MultiSegmentWaveform` and `MultiChannelWaveform` satisfy (a property on `Waveform`,
+  a dataclass field on the collections). `Waveform.parts` is a tuple that holds only the
+  waveform itself. Typing tests check the protocol and that `join()` returns the class
   it is called on.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
   item deletion raise `TypeError`.
-- Internal `RsWaveform._legacy_view.legacy_view`, not used by other code yet: builds the
+- Internal `RsWaveform._legacy_view.legacy_view`, used by the legacy classes and adapters: builds the
   legacy `ParentStorage` and `Storage` objects from a `Waveform`, `MultiSegmentWaveform`
   or `MultiChannelWaveform`. The samples are the same arrays, not copies, and the `Meta`
   objects are built through the typed-meta mapping.
-- Internal iq.tar adapter `RsWaveform.iqtar._model`, not registered and not used by
-  `iqtar.Load` and `iqtar.Save` yet: `decode` reads a `Waveform` or a
+- Internal iq.tar adapter `RsWaveform.iqtar._model`, used by `iqtar.Load`,
+  `iqtar.Save` and the public `load` and `save`: `decode` reads a `Waveform` or a
   `MultiChannelWaveform` (with an `offset`/`count` window for one channel), `encode`
   writes either, and `read_meta` reads the metadata only. The bytes equal those of the
   legacy saver for the same content, and the `ScalingFactor` is the `full_scale_volts`
@@ -59,7 +63,7 @@
   `TypeError` (the existing saver writes `True` as 1 V); a numeric text such as `"2"` is
   still accepted, as in the existing saver.
 - Internal iqw and npz format adapters (`RsWaveform.iqw._model`, `RsWaveform.npz._model`),
-  not used by other code yet. They read and write the typed model: iqw takes a
+  used by the existing classes and the public `load` and `save`. They read and write the typed model: iqw takes a
   `Waveform`; npz takes a `Waveform`, `MultiSegmentWaveform` or `MultiChannelWaveform`.
   They produce the same bytes and values as the existing `iqw` and `npz` loaders and
   savers, and reject a wrong type with a `TypeError` that names the accepted types. The
@@ -79,7 +83,8 @@
   `offset` and `count` rule accepts None for either value and rejects a `bool` or a
   negative number. The iqw adapter raises `ValueError` that names the argument for an
   `offset` or `count` that is too large for a file position.
-- Internal wv format adapter (`RsWaveform.wv._model`), not used by other code yet. It
+- Internal wv format adapter (`RsWaveform.wv._model`), used by `wv.Load`, `wv.Save` and the public `load` and
+  `save`. It
   reads a wv file into a `Waveform` (one segment) or a `MultiSegmentWaveform`, and
   writes either. It runs the existing `wv.Load` and `wv.Save`, so samples and bytes are
   the same as with the existing classes for every option (`gain`, `scale`, `rounding`,
@@ -109,7 +114,12 @@
   `format=` (a stream needs it; the name is case-insensitive), and the options of the
   format (`dtype`, `strict`, `offset`, `count`, `gain` and so on) are passed on. An
   option that the format does not know raises `TypeError` naming the format and
-  listing its options. A path is written atomically through a staged file; a symbolic
+  listing its options. Only the documented options of each format are public: the
+  hooks and handles that the legacy classes pass to the adapters (`extract_iq`,
+  `extract_iq_chunks`, `prepare_data` and the names that start with an underscore) are
+  neither accepted nor listed. The values of `offset`, `count` and `dtype` are checked
+  before the file is opened, so a bad value raises `ValueError` or `TypeError` and is
+  not reported as an unreadable file. A path is written atomically through a staged file; a symbolic
   link is resolved first, so the file behind it is replaced and the link stays, and a
   directory as the target raises `IsADirectoryError`. Binary file-like objects (`io.BytesIO`, files opened
   with `"rb"` or `"wb"`) work for every format; a stream has no file name, so `format=`
@@ -138,8 +148,9 @@
   `UserData` such as `CenterFrequency` (1 GHz); a file saved through the public API
   after a load is therefore smaller and invents no values.
 - Typed loads of collections and the `clock` key. The parts of a collection are the
-  read-only property `parts` (a tuple); `parts_` and the method `parts()` do not exist,
-  and the constructor keyword is `parts=`. Public API break of the unreleased model.
+  read-only attribute `parts` (a tuple); it is a dataclass field, and only
+  `Waveform.parts` is a property. `parts_` and the method `parts()` do not exist, and
+  the constructor keyword is `parts=`. Public API break of the unreleased model.
   The format decides how a file with one part is split when it is loaded as a
   collection (`MultiSegmentWaveform.load` or `MultiChannelWaveform.load`), so that it
   looks like a file with several parts of the same format: a wv segment keeps `comment`,

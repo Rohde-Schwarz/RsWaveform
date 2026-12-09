@@ -41,7 +41,7 @@ import numpy as np
 
 from .._legacy_view import legacy_view
 from .._registry import FormatAdapter
-from .._window import checked_window
+from .._window import checked_complex_dtype, checked_window
 from ..errors import IqTarParseError, IqTarSpecWarning
 from ..formats.float32_iq import encode_float_iq
 from ..legacy.meta.defaults import META_IQTAR_DEFAULTS
@@ -262,12 +262,25 @@ def encode(
     )
 
 
+def check_load_options(
+    *,
+    dtype: type | str | np.dtype = np.complex64,
+    offset: object = None,
+    count: object = None,
+    **_ignored: typing.Any,
+) -> None:
+    """Raise for a bad value of the load options, before the file is opened."""
+    checked_window(offset, count)
+    checked_complex_dtype(dtype)
+
+
 ADAPTER = FormatAdapter(
     name="iqtar",
     accepted_types=(Waveform, MultiChannelWaveform),
     decode=decode,
     encode=encode,
     read_meta=read_meta,
+    check_load=check_load_options,
 )
 
 

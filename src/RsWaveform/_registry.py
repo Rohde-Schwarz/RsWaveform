@@ -49,6 +49,16 @@ class FormatAdapter:
             returns ``None``.
         read_meta: ``read_meta(source, **options)`` returns the metadata of a file
             without decoding the samples.
+        internal_options: Names of keyword parameters of ``decode`` or ``encode``
+            that are hooks or other internals of the adapter. ``RsWaveform.load`` and
+            ``RsWaveform.save`` refuse them and do not list them. A name that starts
+            with an underscore is always internal. The legacy classes call the
+            functions directly and may pass any of them.
+        check_load: ``check_load(**options)`` checks the values of the load options
+            before the file is opened and raises ``ValueError`` or ``TypeError`` for a
+            bad one, so that a bad argument is not reported as an unreadable file. It
+            gets the options that ``decode`` gets, except ``as_type``, and ignores
+            the ones it does not know. ``None`` means no check.
 
     Raises:
         TypeError: If ``name`` is not a string, if ``accepted_types`` is not an
@@ -62,6 +72,8 @@ class FormatAdapter:
     decode: Callable[..., Any]
     encode: Callable[..., None]
     read_meta: Callable[..., Any]
+    internal_options: frozenset[str] = frozenset()
+    check_load: Callable[..., None] | None = None
 
     def __post_init__(self) -> None:
         """Check the fields; store ``accepted_types`` as a tuple."""
@@ -76,6 +88,11 @@ class FormatAdapter:
         for field_name in ("decode", "encode", "read_meta"):
             if not callable(getattr(self, field_name)):
                 raise TypeError(f"{field_name} must be callable")
+        if self.check_load is not None and not callable(self.check_load):
+            raise TypeError("check_load must be callable or None")
+        if isinstance(self.internal_options, str):
+            raise TypeError("internal_options must be a collection of names, not a str")
+        object.__setattr__(self, "internal_options", frozenset(self.internal_options))
 
     def check_accepts(self, waveform: object) -> None:
         """Raise ``TypeError`` if the format cannot hold ``waveform``.

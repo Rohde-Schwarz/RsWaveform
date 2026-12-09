@@ -189,6 +189,15 @@ type is the receiving class.
   and a `ValueError`) naming the format and the path, with the original error chained.
 - `load` accepts `offset` and `count`. Metadata-only loading stays in the legacy API
   in 0.7.
+- The options of `load` and `save` are the documented options of each format. The
+  adapter functions also take internal parameters (hooks such as `extract_iq` and
+  `prepare_data`, and handles such as `_loader` and `_saver`) that only the legacy
+  classes pass. An adapter declares its hooks in `internal_options`; names that start
+  with an underscore are internal as well. The public functions reject them with the
+  same message as any unknown option and list only the public options. The values of
+  `offset`, `count` and `dtype` are checked before the file is opened (`check_load` of
+  the adapter), so a bad value keeps its `ValueError` or `TypeError` and is not wrapped
+  into `WaveformFileError`.
 - `.wv` keeps `gain` in (0, 1]. The file-level `full_scale_volts` maps to the iq.tar
   `ScalingFactor` only. `.wv` gets no volts mapping in 0.7.
 

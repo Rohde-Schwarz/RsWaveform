@@ -1244,9 +1244,9 @@ class TestOptionMessages:
         with pytest.raises(TypeError) as caught:
             RsWaveform.load(SINGLE_WV, gain=0.5)
 
-        # The list continues with the hooks that the adapter takes.
-        assert str(caught.value).startswith(
-            "wv load does not take 'gain'; options: dtype, strict, extract_iq"
+        # The hooks that the adapter takes are not listed.
+        assert (
+            str(caught.value) == "wv load does not take 'gain'; options: dtype, strict"
         )
 
     def test_an_unknown_save_option_names_the_format_and_lists_the_options(self):
@@ -1254,8 +1254,7 @@ class TestOptionMessages:
             _waveform().save(io.BytesIO(), format="iqw", bogus=1, other=2)
 
         assert str(caught.value) == (
-            "iqw save does not take 'bogus', 'other'; "
-            "options: scale, gain, prepare_data"
+            "iqw save does not take 'bogus', 'other'; options: scale, gain"
         )
 
     def test_a_registered_adapter_with_kwargs_takes_any_option(self, registry_state):
