@@ -152,6 +152,13 @@ a.storages[0].data                     # complex samples of a.wv
 write_many(zip(["a.npz", "b.npz"], [a, b]))   # keeps segments and meta data
 ```
 
+To work with the typed model objects (`Waveform`, `MultiSegmentWaveform`, `MultiChannelWaveform`) instead, pass `as_type=` to `read_many`: a model type loads every file as that type, and `"auto"` (or `None`) gives what each file holds, as `load` does. Without `as_type` the result stays a list of `ParentStorage` objects. `write_many` accepts the model objects as items, mixed with the items above. A format that cannot hold a type (for example iqw and a `MultiSegmentWaveform`) raises `TypeError` before anything is read or written.
+
+```py
+waveforms = read_many(paths, as_type="auto", workers=4)   # Waveform, MultiSegmentWaveform, ...
+write_many([("copy.npz", waveforms[0]), ("raw.wv", wv_item)])
+```
+
 ### Payload codecs
 
 Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` entry-point group (or with `RsWaveform.codecs.register_codec`). A codec provides `tags`, `api_version = 1`, `decode(payload, tags)` and `encode(payload, meta)`. If no codec is installed for a tag, loading raises `CodecNotFoundError`.

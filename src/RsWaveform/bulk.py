@@ -23,8 +23,10 @@ from .errors import ReadManyError, WriteManyError
 from .formats.int16_iq import gain_level_shift_db, resolve_wv_scale
 from .iqw.save import check_single_segment
 from .legacy.parent_storage import ParentStorage
-from .legacy.save_interface import warn_gain_and_scale_ignored
+from .legacy.save_interface import warn_gain_and_scale_ignored, warn_gain_ignored
 from .legacy.storage import Storage
+from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from .model.waveform import Waveform
 from .utility.file_handling import replace_with_staged
 from .utility.samples import require_one_dimensional
 
@@ -33,6 +35,21 @@ if typing.TYPE_CHECKING:
 
 Job = typing.TypeVar("Job")
 Failure = tuple[int, Exception]
+
+_MODEL_TYPES = (Waveform, MultiSegmentWaveform, MultiChannelWaveform)
+ModelObject: typing.TypeAlias = Waveform | MultiSegmentWaveform | MultiChannelWaveform
+"""What a file can hold: one of the three model types."""
+_Model = typing.TypeVar("_Model", bound=ModelObject)
+
+
+class _LegacyResult:
+    """The default of ``read_many(as_type=)``: keep the 0.6 return type."""
+
+    def __repr__(self) -> str:
+        return "<legacy result>"
+
+
+_LEGACY_RESULT = _LegacyResult()
 
 
 class _WaveformItemData(typing.TypedDict):
@@ -54,8 +71,16 @@ class WaveformItem(_WaveformItemData, total=False):
     meta: typing.Mapping[str, typing.Any]
 
 
-WriteItem = typing.Union[WaveformItem, "RsWaveform", ParentStorage]
-"""A :class:`WaveformItem` or a waveform instance (RsWaveform or ParentStorage)."""
+WriteItem = typing.Union[
+    WaveformItem,
+    "RsWaveform",
+    ParentStorage,
+    Waveform,
+    MultiSegmentWaveform,
+    MultiChannelWaveform,
+]
+"""A :class:`WaveformItem`, a waveform instance (RsWaveform or ParentStorage) or a
+model object (``Waveform``, ``MultiSegmentWaveform`` or ``MultiChannelWaveform``)."""
 
 WriteItems = (
     typing.Iterable[tuple[str | Path, WriteItem]]
@@ -75,12 +100,22 @@ def write_many(
 ) -> list[Path]:
     """Write waveforms to files, one file per target, in any format.
 
-    Each item is either a :class:`WaveformItem` (one segment with its meta data)
-    or a waveform instance: an :class:`RsWaveform` (also ``Iqw`` and ``IqTar``) or a
-    :class:`ParentStorage`. An instance is saved as it is, with all of its segments,
-    channels and meta data; a ``DATE`` tag it holds is kept. A
-    :class:`WaveformItem` without a ``date`` gets the start time of the call, so all
-    such files of one call share one DATE tag.
+    Each item is either a :class:`WaveformItem` (one segment with its meta data),
+    a waveform instance: an :class:`RsWaveform` (also ``Iqw`` and ``IqTar``) or a
+    :class:`ParentStorage`, or a model object: a :class:`~RsWaveform.Waveform`, a
+    :class:`~RsWaveform.MultiSegmentWaveform` or a
+    :class:`~RsWaveform.MultiChannelWaveform`. The kinds can be mixed in one call.
+    An instance is saved as it is, with all of its segments, channels and meta data;
+    a ``DATE`` tag it holds is kept. A :class:`WaveformItem` without a ``date`` gets
+    the start time of the call, so all such files of one call share one DATE tag.
+
+    A model object is written by :func:`RsWaveform.save`, so a file has the bytes
+    that a single ``save`` of the object writes, and a ``date`` it does not hold is
+    not added. A format can hold only some of the model types: wv holds ``Waveform``
+    and ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
+    ``MultiChannelWaveform``, iqw holds ``Waveform`` and npz holds all three. For a
+    model object, ``scale`` and ``gain`` have the meaning they have in ``save``: an
+    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object.
 
     Args:
         items: Iterable of ``(path, item)`` pairs, or a mapping from path to item.
@@ -100,7 +135,9 @@ def write_many(
         The written paths in input order.
 
     Raises:
-        TypeError: An unknown keyword argument is given.
+        TypeError: An unknown keyword argument is given, or the format of a target
+            cannot hold the model type of its item (the message names the target,
+            the format and the types it holds). Nothing is written in this case.
         ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
             a pair is not ``(path, item)``, an item is neither a ``WaveformItem``
             nor a waveform instance (or has unknown or missing keys), two items name
@@ -121,11 +158,12 @@ def write_many(
     names = _format_names(targets, target_format)
     options = _write_options(names, scale, gain, rounding)
     batch_date = datetime.now()
-    parents = [_parent_of(item, batch_date) for _, item in pairs]
-    _check_iqw_segments(targets, names, parents)
+    sources = [_source_of(item, batch_date) for _, item in pairs]
+    _check_iqw_segments(targets, names, sources)
+    _check_model_types(targets, names, sources)
 
     def one(index: int) -> Path:
-        _save_target(names[index], targets[index], parents[index], options)
+        _save_target(names[index], targets[index], sources[index], options)
         return targets[index]
 
     values, failures = _run_many(range(len(pairs)), one, workers)
@@ -135,14 +173,51 @@ def write_many(
     return typing.cast(list[Path], values)
 
 
+@typing.overload
+def read_many(
+    paths: typing.Iterable[str | Path],
+    *,
+    as_type: None | typing.Literal["auto"],
+    workers: int = 1,
+    target_format: str | None = None,
+    **load_options: typing.Any,
+) -> list[ModelObject]: ...
+
+
+@typing.overload
+def read_many(
+    paths: typing.Iterable[str | Path],
+    *,
+    as_type: type[_Model],
+    workers: int = 1,
+    target_format: str | None = None,
+    **load_options: typing.Any,
+) -> list[_Model]: ...
+
+
+@typing.overload
 def read_many(
     paths: typing.Iterable[str | Path],
     *,
     workers: int = 1,
     target_format: str | None = None,
     **load_options: typing.Any,
-) -> list[ParentStorage]:
+) -> list[ParentStorage]: ...
+
+
+def read_many(
+    paths: typing.Iterable[str | Path],
+    *,
+    workers: int = 1,
+    target_format: str | None = None,
+    as_type: typing.Any = _LEGACY_RESULT,
+    **load_options: typing.Any,
+) -> typing.Any:
     """Load waveform files of any format, one loader per file.
+
+    Without ``as_type`` the loaders are the legacy ones and the result is a list of
+    :class:`ParentStorage`, as in 0.6. With ``as_type`` (also ``None``) each file is
+    read by :func:`RsWaveform.load` and the result is a list of model objects.
 
     Args:
         paths: Files to load. The format of each comes from its suffix, or from
@@ -150,35 +225,120 @@ def read_many(
         workers: Number of threads, at least 1.
         target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every file. If
             omitted, each file's format comes from its suffix.
+        as_type: Not given: return the legacy :class:`ParentStorage` objects. A model
+            type (``Waveform``, ``MultiSegmentWaveform``, ``MultiChannelWaveform`` or
+            a subclass of one of them): every file is loaded as an instance of
+            exactly that class, as ``load(path, as_type=...)`` does. ``"auto"`` or
+            ``None``: every file gives what it holds, one of the three model types,
+            as ``load(path)`` does. Passing ``None`` explicitly is not the same as
+            leaving ``as_type`` out. The argument is keyword-only.
         **load_options: Keyword options forwarded to every loader, for example
             ``dtype=np.complex128``. Loaders take different options, so pass only
-            options that all files of the call accept.
+            options that all files of the call accept. With ``as_type`` they are the
+            options of :func:`RsWaveform.load` (``dtype``, ``offset``, ``count``,
+            ``strict``, ``clock`` and so on) and are checked for each format before
+            the first file is read. ``format`` is not an option; use
+            ``target_format``.
 
     Returns:
-        One :class:`ParentStorage` per file, in input order, as the single-file
-        loaders return it.
+        Without ``as_type``, one :class:`ParentStorage` per file, in input order, as
+        the single-file loaders return it. With ``as_type``, one model object per
+        file, in input order: an instance of ``as_type``, or with ``"auto"`` or
+        ``None`` a ``Waveform``, ``MultiSegmentWaveform`` or ``MultiChannelWaveform``
+        according to the file.
 
     Raises:
+        TypeError: With ``as_type``: it is neither a model type, ``"auto"`` nor
+            ``None``, the format of a file cannot hold it, or a load option is not
+            known to the format of a file. The message names the file or the format.
         ValueError: ``workers`` is below 1 or ``target_format`` or a suffix is
-            unknown. Nothing is read in these cases.
+            unknown, or (with ``as_type``) the value of a load option is invalid.
+            Nothing is read in these cases.
         ReadManyError: One or more files could not be read. Every file is still
             processed. ``errors`` lists ``(index, path, exception)`` for each failure,
             and ``results`` holds the loaded objects with ``None`` at each failed
-            index.
+            index. With ``as_type=Waveform`` a file that holds several segments or
+            channels is such a failure (``RsWaveformError``).
     """
     _check_workers(workers)
+    wanted = None if as_type is _LEGACY_RESULT else _checked_as_type(as_type)
     listed = [Path(path) for path in paths]
     names = _format_names(listed, target_format)
+    if as_type is not _LEGACY_RESULT:
+        _check_load_call(listed, names, wanted, load_options)
 
-    def one(index: int) -> ParentStorage:
-        loader = _convert_formats()[names[index]][0]()
-        return loader.load(str(listed[index]), **load_options)
+    def one(index: int) -> typing.Any:
+        if as_type is _LEGACY_RESULT:
+            loader = _convert_formats()[names[index]][0]()
+            return loader.load(str(listed[index]), **load_options)
+        return _public_io().load(
+            str(listed[index]), as_type=wanted, format=names[index], **load_options
+        )
 
     values, failures = _run_many(range(len(listed)), one, workers)
     if failures:
         errors = [(index, listed[index], error) for index, error in failures]
         raise ReadManyError(errors, len(listed), values)
-    return typing.cast(list[ParentStorage], values)
+    return values
+
+
+def _public_io() -> typing.Any:
+    """Return the module of the public ``load`` and ``save``.
+
+    The import is deferred: that module loads the format adapters, which import the
+    legacy classes, and the wv package imports this module.
+    """
+    from . import _io  # lazy: see the docstring
+
+    return _io
+
+
+def _checked_as_type(as_type: object) -> type[ModelObject] | None:
+    """Return the model type ``as_type`` names, or None for ``"auto"`` and ``None``.
+
+    Raises:
+        TypeError: If ``as_type`` is anything else.
+    """
+    if as_type is None or (isinstance(as_type, str) and as_type == "auto"):
+        return None
+    if isinstance(as_type, type) and issubclass(as_type, _MODEL_TYPES):
+        return as_type
+    raise TypeError(
+        "as_type must be Waveform, MultiSegmentWaveform, MultiChannelWaveform, a "
+        f"subclass of one of them, 'auto' or None, got {as_type!r}"
+    )
+
+
+def _check_load_call(
+    listed: list[Path],
+    names: list[str],
+    wanted: type[ModelObject] | None,
+    options: dict[str, typing.Any],
+) -> None:
+    """Refuse a type or an option that a file cannot take, before any file is read.
+
+    Raises:
+        TypeError: If a format cannot hold ``wanted`` (the message names the first
+            such file), if an option is unknown to a format, or if ``format`` is given.
+        ValueError: If the value of an option is invalid.
+    """
+    if "format" in options:
+        raise TypeError(
+            "format is not an option of read_many; use target_format to name the "
+            "format of every file"
+        )
+    public = _public_io()
+    for path, name in zip(listed, names, strict=True):
+        adapter = public._adapter(name)
+        if wanted is not None:
+            try:
+                public._check_holds_type(adapter, wanted)
+            except TypeError as error:
+                raise TypeError(f"{path}: {error}") from error
+    for name in dict.fromkeys(names):
+        adapter = public._adapter(name)
+        public._check_options(adapter, "load", options)
+        public._check_values(adapter, dict(options))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -189,6 +349,7 @@ class _WriteOptions:
     scale: float  # full scale or ScalingFactor for iqw and iq.tar
     gain: float | None
     rounding: str
+    given_scale: float | None = None  # as passed; a model object reads None as unset
 
 
 def _write_options(
@@ -210,19 +371,45 @@ def _write_options(
             UserWarning,
             stacklevel=3,
         )
-    return _WriteOptions(code, full_scale, gain, rounding)
+    return _WriteOptions(code, full_scale, gain, rounding, scale)
 
 
 def _save_target(
-    name: str, target: Path, parent: ParentStorage, options: _WriteOptions
+    name: str, target: Path, source: ParentStorage | ModelObject, options: _WriteOptions
 ) -> None:
-    """Write one file through a staged copy, then move it into place.
+    """Write one file of a legacy storage or of a model object.
 
-    See :func:`~RsWaveform.utility.file_handling.replace_with_staged`.
+    A storage goes through a staged copy that is then moved into place, see
+    :func:`~RsWaveform.utility.file_handling.replace_with_staged`. A model object is
+    written by the public ``save``, which stages the file the same way.
     """
-    replace_with_staged(
-        target, lambda staged: _save_staged(name, staged, parent, options)
-    )
+    if isinstance(source, ParentStorage):
+        replace_with_staged(
+            target, lambda staged: _save_staged(name, staged, source, options)
+        )
+    else:
+        _public_io().save(
+            source, str(target), format=name, **_model_options(name, options)
+        )
+
+
+def _model_options(name: str, options: _WriteOptions) -> dict[str, typing.Any]:
+    """Return the options of ``save`` that the options of a call mean for a format.
+
+    Options that the call has already checked or warned about once for all files
+    (the npz and rounding warnings) are left out, so they do not repeat per file.
+    """
+    found: dict[str, typing.Any] = {}
+    if name == "iqtar":  # the adapter has no gain: warn as the legacy saver does
+        warn_gain_ignored("iq.tar", options.gain)
+    elif name in ("wv", "iqw"):  # iqw: the adapter warns about an ignored value
+        if options.gain is not None:
+            found["gain"] = options.gain
+    if name in ("wv", "iqw", "iqtar") and options.given_scale is not None:
+        found["scale"] = options.given_scale
+    if name == "wv":
+        found["rounding"] = options.rounding
+    return found
 
 
 def _save_staged(
@@ -280,16 +467,45 @@ def _check_duplicates(targets: list[Path]) -> None:
 def _check_iqw_segments(
     targets: list[Path],
     names: list[str],
-    parents: list[ParentStorage],
+    sources: list[ParentStorage | ModelObject],
 ) -> None:
-    """Reject a multi-segment waveform for an iqw target before any file is written."""
-    for target, name, parent in zip(targets, names, parents, strict=True):
-        if name != "iqw":
+    """Reject a multi-segment waveform for an iqw target before any file is written.
+
+    A model object is not checked here: :func:`_check_model_types` does it.
+    """
+    for target, name, source in zip(targets, names, sources, strict=True):
+        if name != "iqw" or not isinstance(source, ParentStorage):
             continue
         try:
-            check_single_segment(parent)
+            check_single_segment(source)
         except ValueError as error:
             raise ValueError(f"{target}: {error}") from error
+
+
+def _check_model_types(
+    targets: list[Path],
+    names: list[str],
+    sources: list[ParentStorage | ModelObject],
+) -> None:
+    """Reject a model object that its target format cannot hold, before any write.
+
+    Raises:
+        TypeError: With the target, the format and the types the format holds.
+    """
+    for target, name, source in zip(targets, names, sources, strict=True):
+        if isinstance(source, ParentStorage):
+            continue
+        try:
+            _public_io()._adapter(name).check_accepts(source)
+        except TypeError as error:
+            raise TypeError(f"{target}: {error}") from error
+
+
+def _source_of(item: typing.Any, batch_date: datetime) -> ParentStorage | ModelObject:
+    """Return what the saver of an item takes: a model object as it is, else storage."""
+    if isinstance(item, _MODEL_TYPES):
+        return item
+    return _parent_of(item, batch_date)
 
 
 def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:

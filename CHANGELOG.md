@@ -164,6 +164,16 @@
   `Meta` of an iq.tar or npz load keeps its `clock` key at its place, and the saved
   bytes are the same. A file that the public `save` wrote after an npz load writes the
   `clock` key after the other keys of the entry.
+- Bulk calls with model objects. `read_many(..., as_type=...)` (keyword-only) returns
+  model objects instead of `ParentStorage`: a model type loads every file as that type,
+  and `"auto"` or `None` gives what each file holds, as `load` does. Files are read by
+  the public `load`, and a type or option that a format cannot take raises `TypeError`
+  or `ValueError` before the first file is read. Without `as_type` the legacy loaders
+  and the result are unchanged. `write_many` accepts `Waveform`, `MultiSegmentWaveform`
+  and `MultiChannelWaveform` items next to the legacy items, also in one mixed list; a
+  model object is written by the public `save`, and a format that cannot hold its type
+  raises `TypeError` before the first file is written. Files written from legacy items
+  keep their bytes, and so do the error and warning behavior of both functions.
 
 #### Changed
 
