@@ -127,10 +127,17 @@ class Waveform:
         several segments or channels raises ``RsWaveformError`` with a hint to
         ``MultiSegmentWaveform.load`` or ``MultiChannelWaveform.load``.
 
+        A binary file-like object (an ``io.BytesIO``, a file opened with ``"rb"``) works
+        as ``source`` for every format. It has no file name, so pass ``format``. wv and
+        iqw can read a stream that cannot seek; iq.tar and npz cannot and raise
+        ``io.UnsupportedOperation``, so read such data into an ``io.BytesIO`` first. An
+        iqw file stores no clock; the loaded clock is 1 GHz unless you pass ``clock``.
+
         Args:
-            source: A path or a binary stream.
+            source: A path or a binary stream, read from its current position.
             format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
-                from the suffix of a path; a stream needs it.
+                from the suffix of a path. A stream needs it: without it the call
+                raises ``ValueError``.
             offset: The number of samples to skip. ``None`` means 0.
             count: The number of samples to read after ``offset``. ``None`` means all.
             **options: Options of the format, such as ``dtype``, ``strict`` or
@@ -155,10 +162,18 @@ class Waveform:
     ) -> None:
         """Save the waveform to a file.
 
+        A binary file-like object (an ``io.BytesIO``, a file opened with ``"wb"``) works
+        as ``target`` for every format. It has no file name, so pass ``format``. The
+        bytes are those of a save to a path, except that an iq.tar archive names its
+        members ``data...`` instead of after the file. A wv file stores int16 samples,
+        so a round trip through wv is not sample-exact, and an iqw file stores no clock.
+
         Args:
-            target: A path or a binary stream. A path is written atomically.
+            target: A path or a binary stream. A path is written atomically through a
+                staged file; a stream is written in place, at its current position.
             format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
-                from the suffix of a path; a stream needs it.
+                from the suffix of a path. A stream needs it: without it the call
+                raises ``ValueError``.
             **options: Options of the format, such as ``gain`` (wv).
 
         See ``RsWaveform.save`` for the errors and for the options.

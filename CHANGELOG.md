@@ -105,7 +105,13 @@
   source or target is a `str`, a path or a binary stream; the format comes from the
   suffix or from `format=` (a stream needs it), and the options of the format (`dtype`,
   `strict`, `offset`, `count`, `gain` and so on) are passed on. A path is written
-  atomically. The classmethods `Waveform.load`, `MultiSegmentWaveform.load` and
+  atomically through a staged file. Binary file-like objects (`io.BytesIO`, files opened
+  with `"rb"` or `"wb"`) work for every format; a stream has no file name, so `format=`
+  is required. wv and iqw can read a stream that cannot seek, iq.tar and npz cannot
+  (`io.UnsupportedOperation`; read the data into an `io.BytesIO` first). A save to a
+  stream writes the bytes of a save to a path, except that iq.tar member names come
+  from the file name. A wv round trip is not sample-exact (int16), and iqw stores no
+  clock. The classmethods `Waveform.load`, `MultiSegmentWaveform.load` and
   `MultiChannelWaveform.load` return the class they are called on, and the methods
   `save` write the object. `Waveform.load` of a file with several segments or channels
   raises `RsWaveformError` with a hint to the collection to use, and a format that

@@ -138,10 +138,16 @@ class _WaveformCollection:
         ``TypeError``: wv holds ``MultiSegmentWaveform``, iq.tar holds
         ``MultiChannelWaveform``, npz holds both and iqw holds neither.
 
+        A binary file-like object (an ``io.BytesIO``, a file opened with ``"rb"``) works
+        as ``source``. It has no file name, so pass ``format``. wv can read a stream
+        that cannot seek; iq.tar and npz cannot and raise ``io.UnsupportedOperation``,
+        so read such data into an ``io.BytesIO`` first.
+
         Args:
-            source: A path or a binary stream.
+            source: A path or a binary stream, read from its current position.
             format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
-                from the suffix of a path; a stream needs it.
+                from the suffix of a path. A stream needs it: without it the call
+                raises ``ValueError``.
             offset: The number of samples to skip in every part. ``None`` means 0.
             count: The number of samples to read after ``offset``. ``None`` means all.
             **options: Options of the format, such as ``dtype`` or ``strict``.
@@ -174,10 +180,18 @@ class _WaveformCollection:
     ) -> None:
         """Save the collection to a file.
 
+        A binary file-like object (an ``io.BytesIO``, a file opened with ``"wb"``) works
+        as ``target``. It has no file name, so pass ``format``. The bytes are those of
+        a save to a path, except that an iq.tar archive names its members ``data...``
+        instead of after the file. A wv file stores int16 samples, so a round trip
+        through wv is not sample-exact.
+
         Args:
-            target: A path or a binary stream. A path is written atomically.
+            target: A path or a binary stream. A path is written atomically through a
+                staged file; a stream is written in place, at its current position.
             format: ``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``. ``None`` takes it
-                from the suffix of a path; a stream needs it.
+                from the suffix of a path. A stream needs it: without it the call
+                raises ``ValueError``.
             **options: Options of the format, such as ``gain`` (wv).
 
         Raises:

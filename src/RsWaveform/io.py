@@ -103,6 +103,20 @@ def load(
       ``TypeError`` before the file is read.
     - npz entries load as channels only if they have the same length and clock.
 
+    Streams: ``source`` can be a binary file-like object (an ``io.BytesIO``, a file
+    opened with ``"rb"``) for wv, iqw, iq.tar and npz. It is read from its current
+    position, so rewind it first if you have just written to it. It is not closed. A
+    stream has no file name and no suffix, so ``format`` is required; without it the
+    call raises ``ValueError``. wv and iqw read a stream that cannot seek (a pipe or a
+    socket, where ``seekable()`` is false). iq.tar and npz need to seek and raise
+    ``io.UnsupportedOperation`` on such a stream; read the data into an
+    ``io.BytesIO`` first.
+
+    Other limits of the formats that have nothing to do with streams: an iqw file
+    stores no clock, so the clock of a loaded iqw waveform is the default 1 GHz unless
+    you pass ``clock``. A wv file stores int16 samples, so a save and load round trip
+    through wv is not sample-exact (see ``save``).
+
     Args:
         source: A path (``str`` or ``os.PathLike``) or a binary stream. A stream is
             read from its current position and is not closed.
@@ -135,6 +149,16 @@ def load(
         RsWaveformError: If ``as_type`` is a ``Waveform`` type and the file holds
             several parts.
         FileNotFoundError: If a path does not exist.
+        io.UnsupportedOperation: If an iq.tar or npz ``source`` is a stream that cannot
+            seek.
+
+    Example:
+        Read an iq.tar file from a pipe or a socket, which cannot seek, through memory:
+
+        >>> import io
+        >>> from RsWaveform import Waveform
+        >>> data = pipe.read()  # doctest: +SKIP
+        >>> waveform = Waveform.load(io.BytesIO(data), format="iqtar")  # doctest: +SKIP
     """
     wanted = _checked_type(as_type)
     location = _checked_location(source, "source", "read")
@@ -158,10 +182,29 @@ def save(
 ) -> None:
     """Save a waveform to a file.
 
-    A path is written atomically: a failing save leaves no file, and an existing file
-    keeps its content. A stream is written at its current position and is not closed;
-    a failing save can leave a partial write in it. The method ``save`` of the model
-    classes calls this function.
+    A path is written atomically: the data goes to a staged file next to the target,
+    which replaces the target when the save has succeeded, so a failing save leaves no
+    file and an existing file keeps its content. A stream is written in place, at its
+    current position, and is not closed; a failing save can leave a partial write in
+    it. The method ``save`` of the model classes calls this function.
+
+    Streams: ``target`` can be a binary file-like object (an ``io.BytesIO``, a file
+    opened with ``"wb"``) for wv, iqw, iq.tar and npz. A stream has no file name and
+    no suffix, so ``format`` is required; without it the call raises ``ValueError``.
+    A save to a stream writes the same bytes as a save to a path, with one exception:
+    an iq.tar archive names its members after the file name (``name.xml``), and a
+    stream has none, so the members are called ``data.xml`` and
+    ``data.complex.1ch.float32`` instead. The content is the same. After the save the
+    position of the stream is at the end of what was written.
+
+    Other limits of the formats that have nothing to do with streams: a wv file stores
+    int16 samples, so a save and load round trip is not sample-exact. The error of a
+    sample is at most about 3e-5 of full scale (1/32767), and each of the real and
+    imaginary parts is clipped to the range -1 to 1. ``gain`` (0 < ``gain`` <= 1)
+    multiplies the samples before they are stored, so the loaded samples are about
+    ``gain`` times the originals; ``scale`` is deprecated for wv. An iqw file stores
+    no clock, so a loaded iqw waveform has the default clock of 1 GHz unless ``load``
+    is given ``clock``.
 
     A format can hold only some types: wv holds ``Waveform`` and
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and ``MultiChannelWaveform``,
@@ -190,6 +233,18 @@ def save(
             not given, if the format is unknown, or if the waveform or an option is
             invalid for the format (see the format adapter).
         FileNotFoundError: If the directory of a path does not exist.
+
+    Example:
+        Save to memory and read it back:
+
+        >>> import io
+        >>> import numpy as np
+        >>> from RsWaveform import Waveform
+        >>> waveform = Waveform(np.zeros(8, dtype=np.complex64), 1e6)
+        >>> buffer = io.BytesIO()
+        >>> waveform.save(buffer, format="wv")
+        >>> _ = buffer.seek(0)
+        >>> loaded = Waveform.load(buffer, format="wv")
     """
     if not isinstance(waveform, _MODEL_TYPES):
         raise TypeError(

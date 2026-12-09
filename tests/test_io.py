@@ -948,3 +948,185 @@ class TestImports:
         )
 
         assert completed.returncode == 0, completed.stderr
+
+
+# --------------------------------------------------------------------------------
+# streams, as documented in the docstrings of load and save
+# --------------------------------------------------------------------------------
+
+
+class _NonSeekable(io.RawIOBase):
+    """A readable stream that cannot seek, like a pipe or a socket."""
+
+    def __init__(self, content: bytes) -> None:
+        super().__init__()
+        self._content = io.BytesIO(content)
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def readinto(self, buffer: Any) -> int:
+        chunk = self._content.read(len(buffer))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+    def seek(self, *args: Any) -> int:
+        raise io.UnsupportedOperation("seek")
+
+    def tell(self) -> int:
+        raise io.UnsupportedOperation("tell")
+
+
+def _saved(waveform: Any, format_: str) -> bytes:
+    buffer = io.BytesIO()
+    waveform.save(buffer, format=format_)
+    return buffer.getvalue()
+
+
+STREAM_FORMATS = ["wv", "iqw", "iqtar", "npz"]
+
+
+class TestStreamDocumentation:
+    @pytest.mark.parametrize("format_", STREAM_FORMATS)
+    def test_a_bytesio_round_trip_after_rewind(self, format_):
+        original = _waveform()
+        buffer = io.BytesIO()
+
+        original.save(buffer, format=format_)
+        buffer.seek(0)
+        loaded = (
+            Waveform.load(buffer, format=format_, clock=original.clock)
+            if (format_ == "iqw")
+            else Waveform.load(buffer, format=format_)
+        )
+
+        np.testing.assert_allclose(loaded.iq, original.iq, atol=3e-5)
+        assert float(loaded.clock) == float(original.clock)
+
+    @pytest.mark.parametrize("format_", STREAM_FORMATS)
+    def test_files_opened_in_binary_mode_work(self, format_, tmp_path):
+        original = _waveform()
+        path = tmp_path / "stream.bin"
+
+        with open(path, "wb") as handle:
+            original.save(handle, format=format_)
+        with open(path, "rb") as handle:
+            loaded = Waveform.load(handle, format=format_)
+
+        assert len(loaded.iq) == len(original.iq)
+        assert path.read_bytes() == _saved(original, format_)
+
+    @pytest.mark.parametrize("format_", ["wv", "iqw"])
+    def test_wv_and_iqw_read_a_stream_that_cannot_seek(self, format_):
+        content = _saved(_waveform(), format_)
+
+        pipe = io.BufferedReader(_NonSeekable(content))
+        from_stream = Waveform.load(pipe, format=format_)
+
+        assert from_stream == Waveform.load(io.BytesIO(content), format=format_)
+
+    def test_multi_segment_wv_reads_a_stream_that_cannot_seek(self):
+        content = _saved(MultiSegmentWaveform([_waveform(4, 1), _waveform(6, 2)]), "wv")
+
+        loaded = MultiSegmentWaveform.load(
+            io.BufferedReader(_NonSeekable(content)), format="wv"
+        )
+
+        assert [len(part.iq) for part in loaded] == [4, 6]
+
+    @pytest.mark.parametrize("format_", ["iqtar", "npz"])
+    def test_iqtar_and_npz_raise_unsupported_operation_without_seek(self, format_):
+        content = _saved(_waveform(), format_)
+
+        with pytest.raises(io.UnsupportedOperation):
+            Waveform.load(io.BufferedReader(_NonSeekable(content)), format=format_)
+
+    @pytest.mark.parametrize("format_", ["iqtar", "npz"])
+    def test_reading_the_data_into_a_bytesio_first_works(self, format_):
+        content = _saved(_waveform(), format_)
+        pipe = io.BufferedReader(_NonSeekable(content))
+
+        loaded = Waveform.load(io.BytesIO(pipe.read()), format=format_)
+
+        np.testing.assert_array_equal(loaded.iq, _waveform().iq)
+
+    def test_a_stream_without_format_gives_the_documented_message(self):
+        with pytest.raises(ValueError, match="a stream has no suffix; pass format="):
+            Waveform.load(io.BytesIO(b""))
+        with pytest.raises(ValueError, match="a stream has no suffix; pass format="):
+            _waveform().save(io.BytesIO())
+
+    @pytest.mark.parametrize("format_", ["wv", "iqw", "npz"])
+    def test_stream_and_path_write_the_same_bytes(self, format_, tmp_path):
+        path = tmp_path / f"same.{format_}"
+
+        _waveform().save(path)
+
+        assert path.read_bytes() == _saved(_waveform(), format_)
+
+    def test_iqtar_stream_and_path_differ_only_in_the_member_names(self, tmp_path):
+        import tarfile
+
+        path = tmp_path / "named.iq.tar"
+        _waveform().save(path)
+        streamed = _saved(_waveform(), "iqtar")
+
+        with tarfile.open(path) as archive:
+            from_path = sorted(archive.getnames())
+        with tarfile.open(fileobj=io.BytesIO(streamed)) as archive:
+            from_stream = sorted(archive.getnames())
+
+        assert from_path == ["named.complex.1ch.float32", "named.xml"]
+        assert from_stream == ["data.complex.1ch.float32", "data.xml"]
+        assert Waveform.load(path) == Waveform.load(
+            io.BytesIO(streamed), format="iqtar"
+        )
+
+    def test_a_stream_is_written_at_the_end_of_what_was_written(self):
+        buffer = io.BytesIO()
+
+        _waveform().save(buffer, format="wv")
+
+        assert buffer.tell() == len(buffer.getvalue())
+
+    def test_iqw_stores_no_clock_and_loads_the_default(self):
+        content = _saved(_waveform(), "iqw")
+
+        loaded = Waveform.load(io.BytesIO(content), format="iqw")
+
+        assert float(loaded.clock) == 1e9
+        given = Waveform.load(io.BytesIO(content), format="iqw", clock=2e6)
+        assert float(given.clock) == 2e6
+
+    def test_wv_round_trip_is_not_sample_exact_but_within_one_code(self):
+        original = _waveform(256, seed=11)
+
+        loaded = Waveform.load(io.BytesIO(_saved(original, "wv")), format="wv")
+
+        error = np.max(np.abs(loaded.iq - original.iq))
+        assert 0 < error <= 3e-5
+
+    def test_wv_clips_each_part_to_full_scale(self):
+        big = Waveform(np.array([1.5 + 0j, -2 + 0.25j], dtype=np.complex64), 1e6)
+
+        loaded = Waveform.load(io.BytesIO(_saved(big, "wv")), format="wv")
+
+        assert np.max(np.abs(loaded.iq.real)) <= 1 + 1e-4
+        assert np.max(np.abs(loaded.iq.imag)) <= 1 + 1e-4
+        assert loaded.iq[0].real == pytest.approx(1.0, abs=1e-4)
+
+    def test_wv_gain_scales_the_loaded_samples(self):
+        original = _waveform(256, seed=11)
+        buffer = io.BytesIO()
+
+        original.save(buffer, format="wv", gain=0.5)
+        loaded = Waveform.load(io.BytesIO(buffer.getvalue()), format="wv")
+
+        np.testing.assert_allclose(loaded.iq, original.iq * 0.5, atol=3e-5)
+
+    def test_wv_scale_is_deprecated(self):
+        with pytest.warns(DeprecationWarning):
+            _waveform().save(io.BytesIO(), format="wv", scale=0.5)
