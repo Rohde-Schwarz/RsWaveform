@@ -25,7 +25,7 @@ from .iqw.save import check_single_segment
 from .legacy.parent_storage import ParentStorage
 from .legacy.save_interface import warn_gain_and_scale_ignored
 from .legacy.storage import Storage
-from .utility.file_handling import replace_with_staged
+from .utility.file_handling import StagedFile
 from .utility.samples import require_one_dimensional
 from .utility.save_notices import SaveNotices, deferred_notices
 
@@ -106,11 +106,12 @@ def write_many(
             them, and names the number of files if more than one clipped.
         ClockNotStoredWarning: An iqw file got a clock other than 1 GHz, which iqw
             cannot store. The call warns once for each such clock. Both warnings
-            point at the caller of ``write_many``. They are emitted from the calling
-            thread after the files are written, also with ``workers`` above 1, so
-            the filter ``error`` does not stop the writes. They change no byte of a
-            file. Silence one with ``warnings.filterwarnings("ignore",
-            category=ClippingWarning)``.
+            point at the caller of ``write_many`` and change no byte of a file. All
+            files are written to staging directories first. The warnings are emitted
+            from the calling thread, also with ``workers`` above 1, after that and
+            before any file is moved to its target. With the filter ``error`` the
+            call raises and no target is touched. Silence one with
+            ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
 
     Raises:
         TypeError: An unknown keyword argument is given.
@@ -139,17 +140,41 @@ def write_many(
 
     notices = [SaveNotices() for _ in pairs]
 
-    def one(index: int) -> Path:
+    def one(index: int) -> StagedFile:
         with deferred_notices(notices[index]):
-            _save_target(names[index], targets[index], parents[index], options)
-        return targets[index]
+            return _stage_target(names[index], targets[index], parents[index], options)
 
-    values, failures = _run_many(range(len(pairs)), one, workers)
-    _emit_notices(notices, {index for index, _ in failures})
+    staged, failures = _run_many(range(len(pairs)), one, workers)
+    try:
+        _emit_notices(notices, {index for index, _ in failures})
+    except BaseException:
+        _discard_all(staged)
+        raise
+    failures = sorted(failures + _commit_all(staged))
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
-    return typing.cast(list[Path], values)
+    return targets
+
+
+def _discard_all(staged: list[StagedFile | None]) -> None:
+    """Remove the staged files that no one committed."""
+    for item in staged:
+        if item is not None:
+            item.discard()
+
+
+def _commit_all(staged: list[StagedFile | None]) -> list[Failure]:
+    """Move the staged files to their targets; return the moves that failed."""
+    failures: list[Failure] = []
+    for index, item in enumerate(staged):
+        if item is None:
+            continue
+        try:
+            item.commit()
+        except Exception as error:
+            failures.append((index, error))
+    return failures
 
 
 def _emit_notices(notices: list[SaveNotices], failed: set[int]) -> None:
@@ -248,14 +273,14 @@ def _write_options(
     return _WriteOptions(code, full_scale, gain, rounding)
 
 
-def _save_target(
+def _stage_target(
     name: str, target: Path, parent: ParentStorage, options: _WriteOptions
-) -> None:
-    """Write one file through a staged copy, then move it into place.
+) -> StagedFile:
+    """Write one file to a staged copy; the caller moves it into place.
 
-    See :func:`~RsWaveform.utility.file_handling.replace_with_staged`.
+    See :class:`~RsWaveform.utility.file_handling.StagedFile`.
     """
-    replace_with_staged(
+    return StagedFile(
         target, lambda staged: _save_staged(name, staged, parent, options)
     )
 

@@ -19,23 +19,55 @@ def is_stream(file: typing.Any) -> bool:
     )
 
 
-def replace_with_staged(target: Path, write: typing.Callable[[Path], None]) -> None:
-    """Call ``write`` with a staged path, then move the file to ``target``.
+class StagedFile:
+    """A file that is written beside its target and not moved there yet.
 
     The staging directory sits beside the target, on the same file system, so
     ``os.replace`` stays atomic. The staged file keeps the target's name, because
-    some savers derive names inside the file from it. The directory is removed on
-    success and on failure, so the target keeps its old content or does not exist.
+    some savers derive names inside the file from it. Call :meth:`commit` to move
+    the file to the target, or :meth:`discard` to remove it; the target is not
+    touched before ``commit``. A caller must do one of the two.
+
+    Raises:
+        Exception: Whatever ``write`` raises; the directory is removed then and the
+            target is left unchanged.
+    """
+
+    def __init__(self, target: Path, write: typing.Callable[[Path], None]) -> None:
+        """Stage the file: call ``write`` with the path of the staged file."""
+        self._target = target
+        self._stage = tempfile.TemporaryDirectory(
+            dir=target.parent, prefix=".rswaveform-", ignore_cleanup_errors=True
+        )
+        self._staged = Path(self._stage.name) / target.name
+        try:
+            write(self._staged)
+        except BaseException:
+            self._stage.cleanup()
+            raise
+
+    def commit(self) -> None:
+        """Move the staged file to the target and remove the staging directory."""
+        try:
+            os.replace(self._staged, self._target)
+        finally:
+            self._stage.cleanup()
+
+    def discard(self) -> None:
+        """Remove the staging directory; the target keeps its content."""
+        self._stage.cleanup()
+
+
+def replace_with_staged(target: Path, write: typing.Callable[[Path], None]) -> None:
+    """Call ``write`` with a staged path, then move the file to ``target``.
+
+    See :class:`StagedFile`. The directory is removed on success and on failure, so
+    the target keeps its old content or does not exist.
 
     Raises:
         Exception: Whatever ``write`` raises; the target is then left unchanged.
     """
-    with tempfile.TemporaryDirectory(
-        dir=target.parent, prefix=".rswaveform-", ignore_cleanup_errors=True
-    ) as stage:
-        staged = Path(stage) / target.name
-        write(staged)
-        os.replace(staged, target)
+    StagedFile(target, write).commit()
 
 
 @contextmanager

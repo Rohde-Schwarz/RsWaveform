@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import iqtar, iqw, npz, wv
 from .legacy.parent_storage import ParentStorage
-from .utility.file_handling import replace_with_staged
+from .utility.file_handling import StagedFile
 from .utility.save_notices import deferred_notices
 from .wv._validate import logical_stacklevel, transparent
 
@@ -60,8 +60,10 @@ def convert(
         ClippingWarning: A wv target got samples beyond full scale, which were
             clipped.
         ClockNotStoredWarning: An iqw target got a clock other than 1 GHz, which iqw
-            cannot store. Both warnings point at the caller of ``convert``, are
-            emitted after the target is written and change no byte of it.
+            cannot store. Both warnings point at the caller of ``convert`` and change
+            no byte of the target. They are emitted before the target is replaced, so
+            with the filter ``error`` the call raises and the target keeps its old
+            content, or does not exist.
     """
     src_name = source_format or detect_format(source)
     dst_name = target_format or detect_format(target)
@@ -86,10 +88,16 @@ def convert(
             saver.save(str(staged), storage, *args, **options)
 
     with deferred_notices() as notices:
-        replace_with_staged(Path(target), write)
+        staged = StagedFile(Path(target), write)
     # The saver only noted what it clipped or dropped; the warnings point at the
-    # caller of ``convert`` (or of its shortcut).
-    notices.emit(logical_stacklevel(3, skip=1))
+    # caller of ``convert`` (or of its shortcut). They come before the target is
+    # touched, so a filter that turns a warning into an error leaves it unchanged.
+    try:
+        notices.emit(logical_stacklevel(3, skip=1))
+    except BaseException:
+        staged.discard()
+        raise
+    staged.commit()
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:

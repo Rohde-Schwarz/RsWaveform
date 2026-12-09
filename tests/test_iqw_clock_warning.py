@@ -11,6 +11,8 @@ import subprocess
 import sys
 import textwrap
 import warnings
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -147,12 +149,130 @@ def test_the_bytes_do_not_depend_on_the_clock():
         assert save_legacy(parent_with(3.5e9)) == expected
 
 
-def test_an_unusable_clock_value_does_not_make_the_save_fail():
-    save_legacy(parent_with("not a number"))
+# Rule for the type of the clock: ``float(clock)`` decides. Any object that float()
+# converts to a finite number is compared with the default; bool, str and bytes are
+# no clocks and stay silent on purpose, as does everything float() cannot convert.
 
 
-def test_a_clock_too_large_for_a_float_does_not_make_the_save_fail():
-    save_legacy(parent_with(10**400))
+@pytest.mark.parametrize(
+    ("clock", "shown"),
+    [
+        (np.float32(61.44e6), "61440000 Hz"),
+        (np.int64(2_000_000_000), "2000000000 Hz"),
+        (np.float16(1000), "1000 Hz"),
+        (np.array(5e6), "5000000 Hz"),
+        (Fraction(3, 2), "1.5 Hz"),
+        (Decimal("2.5E6"), "2500000 Hz"),
+        (2_000_000_000, "2000000000 Hz"),
+        (-5.0, "-5 Hz"),
+        (0.0, "0 Hz"),
+    ],
+    ids=[
+        "numpy float32",
+        "numpy int",
+        "numpy float16",
+        "0-d array",
+        "Fraction",
+        "Decimal",
+        "int",
+        "negative",
+        "zero",
+    ],
+)
+def test_any_object_that_float_converts_is_compared_with_the_default(clock, shown):
+    (warning,) = clock_warnings_from(lambda: save_legacy(parent_with(clock)))
+    assert shown in str(warning.message)
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [Fraction(1_000_000_000), Decimal("1E9"), np.float32(1e9), np.array(1e9)],
+    ids=["Fraction", "Decimal", "numpy float32", "0-d array"],
+)
+def test_such_an_object_that_equals_the_default_is_silent(clock):
+    silent(lambda: save_legacy(parent_with(clock)))
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        np.float64("nan"),
+        np.float32("inf"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+    ],
+    ids=[
+        "nan",
+        "inf",
+        "-inf",
+        "numpy nan",
+        "numpy float32 inf",
+        "Decimal NaN",
+        "Decimal inf",
+    ],
+)
+def test_a_clock_that_is_not_finite_is_silent(clock):
+    silent(lambda: save_legacy(parent_with(clock)))
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        True,
+        False,
+        np.True_,
+        "1e6",
+        "not a number",
+        b"1e6",
+        10**400,
+        np.array([1e6, 2e6]),
+        np.array([1e6]),
+        complex(1e6, 0),
+        object(),
+        [1e6],
+    ],
+    ids=[
+        "True",
+        "False",
+        "numpy bool",
+        "numeric string",
+        "string",
+        "bytes",
+        "int beyond float",
+        "array of two",
+        "array of one",
+        "complex",
+        "object",
+        "list",
+    ],
+)
+def test_a_value_that_is_no_clock_is_silent_and_the_save_still_works(clock):
+    expected = save_legacy(parent_with(None))
+    assert silent(lambda: save_legacy(parent_with(clock))) == expected
+
+
+def test_a_clock_that_raises_in_float_is_silent():
+    class Broken:
+        def __float__(self):
+            raise ValueError("no float")
+
+    silent(lambda: save_legacy(parent_with(Broken())))
+
+
+def test_a_finite_clock_next_to_a_non_finite_one_is_named_alone(tmp_path):
+    items: list[tuple[Path, WaveformItem]] = [
+        (tmp_path / "a.iqw", {"data": SAMPLES, "meta": {"clock": float("nan")}}),
+        (tmp_path / "b.iqw", {"data": SAMPLES, "meta": {"clock": 7e6}}),
+        (tmp_path / "c.iqw", {"data": SAMPLES, "meta": {"clock": float("inf")}}),
+    ]
+    (warning,) = clock_warnings_from(lambda: RsWaveform.write_many(items))
+    text = str(warning.message)
+    assert "7000000 Hz" in text
+    assert "nan" not in text
+    assert "inf" not in text
 
 
 def test_the_warning_comes_before_the_file_is_written(tmp_path):

@@ -12,9 +12,11 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import dataclasses
-import numbers
+import math
 import typing
 import warnings
+
+import numpy as np
 
 from ..errors import ClippingWarning, ClockNotStoredWarning
 from ..formats.int16_iq import ClipSummary
@@ -117,21 +119,33 @@ def iqw_clock_message(clock: float) -> str:
     )
 
 
+def _hertz_of(clock: typing.Any) -> float | None:
+    """Return ``float(clock)`` if it is a finite number, else ``None``."""
+    if clock is None or isinstance(clock, (bool, np.bool_, str, bytes, bytearray)):
+        return None
+    if isinstance(clock, np.ndarray) and clock.ndim:
+        return None
+    try:
+        hertz = float(clock)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return hertz if math.isfinite(hertz) else None
+
+
 def report_iqw_clock(clock: typing.Any, stacklevel: int) -> None:
     """Warn if ``clock`` is lost by an iqw save, or hand it to the open scope.
 
-    The clock is lost when it is a number that differs from ``DEFAULT_CLOCK_HZ``,
-    which is the clock of a loaded iqw file. A missing clock, a default clock and
-    a value that is no number are not reported. ``stacklevel`` counts from this
+    The clock is lost when ``float(clock)`` is a finite number that differs from
+    ``DEFAULT_CLOCK_HZ``, which is the clock of a loaded iqw file. That covers ints,
+    floats, numpy scalars and 0-d arrays, ``Fraction`` and ``Decimal``. Nothing is
+    reported for a missing clock, the default clock, a NaN or infinite clock (the
+    validation of the clock owns those), a ``bool``, a string or bytes (a clock is
+    a number), an array with dimensions, and any other value that ``float`` cannot
+    convert, such as an int beyond the float range. ``stacklevel`` counts from this
     function: 1 is this function, 2 its caller.
     """
-    if not isinstance(clock, numbers.Real):
-        return
-    try:
-        hertz = float(clock)
-    except OverflowError:
-        return
-    if hertz == DEFAULT_CLOCK_HZ:
+    hertz = _hertz_of(clock)
+    if hertz is None or hertz == DEFAULT_CLOCK_HZ:
         return
     held = _scope.get()
     if held is not None:

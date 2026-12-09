@@ -229,18 +229,27 @@
   magnitude in times full scale, and the remedy (a gain below 1, or scaling the
   waveform down). It is emitted once per call of `wv.Save.save`, the `save` and
   `tobytes` methods of the legacy classes, the wv adapter `encode`, `write_many` and
-  `convert`, and once per `WvWriter` when it closes. It points at the calling line. A value is clipped when its code, after
-  the gain and the rounding, lies beyond the int16 range, so a value that maps to
-  32767 or -32768 does not warn. The bytes of the file are unchanged. To silence it:
+  `convert`, and once per `WvWriter` when it closes. It points at the calling line.
+  A value is clipped when its code, after the gain and the rounding, lies beyond the
+  int16 range, so a value that maps to 32767 or -32768 does not warn. The bytes of
+  the file are unchanged. To silence it:
   `warnings.filterwarnings("ignore", category=ClippingWarning)`.
 - A save to iqw whose clock is not 1 GHz, the clock that a loaded iqw file has, now
   emits a `ClockNotStoredWarning` (a `UserWarning`, new in `RsWaveform.errors` and
   importable from `RsWaveform`), because iqw stores no clock. The message names the
   clock and suggests iq.tar or npz. It is emitted by `iqw.Save.save`, the iqw adapter
   `encode`, the `save` and `tobytes` methods of the legacy classes, `write_many` and
-  `convert`, once per call and clock, and a lossless round trip stays silent. The bytes are unchanged. To silence it:
+  `convert`, once per call and clock, and a lossless round trip stays silent. Any
+  clock that `float()` converts to a finite number counts (numpy scalars, `Fraction`,
+  `Decimal`, ints). A NaN or infinite clock, a `bool`, a string and any value that
+  `float()` cannot convert stay silent. The bytes are unchanged. To silence it:
   `warnings.filterwarnings("ignore", category=ClockNotStoredWarning)`.
-- `RsWaveform.legacy.meta.defaults.DEFAULT_CLOCK_HZ` names the default clock of 1 GHz
+- `write_many` and `convert` now write each file to a staging directory first and move
+  the files to their targets after the save warnings are emitted. With a warning
+  filter set to `error`, the call raises and no target is created or replaced, as for
+  a single save. Before, the files were moved one by one as they were written. A file
+  that cannot be written or moved is still reported in `WriteManyError`, and the
+  others are written.- `RsWaveform.legacy.meta.defaults.DEFAULT_CLOCK_HZ` names the default clock of 1 GHz
   that was a private constant and a literal before.
 
 #### Deprecated

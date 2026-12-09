@@ -92,6 +92,7 @@ class ClockNotStoredWarning(UserWarning):
     """A save to iqw dropped a clock that differs from the default clock.
 
     The iqw format holds no clock, so a file that is loaded again has the default
-    clock of 1 GHz. Save to iq.tar or npz to keep the clock. Silence it with
-    ``warnings.filterwarnings("ignore", category=ClockNotStoredWarning)``.
+    clock of 1 GHz. Only a finite clock warns; a NaN or infinite clock is left to
+    the validation of the clock. Save to iq.tar or npz to keep the clock. Silence it
+    with ``warnings.filterwarnings("ignore", category=ClockNotStoredWarning)``.
     """
