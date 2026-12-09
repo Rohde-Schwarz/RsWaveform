@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime
 
 import numpy as np
@@ -9,11 +10,16 @@ import pytest
 
 import RsWaveform
 from RsWaveform import WaveformItem, bulk, npz, wv
-from RsWaveform.errors import WriteManyError
+from RsWaveform.errors import ClockNotStoredWarning, WriteManyError
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
 
 FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)
+
+
+def losing_the_clock():
+    """Expect the warning of a save to iqw with the clock of the items."""
+    return pytest.warns(ClockNotStoredWarning, match="iqw stores no clock")
 
 
 def _iq(seed: int = 3, count: int = 64) -> np.ndarray:
@@ -50,7 +56,8 @@ def test_waveform_item_is_exported_with_data_required_and_meta_optional():
 def test_pairs_of_path_and_item_write_each_target_in_input_order(tmp_path):
     names = ["p0.wv", "p1.npz", "p2.iqw"]
     items = [(tmp_path / name, _item(_iq(i))) for i, name in enumerate(names)]
-    written = RsWaveform.write_many(items, workers=3)
+    with losing_the_clock():
+        written = RsWaveform.write_many(items, workers=3)
     assert [path.name for path in written] == names
     assert all(path.exists() for path in written)
 
@@ -135,7 +142,8 @@ def test_instances_and_items_mix_in_one_call(tmp_path):
         (tmp_path / "mix1.npz", _item(_iq(5))),
         (tmp_path / "mix2.iqw", _parent(_segment(_iq(6)))),
     ]
-    written = RsWaveform.write_many(items, workers=2)
+    with losing_the_clock():
+        written = RsWaveform.write_many(items, workers=2)
     assert [path.name for path in written] == ["mix0.wv", "mix1.npz", "mix2.iqw"]
     np.testing.assert_array_equal(
         npz.Load().load(str(tmp_path / "mix1.npz")).storages[0].data, _iq(5)
@@ -163,7 +171,9 @@ def test_round_trip_across_formats_keeps_the_samples(tmp_path, source, target):
     original = _iq(7, 48)
     [src] = RsWaveform.write_many([(tmp_path / f"s{source}", _item(original))])
     [parent] = RsWaveform.read_many([src])
-    [out] = RsWaveform.write_many([(tmp_path / f"t{target}", parent)])
+    lost = losing_the_clock() if target == ".iqw" else contextlib.nullcontext()
+    with lost:
+        [out] = RsWaveform.write_many([(tmp_path / f"t{target}", parent)])
     [back] = RsWaveform.read_many([out])
     # only wv quantizes the samples; npz, iq.tar and iqw keep complex64 exactly
     lossy = ".wv" in (source, target)

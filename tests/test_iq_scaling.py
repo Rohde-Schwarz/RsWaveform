@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import IqTar, Iqw
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 
 IQ = np.array([0.5 + 0.25j, -0.75 + 0.1j], dtype=np.complex64)
 FORMATS = [(Iqw, "a.iqw"), (IqTar, "a.iq.tar")]
@@ -18,7 +19,7 @@ FORMATS = [(Iqw, "a.iqw"), (IqTar, "a.iq.tar")]
 def _waveform(cls):
     wf = cls()
     wf.data[0] = IQ
-    wf.meta[0]["clock"] = 1e6
+    wf.meta[0]["clock"] = DEFAULT_CLOCK_HZ
     return wf
 
 

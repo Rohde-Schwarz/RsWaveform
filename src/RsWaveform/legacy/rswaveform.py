@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import iqtar, iqw, wv
+from ..wv._validate import transparent
 from .indexed_access import IndexedAccessor
 from .load_interface import LoadInterface
 from .meta import Meta
@@ -123,6 +124,7 @@ class RsWaveform:
         """
         self._parent_storage = self.loader.load_meta(file, **options)
 
+    @transparent
     def save(
         self,
         file: str | typing.IO | Path,
@@ -143,6 +145,7 @@ class RsWaveform:
         else:
             self.saver.save(file, self._parent_storage, scale, **options)
 
+    @transparent
     def tobytes(self) -> bytes:
         """Get waveform file content as bytes."""
         with io.BytesIO() as bio:
@@ -227,6 +230,7 @@ class Iqw(RsWaveform):
             load_options=load_options,
         )
 
+    @transparent
     def save(
         self,
         file: str | typing.IO | Path,
@@ -266,6 +270,7 @@ class IqTar(RsWaveform):
             load_options=load_options,
         )
 
+    @transparent
     def save(
         self,
         file: str | typing.IO | Path,

@@ -223,6 +223,25 @@
     file behind.
     The module helpers `iqw.load._skip`, `npz.load._as_dtype`, `_combine` and
     `_complex_entry`, and `npz.save._complex_samples`, are removed as well.
+- A wv save that clips samples now emits a `ClippingWarning` (a `UserWarning`, new in
+  `RsWaveform.errors` and importable from `RsWaveform`). Before, `np.clip` hid it. The
+  warning names the number of clipped values (I and Q counted separately), the largest
+  magnitude in times full scale, and the remedy (a gain below 1, or scaling the
+  waveform down). It is emitted once per call of `wv.Save.save`, the `save` and
+  `tobytes` methods of the legacy classes, the wv adapter `encode`, `write_many` and
+  `convert`, and once per `WvWriter` when it closes. It points at the calling line. A value is clipped when its code, after
+  the gain and the rounding, lies beyond the int16 range, so a value that maps to
+  32767 or -32768 does not warn. The bytes of the file are unchanged. To silence it:
+  `warnings.filterwarnings("ignore", category=ClippingWarning)`.
+- A save to iqw whose clock is not 1 GHz, the clock that a loaded iqw file has, now
+  emits a `ClockNotStoredWarning` (a `UserWarning`, new in `RsWaveform.errors` and
+  importable from `RsWaveform`), because iqw stores no clock. The message names the
+  clock and suggests iq.tar or npz. It is emitted by `iqw.Save.save`, the iqw adapter
+  `encode`, the `save` and `tobytes` methods of the legacy classes, `write_many` and
+  `convert`, once per call and clock, and a lossless round trip stays silent. The bytes are unchanged. To silence it:
+  `warnings.filterwarnings("ignore", category=ClockNotStoredWarning)`.
+- `RsWaveform.legacy.meta.defaults.DEFAULT_CLOCK_HZ` names the default clock of 1 GHz
+  that was a private constant and a literal before.
 
 #### Deprecated
 

@@ -8,6 +8,8 @@ from pathlib import Path
 from . import iqtar, iqw, npz, wv
 from .legacy.parent_storage import ParentStorage
 from .utility.file_handling import replace_with_staged
+from .utility.save_notices import deferred_notices
+from .wv._validate import logical_stacklevel, transparent
 
 _FORMATS = {
     "wv": (wv.Load, wv.Save),
@@ -53,6 +55,13 @@ def convert(
         save_options: Keyword options for the saver (for example ``gain`` for wv;
             the deprecated ``scale`` is still accepted).
         **meta: Metadata to set on all channels, overriding file contents.
+
+    Warns:
+        ClippingWarning: A wv target got samples beyond full scale, which were
+            clipped.
+        ClockNotStoredWarning: An iqw target got a clock other than 1 GHz, which iqw
+            cannot store. Both warnings point at the caller of ``convert``, are
+            emitted after the target is written and change no byte of it.
     """
     src_name = source_format or detect_format(source)
     dst_name = target_format or detect_format(target)
@@ -76,10 +85,15 @@ def convert(
         else:
             saver.save(str(staged), storage, *args, **options)
 
-    replace_with_staged(Path(target), write)
+    with deferred_notices() as notices:
+        replace_with_staged(Path(target), write)
+    # The saver only noted what it clipped or dropped; the warnings point at the
+    # caller of ``convert`` (or of its shortcut).
+    notices.emit(logical_stacklevel(3, skip=1))
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:
+    @transparent
     def convert_files(
         source: str | Path,
         target: str | Path,

@@ -10,6 +10,7 @@ import pytest
 import RsWaveform
 from RsWaveform import WaveformItem, bulk
 from RsWaveform.errors import BulkError, ReadManyError
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 from RsWaveform.parent_storage import ParentStorage
 
 FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)
@@ -23,7 +24,7 @@ def _iq(seed: int) -> np.ndarray:
 
 
 def _item(samples: np.ndarray) -> WaveformItem:
-    return {"data": samples, "meta": {"clock": 1e6, "date": FIXED_DATE}}
+    return {"data": samples, "meta": {"clock": DEFAULT_CLOCK_HZ, "date": FIXED_DATE}}
 
 
 def _write_all(folder, suffixes, workers=1):

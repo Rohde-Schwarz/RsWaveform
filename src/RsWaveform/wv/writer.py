@@ -12,6 +12,8 @@ import numpy as np
 
 from ..errors import EncryptionNotSupportedError
 from ..formats.int16_iq import (
+    ClipSummary,
+    collect_clipping,
     encode_int16_iq,
     gain_level_shift_db,
     resolve_wv_scale,
@@ -19,6 +21,7 @@ from ..formats.int16_iq import (
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.storage import Storage
 from ..utility.samples import require_one_dimensional
+from ..utility.save_notices import report_clipping
 from . import _encode
 
 _RESERVE_EXTRA = 128
@@ -48,6 +51,14 @@ class WvWriter:
     count does not match ``samples``, the temporary file is removed and an
     existing file at ``path`` stays untouched. For a stream passed by the caller
     the content is undefined after an error.
+
+    Samples beyond full scale (+-1.0 times the gain) are clipped. The writer warns
+    with a :class:`~RsWaveform.errors.ClippingWarning` once, when it finishes, and
+    not for each chunk: the message holds the count and the peak of all chunks. The
+    warning points at the ``close()`` call or at the end of the ``with`` block. It
+    changes no byte of the file. With the filter ``error`` it stops the writer like
+    any other error, so no file is published. Silence it with
+    ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
 
     Example:
         >>> with WvWriter("out.wv", clock=1e6) as writer:  # doctest: +SKIP
@@ -101,6 +112,7 @@ class WvWriter:
         self._peak = 0.0
         self._power = 0.0
         self._closed = False
+        self._clipped = ClipSummary()
         self._reserve = len(self._header(2**40, 2**40)) + _RESERVE_EXTRA
         self._reserve += -self._reserve % 4
         first_header = self._build(samples or 0, (samples or 0) * 4)
@@ -158,7 +170,8 @@ class WvWriter:
         if self._declared is not None and self._count + samples.size > self._declared:
             raise ValueError("more samples written than declared")
         rounding = typing.cast(typing.Any, self._rounding)
-        codes = encode_int16_iq(samples, self._scale, rounding)
+        with collect_clipping(self._clipped):
+            codes = encode_int16_iq(samples, self._scale, rounding)
         if not self._level_known():
             flat = samples if np.iscomplexobj(samples) else samples + 0j
             magnitude = np.abs(flat.astype(np.complex128))
@@ -168,7 +181,14 @@ class WvWriter:
         self._count += samples.size
 
     def close(self) -> None:
-        """Finish the file; rewrites the header and the closing brace."""
+        """Finish the file; rewrites the header and the closing brace.
+
+        A writer whose chunks were clipped warns here, see the class docstring.
+        """
+        self._finish(stacklevel=4)
+
+    def _finish(self, stacklevel: int) -> None:
+        """Close the writer; ``stacklevel`` counts from the warning for clipping."""
         if self._closed:
             return
         self._closed = True
@@ -178,6 +198,7 @@ class WvWriter:
                 raise ValueError(
                     f"declared {self._declared} samples but wrote {self._count}"
                 )
+            report_clipping(self._clipped, stacklevel)
             self._fp.write(b"}")
             if self._seekable:
                 meta = self._storage.meta
@@ -214,7 +235,7 @@ class WvWriter:
     def __exit__(self, exc_type, exc, tb) -> None:
         """Finish the file on success; abort without finishing on error."""
         if exc_type is None:
-            self.close()
+            self._finish(stacklevel=4)
         elif not self._closed:
             self._closed = True
             self._release(False)

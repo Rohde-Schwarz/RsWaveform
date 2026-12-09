@@ -313,7 +313,7 @@ def test_nested_wrappers_of_the_caller_point_at_the_innermost_one():
 
 
 def test_the_pass_through_functions_of_the_library_are_pinned():
-    from RsWaveform.wv import _decode, _encode, _validate  # noqa: F401
+    from RsWaveform.wv import _decode, _encode, _validate, bulk  # noqa: F401
 
     marked = sorted(
         (Path(code.co_filename).name, code.co_name)
@@ -334,4 +334,5 @@ def test_the_pass_through_functions_of_the_library_are_pinned():
         ("_model.py", "load_parent"),
         ("_model.py", "load_window_parent"),
         ("_model.py", "save_parent"),
+        ("bulk.py", "write_many"),
     ]

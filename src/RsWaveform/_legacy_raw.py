@@ -28,7 +28,7 @@ import numpy as np
 
 from ._legacy_view import _new_parent_storage as new_parent_storage
 from .legacy.meta import Meta
-from .legacy.meta.defaults import DefaultClock
+from .legacy.meta.defaults import DEFAULT_CLOCK_HZ, DefaultClock
 from .legacy.storage import Storage
 from .model.multi import MultiSegmentWaveform
 from .model.waveform import Waveform
@@ -40,9 +40,6 @@ __all__ = [
     "unchecked_segments",
     "unchecked_waveform",
 ]
-
-# The clock that a legacy storage without a ``clock`` key stands for.
-_DEFAULT_CLOCK_HZ = 1e9
 
 
 def new_storage(data: np.ndarray, meta: Meta) -> Storage:
@@ -67,7 +64,7 @@ def unchecked_samples(data: np.ndarray) -> Waveform:
     """
     waveform = Waveform.__new__(Waveform)
     waveform.iq = data
-    waveform.clock = DefaultClock(_DEFAULT_CLOCK_HZ)
+    waveform.clock = DefaultClock(DEFAULT_CLOCK_HZ)
     waveform.meta = typing.cast(typing.Any, {})
     return waveform
 

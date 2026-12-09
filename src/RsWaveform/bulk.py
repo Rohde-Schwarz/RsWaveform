@@ -27,6 +27,7 @@ from .legacy.save_interface import warn_gain_and_scale_ignored
 from .legacy.storage import Storage
 from .utility.file_handling import replace_with_staged
 from .utility.samples import require_one_dimensional
+from .utility.save_notices import SaveNotices, deferred_notices
 
 if typing.TYPE_CHECKING:
     from .legacy import RsWaveform
@@ -99,6 +100,18 @@ def write_many(
     Returns:
         The written paths in input order.
 
+    Warns:
+        ClippingWarning: Samples of wv files were beyond full scale and clipped. The
+            call warns once for all files, with the count and the peak of all of
+            them, and names the number of files if more than one clipped.
+        ClockNotStoredWarning: An iqw file got a clock other than 1 GHz, which iqw
+            cannot store. The call warns once for each such clock. Both warnings
+            point at the caller of ``write_many``. They are emitted from the calling
+            thread after the files are written, also with ``workers`` above 1, so
+            the filter ``error`` does not stop the writes. They change no byte of a
+            file. Silence one with ``warnings.filterwarnings("ignore",
+            category=ClippingWarning)``.
+
     Raises:
         TypeError: An unknown keyword argument is given.
         ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
@@ -124,15 +137,37 @@ def write_many(
     parents = [_parent_of(item, batch_date) for _, item in pairs]
     _check_iqw_segments(targets, names, parents)
 
+    notices = [SaveNotices() for _ in pairs]
+
     def one(index: int) -> Path:
-        _save_target(names[index], targets[index], parents[index], options)
+        with deferred_notices(notices[index]):
+            _save_target(names[index], targets[index], parents[index], options)
         return targets[index]
 
     values, failures = _run_many(range(len(pairs)), one, workers)
+    _emit_notices(notices, {index for index, _ in failures})
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
     return typing.cast(list[Path], values)
+
+
+def _emit_notices(notices: list[SaveNotices], failed: set[int]) -> None:
+    """Warn once for the files of a ``write_many`` call that were written.
+
+    The worker threads only note what they clipped or dropped. The warnings come
+    from the calling thread, so they point at the caller of ``write_many``, with one
+    message for the clipping of all files and one for each dropped clock.
+    """
+    from .wv._validate import logical_stacklevel  # lazy: the wv package imports us
+
+    total = SaveNotices()
+    for index, held in enumerate(notices):
+        if index not in failed:
+            total.merge(held)
+    # The level counts this function and ``write_many`` between the warning and the
+    # caller; the alias in the wv package is transparent.
+    total.emit(logical_stacklevel(4, skip=1))
 
 
 def read_many(

@@ -76,3 +76,22 @@ class WvSpecWarning(UserWarning):
 
 class IqTarSpecWarning(UserWarning):
     """An iq.tar file deviates from the iq-tar specification but is readable."""
+
+
+class ClippingWarning(UserWarning):
+    """A wv save clipped samples that lie beyond full scale.
+
+    A value is clipped when its int16 code, after the scale and the rounding, is
+    outside -32768 to 32767. The file holds the limit instead of the value. Scale the
+    waveform down or pass a ``gain`` below 1 to avoid it. Silence it with
+    ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
+    """
+
+
+class ClockNotStoredWarning(UserWarning):
+    """A save to iqw dropped a clock that differs from the default clock.
+
+    The iqw format holds no clock, so a file that is loaded again has the default
+    clock of 1 GHz. Save to iq.tar or npz to keep the clock. Silence it with
+    ``warnings.filterwarnings("ignore", category=ClockNotStoredWarning)``.
+    """

@@ -31,8 +31,13 @@ from . import (  # noqa: F401
 )
 from .bulk import WaveformItem, read_many, write_many
 from .conversion import convert
-from .errors import (
+
+# The new warnings are importable from the root, but not in ``__all__``: the list
+# stays the one of 0.6.0.
+from .errors import (  # noqa: F401
     BulkError,
+    ClippingWarning,
+    ClockNotStoredWarning,
     CodecError,
     CodecNotFoundError,
     EncryptionNotSupportedError,
