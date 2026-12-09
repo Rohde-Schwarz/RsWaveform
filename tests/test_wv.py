@@ -378,7 +378,7 @@ def test_segment_lengths_beyond_the_payload_are_reported():
 
 
 def test_load_scans_the_tag_stream_once(monkeypatch):
-    from RsWaveform.wv import load as load_module
+    from RsWaveform.wv import _decode as decode_module
     from RsWaveform.wv._container import iter_tags
 
     from ._wvhelp import make_wv_from_codes
@@ -389,7 +389,7 @@ def test_load_scans_the_tag_stream_once(monkeypatch):
         scans.append(1)
         return iter_tags(*args, **kwargs)
 
-    monkeypatch.setattr(load_module, "iter_tags", counting)
+    monkeypatch.setattr(decode_module, "iter_tags", counting)
     wv = make_wv_from_codes(np.arange(8, dtype="<i2").reshape(-1, 2))
     Load().load(io.BytesIO(wv))
     assert len(scans) == 1

@@ -1246,7 +1246,8 @@ class TestOptionMessages:
         with pytest.raises(TypeError) as caught:
             RsWaveform.load(SINGLE_WV, gain=0.5)
 
-        assert str(caught.value) == (
+        # The list continues with the hooks that the adapter takes.
+        assert str(caught.value).startswith(
             "wv load does not take 'gain'; options: dtype, strict, extract_iq"
         )
 
