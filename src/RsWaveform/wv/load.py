@@ -1,8 +1,9 @@
 """Load implementation for generic waveform.
 
 ``Load`` is a thin wrapper of the wv adapter in ``_model``. The parser and the payload
-decoder are in ``_decode``. The class keeps the hooks that subclasses override
-(``_extract_iq`` and ``_extract_iq_chunks``) and passes an override to the adapter.
+decoder are in ``_decode``. The class keeps the protected helpers that subclasses
+override. The adapter and the decoder call them through the ``Load`` object, so an
+override takes effect.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import numpy as np
 from ..legacy.load_interface import LoadInterface
 from ..legacy.parent_storage import ParentStorage
 from . import _decode
+from ._validate import entry_point
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -34,6 +36,7 @@ def _adapter() -> ModuleType:
 class Load(LoadInterface):
     """Load class for generic waveform."""
 
+    @entry_point
     def load(
         self,
         file: str | typing.IO | Path,
@@ -48,13 +51,9 @@ class Load(LoadInterface):
             strict: Raise ``WvParseError`` on spec deviations instead of warning.
             dtype: ``complex64`` (default) or ``complex128``.
         """
-        return _adapter().load_parent(
-            file,
-            strict=strict,
-            dtype=dtype,
-            extract_iq=self._override("_extract_iq"),
-        )
+        return _adapter().load_parent(file, strict=strict, dtype=dtype, loader=self)
 
+    @entry_point
     def load_in_chunks(
         self,
         file: str | typing.IO | Path,
@@ -79,23 +78,25 @@ class Load(LoadInterface):
             strict: Raise ``WvParseError`` on spec deviations instead of warning.
         """
         return _adapter().load_window_parent(
-            file,
-            samples,
-            offset,
-            strict=strict,
-            extract_iq=self._override("_extract_iq"),
-            extract_iq_chunks=self._override("_extract_iq_chunks"),
+            file, samples, offset, strict=strict, loader=self
         )
 
     def load_meta(self, file: str | typing.IO | Path) -> ParentStorage:
         """Load meta information only from wv file."""
-        return _adapter().load_meta_parent(file)
+        return _adapter().load_meta_parent(file, loader=self)
 
-    def _override(self, name: str) -> typing.Callable[..., typing.Any] | None:
-        """Return the hook ``name`` if a subclass overrides it, else ``None``."""
-        if getattr(type(self), name) is getattr(Load, name):
-            return None
-        return getattr(self, name)
+    def _decode_waveform(self, tags: dict, dtype: typing.Any) -> np.ndarray:
+        """Run the payload codec (encrypted tags) and the sample decoder."""
+        return _decode.decode_waveform(self, tags, dtype)
+
+    def _decode_chunk(self, raw: bytes, tags: dict, samples: int) -> np.ndarray:
+        """Decode a payload window, honoring overridden 0.5.x hooks.
+
+        A subclass that overrides ``_extract_iq_chunks`` receives the window as
+        ``tags["waveform"]`` with ``samples_offset`` 0; one that only overrides
+        ``_extract_iq`` is called like in ``load``.
+        """
+        return _decode.decode_chunk(self, raw, tags, samples)
 
     # -- legacy template hooks (kept for downstream subclasses) -----------------
 

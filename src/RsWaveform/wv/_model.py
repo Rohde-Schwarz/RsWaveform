@@ -8,16 +8,19 @@ The adapter is the only place that decodes and encodes wv files. The parser and 
 payload decoder are in ``_decode``, the tag writers and the payload quantizer in
 ``_encode``; both are helpers of this module. The legacy classes ``wv.Load`` and
 ``wv.Save`` are thin wrappers: they call the functions at the end of this module
-(``load_parent``, ``load_window_parent``, ``load_meta_parent`` and ``write_single`` or
-``write_multi``) and pass their hooks along. A file decodes to the same samples and
-encodes to the same bytes as it did with the old code of the classes, for every option.
-The payload codec lookup (``get_codec``) is in the helpers: the adapter never looks a
-codec up itself and never caches one.
+(``load_parent``, ``load_window_parent``, ``load_meta_parent`` and ``save_parent``) and
+pass themselves along, as ``loader`` or ``saver``. The helpers call every protected
+method (``_parse``, ``_extract_meta``, ``_write_marker`` and so on) through that
+object, so an override in a subclass takes effect as it always did. A file decodes to
+the same samples and encodes to the same bytes as it did with the old code of the
+classes, for every option. The payload codec lookup (``get_codec``) is in the helpers:
+the adapter never looks a codec up itself and never caches one.
 
 The hooks ``extract_iq``, ``extract_iq_chunks`` and ``prepare_data`` replace the
 payload decode and encode, as an override of ``Load._extract_iq``,
-``Load._extract_iq_chunks`` or ``Save._prepare_data`` does in a subclass. The legacy
-contract of the hooks holds unchanged:
+``Load._extract_iq_chunks`` or ``Save._prepare_data`` does in a subclass. The adapter
+puts a hook on a throw-away subclass, so the legacy contract of the hooks holds
+unchanged:
 
 - ``extract_iq(tags)`` is called with the tag dictionary, and with ``dtype=`` only when
   the dtype is not ``complex64``. A hook that replaces the stock one skips the codec,
@@ -42,10 +45,10 @@ The legacy entry points keep the legacy behavior where the model is stricter: a 
 that is zero, negative, NaN or infinite loads (``Waveform`` itself needs a valid
 clock, so ``decode`` raises ``WvParseError``), a hook may return any array, and the
 window of ``load_window_parent`` takes its values as given (a negative value is a
-``ValueError`` that names ``samples``, a float offset is not rejected up front).
-Saving goes straight from the legacy storages to the encoder: the legacy metadata
-reaches the payload codec and the hooks as it is, without the renames of the typed
-mapping.
+``ValueError`` that names ``samples``, a float offset is not rejected up front). The
+metadata of a legacy load keeps the order of its keys. Saving goes straight from the
+legacy storages to the encoder: the legacy metadata reaches the payload codec and the
+hooks as it is, without the renames of the typed mapping.
 
 The module is private. The public API does not use it yet.
 """
@@ -64,20 +67,18 @@ from .._registry import FormatAdapter
 from .._window import checked_window
 from ..errors import WvParseError
 from ..formats.int16_iq import gain_level_shift_db, resolve_wv_scale
-from ..legacy import ParentStorage, Storage
+from ..legacy import Meta, ParentStorage, Storage
 from ..model._equality import _same_value
 from ..model.meta_mapping import meta_from_legacy
 from ..model.meta_types import WvMeta
 from ..model.multi import MultiSegmentWaveform
 from ..model.waveform import Waveform, _check_clock
-from ._decode import (
-    read_meta_parent,
-    read_parent,
-    read_window_parent,
-    stock_extract_iq,
-    stock_extract_iq_chunks,
-)
-from ._encode import stock_prepare_data, write_multi, write_single
+from ._decode import read_meta_parent, read_parent, read_window_parent
+from ._validate import above_entry, entry_point
+
+if typing.TYPE_CHECKING:
+    from .load import Load
+    from .save import Save
 
 __all__ = [
     "ADAPTER",
@@ -88,8 +89,6 @@ __all__ = [
     "load_window_parent",
     "read_meta",
     "save_parent",
-    "write_multi",
-    "write_single",
 ]
 
 # The keys that belong to one segment. Every other key of a multi-segment file is read
@@ -97,6 +96,7 @@ __all__ = [
 _SEGMENT_KEYS = frozenset({"clock", "comment", "rms", "peak"})
 
 
+@entry_point
 def decode(
     source: str | typing.IO | Path,
     *,
@@ -106,6 +106,7 @@ def decode(
     count: int | None = None,
     extract_iq: Callable[..., np.ndarray] | None = None,
     extract_iq_chunks: Callable[..., np.ndarray] | None = None,
+    _loader: Load | None = None,
 ) -> Waveform | MultiSegmentWaveform:
     """Read a wv file into the model.
 
@@ -146,6 +147,8 @@ def decode(
         extract_iq_chunks: A replacement for ``Load._extract_iq_chunks``, used for a
             window with a ``count``; see the module docstring. ``None`` uses the
             stock decoder. It has no effect without a ``count``.
+        _loader: Internal. A ``Load`` object whose protected helpers do the work;
+            ``extract_iq`` and ``extract_iq_chunks`` cannot be combined with it.
 
     Returns:
         The decoded ``Waveform`` or ``MultiSegmentWaveform``.
@@ -169,30 +172,18 @@ def decode(
         CodecNotFoundError: If the payload is encrypted and no codec serves it.
     """
     offset, count = checked_window(offset, count)
-    from .load import Load  # deferred, see ``_replacement``
-
-    extract_iq = _replacement(extract_iq, stock_extract_iq, Load._extract_iq)
-    extract_iq_chunks = _replacement(
-        extract_iq_chunks, stock_extract_iq_chunks, Load._extract_iq_chunks
-    )
+    loader = _loader_of(_loader, extract_iq, extract_iq_chunks)
     if count is None:
         # "To the end" reads the whole file and cuts the samples here. The window
         # reader needs a count, moves a window back into the file and leaves
         # metadata out.
-        parent = read_parent(source, strict=strict, dtype=dtype, extract_iq=extract_iq)
+        parent = read_parent(loader, source, strict=strict, dtype=dtype)
         if offset:
             _cut_samples(parent, offset)
     elif np.dtype(dtype) != np.dtype(np.complex64):
         raise ValueError("a window of samples is decoded as complex64 only")
     else:
-        parent = read_window_parent(
-            source,
-            count,
-            offset,
-            strict=strict,
-            extract_iq=extract_iq,
-            extract_iq_chunks=extract_iq_chunks,
-        )
+        parent = read_window_parent(loader, source, count, offset, strict=strict)
     return _model_of(parent, lenient=False)
 
 
@@ -236,6 +227,7 @@ def _unchecked_waveform(
     return waveform
 
 
+@entry_point
 def encode(
     target: str | typing.IO | Path,
     waveform: Waveform | MultiSegmentWaveform,
@@ -244,6 +236,7 @@ def encode(
     gain: float | None = None,
     rounding: str = "half_away",
     prepare_data: Callable[..., typing.Any] | None = None,
+    _saver: Save | None = None,
 ) -> None:
     """Write a ``Waveform`` or a ``MultiSegmentWaveform`` as a wv file.
 
@@ -269,6 +262,8 @@ def encode(
         rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
         prepare_data: A replacement for ``Save._prepare_data``; see the module
             docstring. ``None`` uses the stock encoder and the payload codec.
+        _saver: Internal. A ``Save`` object whose protected helpers do the work;
+            ``prepare_data`` cannot be combined with it.
 
     Raises:
         TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiSegmentWaveform``
@@ -281,20 +276,19 @@ def encode(
             the tag.
     """
     ADAPTER.check_accepts(waveform)
-    from .save import Save  # deferred, see ``_replacement``
-
+    saver = _saver_of(_saver, prepare_data)
     save_parent(
         target,
         legacy_view(waveform),
         scale=scale,
         gain=gain,
         rounding=rounding,
-        prepare_data=_replacement(prepare_data, stock_prepare_data, Save._prepare_data),
-        owner="the prepare_data hook",
+        saver=saver,
     )
 
 
-def read_meta(source: str | typing.IO | Path) -> WvMeta:
+@entry_point
+def read_meta(source: str | typing.IO | Path, *, _loader: Load | None = None) -> WvMeta:
     """Read the metadata of a wv file without decoding the samples.
 
     The result is the metadata of the first segment as ``Load.load_meta`` reads it,
@@ -303,26 +297,57 @@ def read_meta(source: str | typing.IO | Path) -> WvMeta:
 
     Args:
         source: A path or a binary stream.
+        _loader: Internal. A ``Load`` object whose protected helpers do the work.
 
     Raises:
         WvParseError: If the parser finds a structural fault in the header.
         ValueError: If a header value does not convert, as in ``decode``.
     """
-    parent = read_meta_parent(source)
+    parent = read_meta_parent(_loader_of(_loader, None, None), source)
     return typing.cast(WvMeta, _typed_meta(parent.storages[0], "wv"))
 
 
-def _replacement(
-    hook: Callable[..., typing.Any] | None, *stock: Callable[..., typing.Any]
-) -> Callable[..., typing.Any] | None:
-    """Return ``hook``, or ``None`` if it is missing or is one of the stock functions.
+def _loader_of(
+    loader: Load | None,
+    extract_iq: Callable[..., typing.Any] | None,
+    extract_iq_chunks: Callable[..., typing.Any] | None,
+) -> Load:
+    """Return ``loader``, or a ``Load`` that has the hooks as its own methods."""
+    from .load import Load
 
-    A hook that is a stock function is no override, so it keeps the payload codec. The
-    legacy classes pass their own methods, which wrap the stock functions, so those
-    count too. ``Load`` and ``Save`` are imported by the caller: this module cannot
-    import them at the top, because they import the legacy package first.
+    if loader is None:
+        return _hooked(
+            Load, {"_extract_iq": extract_iq, "_extract_iq_chunks": extract_iq_chunks}
+        )()
+    if extract_iq is not None or extract_iq_chunks is not None:
+        raise TypeError("pass a loader or hooks, not both")
+    return loader
+
+
+def _saver_of(
+    saver: Save | None, prepare_data: Callable[..., typing.Any] | None
+) -> Save:
+    """Return ``saver``, or a ``Save`` that has the hook as its own method."""
+    from .save import Save
+
+    if saver is None:
+        return _hooked(Save, {"_prepare_data": prepare_data})()
+    if prepare_data is not None:
+        raise TypeError("pass a saver or a hook, not both")
+    return saver
+
+
+def _hooked(base: type, hooks: dict[str, Callable[..., typing.Any] | None]) -> type:
+    """Return ``base``, or a subclass of it that has the given hooks as methods.
+
+    A hook is stored as a staticmethod, the form of the legacy hooks, so the base
+    class sees an override and skips the codec. A hook that is the stock function
+    itself is no override.
     """
-    return None if any(hook is function for function in stock) else hook
+    given = {name: staticmethod(hook) for name, hook in hooks.items() if hook}
+    if not given:
+        return base
+    return type(f"_Hooked{base.__name__}", (base,), given)
 
 
 def _cut_samples(parent: ParentStorage, offset: int) -> None:
@@ -380,24 +405,26 @@ def load_parent(
     *,
     strict: bool = False,
     dtype: type | str | np.dtype = np.complex64,
-    extract_iq: Callable[..., np.ndarray] | None = None,
+    loader: Load | None = None,
 ) -> ParentStorage:
     """Read a wv file for ``Load.load``: the legacy ``ParentStorage`` of the model.
 
     The file is decoded to the model and wrapped by ``legacy_view``, so the samples
     of each storage are the ``iq`` array of the segment, without a copy. The
-    metadata is the legacy ``Meta`` with its default keys, as ``Load.load`` always
-    returned it. A clock that the model would refuse loads as it did before, and the
-    ``extract_iq`` hook may return any array.
+    metadata is the legacy ``Meta`` with its default keys, in the order in which
+    ``Load.load`` always built them. A clock that the model would refuse loads as it
+    did before, and the ``_extract_iq`` hook may return any array.
 
     Args:
         source: A path or a binary stream.
         strict: Raise ``WvParseError`` on a deviation from the file specification.
         dtype: ``complex64`` (default) or ``complex128``.
-        extract_iq: The ``_extract_iq`` hook of a subclass, or ``None`` for the stock
-            decoder and the payload codec.
+        loader: The ``Load`` object whose protected helpers do the work; ``None``
+            means a stock ``Load``.
     """
-    parent = read_parent(source, strict=strict, dtype=dtype, extract_iq=extract_iq)
+    parent = read_parent(
+        _loader_of(loader, None, None), source, strict=strict, dtype=dtype
+    )
     return _legacy_parent(parent)
 
 
@@ -407,8 +434,7 @@ def load_window_parent(
     offset: int,
     *,
     strict: bool = False,
-    extract_iq: Callable[..., np.ndarray] | None = None,
-    extract_iq_chunks: Callable[..., np.ndarray] | None = None,
+    loader: Load | None = None,
 ) -> ParentStorage:
     """Read a window of samples for ``Load.load_in_chunks``.
 
@@ -421,26 +447,23 @@ def load_window_parent(
         samples: Number of samples to read.
         offset: Index of the first sample to read.
         strict: Raise ``WvParseError`` on a deviation from the file specification.
-        extract_iq: The ``_extract_iq`` hook of a subclass, or ``None``.
-        extract_iq_chunks: The ``_extract_iq_chunks`` hook of a subclass, or ``None``.
+        loader: The ``Load`` object whose protected helpers do the work; ``None``
+            means a stock ``Load``.
     """
     parent = read_window_parent(
-        source,
-        samples,
-        offset,
-        strict=strict,
-        extract_iq=extract_iq,
-        extract_iq_chunks=extract_iq_chunks,
+        _loader_of(loader, None, None), source, samples, offset, strict=strict
     )
     return _legacy_parent(parent)
 
 
-def load_meta_parent(source: str | typing.IO | Path) -> ParentStorage:
+def load_meta_parent(
+    source: str | typing.IO | Path, *, loader: Load | None = None
+) -> ParentStorage:
     """Read the metadata of a wv file for ``Load.load_meta``.
 
     The result is a ``ParentStorage`` with one storage that has no samples.
     """
-    return read_meta_parent(source)
+    return read_meta_parent(_loader_of(loader, None, None), source)
 
 
 def save_parent(
@@ -450,8 +473,7 @@ def save_parent(
     scale: float | None = None,
     gain: float | None = None,
     rounding: str = "half_away",
-    prepare_data: Callable[..., typing.Any] | None = None,
-    owner: str = "Save",
+    saver: Save | None = None,
 ) -> None:
     """Write legacy storages as a wv file; the entry point of ``Save.save``.
 
@@ -465,32 +487,42 @@ def save_parent(
         scale: Deprecated code of full scale, as in ``Save.save``.
         gain: Factor in (0, 1], as in ``Save.save``.
         rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
-        prepare_data: The ``_prepare_data`` hook of a subclass, or ``None`` for the
-            stock quantizer and the payload codec.
-        owner: The name that a ``TypeError`` about the hook gives for it.
+        saver: The ``Save`` object whose protected helpers do the work; ``None``
+            means a stock ``Save``.
 
     Raises:
         ValueError: If ``gain`` is outside (0, 1] or ``scale`` and ``gain`` are both
             given.
     """
-    code = resolve_wv_scale(scale, gain)
+    saver = _saver_of(saver, None)
+    code = resolve_wv_scale(scale, gain, stacklevel=above_entry(1, 3, skip=1))
     shift = gain_level_shift_db(gain)
-    write = write_single if parent.number_of_storages() == 1 else write_multi
-    write(target, parent, code, rounding, shift, prepare_data=prepare_data, owner=owner)
+    if parent.number_of_storages() == 1:
+        saver._write(target, parent, code, rounding, shift)
+    else:
+        saver._write_mwv(target, parent, code, rounding, shift)
 
 
 def _legacy_parent(parent: ParentStorage) -> ParentStorage:
     """Return the legacy view of the model of ``parent``.
 
     The metadata of the model holds the default keys of the legacy ``Meta``, because
-    the reader built it from a ``Meta`` with defaults, so the view needs no more.
+    the reader built it from a ``Meta`` with defaults. The view lists the keys in the
+    order of the typed mapping, so each ``Meta`` is rebuilt in the order of the one
+    that the reader made. The order matters for ``list(meta)``, ``repr``, pickles, the
+    meta a payload codec receives and the files that a conversion writes.
     """
     view = legacy_view(_model_of(parent, lenient=True), filename=parent.filename)
-    if len(view.storages) > 1:
-        for storage in view.storages:
+    several = len(view.storages) > 1
+    for storage, original in zip(view.storages, parent.storages, strict=True):
+        items = dict(storage.meta.items())
+        if several and "marker" in items:
             # The file metadata is shared by the segments of the view, but each
             # segment of a legacy load had its own marker dict.
-            storage.meta["marker"] = copy.deepcopy(storage.meta["marker"])
+            items["marker"] = copy.deepcopy(items["marker"])
+        keys = {key: items.pop(key) for key in original.meta if key in items}
+        keys.update(items)  # what the view adds
+        storage.meta = Meta(**keys)
     return view
 
 

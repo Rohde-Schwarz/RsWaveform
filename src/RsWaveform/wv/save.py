@@ -1,8 +1,9 @@
 """Save implementation for generic waveform.
 
 ``Save`` is a thin wrapper of the wv adapter in ``_model``. The tag writers and the
-payload quantizer are in ``_encode``. The class keeps the ``_prepare_data`` hook that
-subclasses override and passes an override to the adapter.
+payload quantizer are in ``_encode``. The class keeps the protected helpers that
+subclasses override. The adapter and the writers call them through the ``Save`` object,
+so an override takes effect.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface
 from ..legacy.storage import Storage
 from . import _encode
+from ._validate import entry_point
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -36,6 +38,7 @@ def _adapter() -> ModuleType:
 class Save(SaveInterface):
     """Save class for generic waveform."""
 
+    @entry_point
     def save(
         self,
         file: str | typing.IO | Path,
@@ -64,14 +67,19 @@ class Save(SaveInterface):
                 ``gain`` are both given.
         """
         _adapter().save_parent(
-            file,
-            datas,
-            scale=scale,
-            gain=gain,
-            rounding=rounding,
-            prepare_data=self._override(),
-            owner=type(self).__name__,
+            file, datas, scale=scale, gain=gain, rounding=rounding, saver=self
         )
+
+    def _prepare(
+        self, storage: Storage, scale: float, rounding: str
+    ) -> tuple[typing.Any, bool]:
+        """Quantize a storage; honors legacy ``_prepare_data`` overrides.
+
+        Returns the int16 data and whether the payload is encrypted. The flag is
+        read after quantizing because legacy subclasses set it inside
+        ``_prepare_data``.
+        """
+        return _encode.prepare(self, storage, scale, rounding)
 
     def _write(
         self,
@@ -81,15 +89,7 @@ class Save(SaveInterface):
         rounding: str = "half_away",
         level_shift_db: float = 0.0,
     ):
-        _adapter().write_single(
-            file,
-            data,
-            scale,
-            rounding,
-            level_shift_db,
-            prepare_data=self._override(),
-            owner=type(self).__name__,
-        )
+        _encode.write_single(self, file, data, scale, rounding, level_shift_db)
 
     def _write_mwv(
         self,
@@ -99,21 +99,7 @@ class Save(SaveInterface):
         rounding: str = "half_away",
         level_shift_db: float = 0.0,
     ):
-        _adapter().write_multi(
-            file,
-            datas,
-            scale,
-            rounding,
-            level_shift_db,
-            prepare_data=self._override(),
-            owner=type(self).__name__,
-        )
-
-    def _override(self) -> typing.Callable[..., typing.Any] | None:
-        """Return ``_prepare_data`` if a subclass overrides it, else ``None``."""
-        if type(self)._prepare_data is Save._prepare_data:
-            return None
-        return self._prepare_data
+        _encode.write_multi(self, file, datas, scale, rounding, level_shift_db)
 
     @staticmethod
     def _prepare_data(

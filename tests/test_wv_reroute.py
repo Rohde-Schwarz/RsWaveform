@@ -323,76 +323,51 @@ class SpyOn:
         return self.result
 
 
-def test_load_calls_the_adapter_and_passes_no_hook_for_an_unchanged_class(monkeypatch):
+def test_load_calls_the_adapter_and_passes_itself(monkeypatch):
     spy = SpyOn(monkeypatch, "load_parent")
-    assert wv.Load().load("a.wv", strict=True, dtype=np.complex128) is spy.result
+    loader = wv.Load()
+    assert loader.load("a.wv", strict=True, dtype=np.complex128) is spy.result
     ((args, kwargs),) = spy.calls
     assert args == ("a.wv",)
-    assert kwargs == {"strict": True, "dtype": np.complex128, "extract_iq": None}
+    assert kwargs == {"strict": True, "dtype": np.complex128, "loader": loader}
 
 
-def test_load_passes_the_bound_hook_of_a_subclass_to_the_adapter(monkeypatch):
+def test_load_passes_a_subclass_instance_to_the_adapter(monkeypatch):
     spy = SpyOn(monkeypatch, "load_parent")
-
-    class Instance(wv.Load):
-        def _extract_iq(self, tags):  # ty: ignore[incompatible-method-override]
-            return np.zeros(1, dtype=np.complex64)
-
-    loader = Instance()
+    loader = ReturnsList()
     loader.load("a.wv")
-    assert spy.calls[0][1]["extract_iq"] == loader._extract_iq
-    assert spy.calls[0][1]["extract_iq"]({}).shape == (1,)
-
-    spy.calls.clear()
-    ReturnsList().load("a.wv")
-    assert spy.calls[0][1]["extract_iq"] is ReturnsList._extract_iq
+    assert spy.calls[0][1]["loader"] is loader
 
 
-def test_load_in_chunks_passes_both_hooks_to_the_adapter(monkeypatch):
+def test_load_in_chunks_calls_the_adapter_and_passes_itself(monkeypatch):
     spy = SpyOn(monkeypatch, "load_window_parent")
-    assert wv.Load().load_in_chunks("a.wv", 5, 3, strict=True) is spy.result
+    loader = ChunkHook()
+    assert loader.load_in_chunks("a.wv", 5, 3, strict=True) is spy.result
     ((args, kwargs),) = spy.calls
     assert args == ("a.wv", 5, 3)
-    assert kwargs == {"strict": True, "extract_iq": None, "extract_iq_chunks": None}
-
-    spy.calls.clear()
-    ChunkHook().load_in_chunks("a.wv", 5, 3)
-    assert spy.calls[0][1]["extract_iq_chunks"] is ChunkHook._extract_iq_chunks
-    assert spy.calls[0][1]["extract_iq"] is None
+    assert kwargs == {"strict": True, "loader": loader}
 
 
-def test_load_meta_calls_the_adapter(monkeypatch):
+def test_load_meta_calls_the_adapter_and_passes_itself(monkeypatch):
     spy = SpyOn(monkeypatch, "load_meta_parent")
-    assert wv.Load().load_meta("a.wv") is spy.result
-    assert spy.calls == [(("a.wv",), {})]
+    loader = wv.Load()
+    assert loader.load_meta("a.wv") is spy.result
+    assert spy.calls == [(("a.wv",), {"loader": loader})]
 
 
-def test_save_calls_the_adapter_with_the_resolved_options(monkeypatch):
+def test_save_calls_the_adapter_and_passes_itself(monkeypatch):
     spy = SpyOn(monkeypatch, "save_parent")
     parent = parent_of(storage(np.zeros(2, dtype=np.complex64), clock=1e6))
-    wv.Save().save("a.wv", parent, gain=0.5, rounding="half_even")
+    saver = wv.Save()
+    saver.save("a.wv", parent, gain=0.5, rounding="half_even")
     ((args, kwargs),) = spy.calls
     assert args == ("a.wv", parent)
     assert kwargs == {
         "scale": None,
         "gain": 0.5,
         "rounding": "half_even",
-        "prepare_data": None,
-        "owner": "Save",
+        "saver": saver,
     }
-
-
-def test_save_passes_an_overridden_prepare_data_to_the_adapter(monkeypatch):
-    spy = SpyOn(monkeypatch, "save_parent")
-
-    class Zeroing(wv.Save):
-        @staticmethod
-        def _prepare_data(data, scale=32767, rounding="half_away"):
-            return np.zeros(2 * len(data.data), dtype="<i2")
-
-    Zeroing().save("a.wv", parent_of())
-    assert spy.calls[0][1]["prepare_data"] is Zeroing._prepare_data
-    assert spy.calls[0][1]["owner"] == "Zeroing"
 
 
 def test_prepare_data_hook_gets_the_storage_of_the_caller():
@@ -415,12 +390,12 @@ def test_prepare_data_hook_gets_the_storage_of_the_caller():
     assert len(seen[0].data) == 6  # the joined samples of the segments
 
 
-def test_the_adapter_names_its_hook_when_rounding_is_not_accepted():
+def test_the_adapter_names_its_throw_away_class_when_rounding_is_not_accepted():
     def hook(data, scale):
         return np.zeros(2 * len(data.data), dtype="<i2")
 
     waveform = _model.decode(io.BytesIO(single_file()))
-    with pytest.raises(TypeError, match="the prepare_data hook overrides"):
+    with pytest.raises(TypeError, match="_HookedSave overrides _prepare_data"):
         _model.encode(io.BytesIO(), waveform, prepare_data=hook, rounding="half_even")
 
 

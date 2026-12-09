@@ -1,10 +1,10 @@
 """Read wv files: the tag parser, the metadata extraction and the payload decode.
 
 This is the one place that decodes a wv file. The adapter in ``_model`` calls it, and
-the legacy ``Load`` class reaches it only through the adapter. The functions take the
-hooks of a legacy subclass as arguments (``extract_iq`` and ``extract_iq_chunks``)
-instead of looking at a class, so one code path serves the adapter and the legacy
-calls. The module is private.
+the legacy ``Load`` class reaches it only through the adapter. The entry functions take
+a loader, an instance of ``Load`` or of a subclass, and call every protected helper
+(``_parse``, ``_tags_from``, ``_extract_meta``, ``_decode_waveform`` and so on) through
+it, so an override in a subclass takes effect as it always did. The module is private.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ from .utility.array_to_bytes import unpack_bytes_to_bool_array
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+    from .load import Load
 
 
 # The logger keeps the name of the legacy module, so a log filter that was set up for
@@ -98,32 +100,30 @@ def _to_count(value: str | bytes, name: str) -> int:
 
 
 def read_parent(
+    loader: Load,
     file: str | typing.IO | Path,
     *,
     strict: bool = False,
     dtype: type | str | np.dtype = np.complex64,
-    extract_iq: typing.Callable[..., np.ndarray] | None = None,
 ) -> ParentStorage:
     """Read a whole wv file into a legacy ``ParentStorage``.
 
     Args:
+        loader: The ``Load`` object whose protected helpers do the work. A subclass
+            that overrides a helper changes the result.
         file: Path or binary stream.
         strict: Raise ``WvParseError`` on spec deviations instead of warning.
         dtype: ``complex64`` (default) or ``complex128``.
-        extract_iq: A replacement for ``extract_iq``, the decoder of the payload
-            bytes. ``None`` uses the stock decoder and the payload codec. A
-            replacement skips the codec, so it must decrypt an encrypted payload
-            itself.
     """
     with open_buffer(file) as content:
         size = len(content)
-        tag_list = _parse(content, strict)
-        tags = _tags_from(tag_list, content)
+        tag_list = loader._parse(content, strict)
+        tags = loader._tags_from(tag_list, content)
         samples_tag = tags.get("samples")
-        tags.update(_waveform_from(tag_list, content))
+        tags.update(loader._waveform_from(tag_list, content))
         samples = _to_count(samples_tag, "SAMPLES") if samples_tag is not None else None
-        tags.update(_control_list_from(tag_list, content, samples or 0))
-    _validate_header(tag_list, tags, strict)
+        tags.update(loader._control_list_from(tag_list, content, samples or 0))
+    loader._validate_header(tag_list, tags, strict)
 
     parent_storage = ParentStorage()
     if isinstance(file, str):
@@ -154,7 +154,7 @@ def read_parent(
     else:
         segment_lengths = [samples or 0]
 
-    iq_data = _decode_waveform(tags, dtype, extract_iq)
+    iq_data = loader._decode_waveform(tags, dtype)
     if samples is None:
         samples = len(iq_data)
         segment_lengths = [samples] if mwv_segment_count == 1 else segment_lengths
@@ -162,8 +162,8 @@ def read_parent(
     storages = [Storage() for _ in range(mwv_segment_count)]
     for index, storage in enumerate(storages):
         storage.data = iq_data[bounds[index] : bounds[index + 1]]
-        meta = _extract_meta(tags, index)
-        meta = _handle_mwv_meta_data(meta, index)
+        meta = loader._extract_meta(tags, index)
+        meta = loader._handle_mwv_meta_data(meta, index)
         storage.meta = Meta(**meta)
     if samples != len(iq_data):
         LOGGER.warning(
@@ -182,19 +182,16 @@ def read_parent(
     return parent_storage
 
 
-def _decode_waveform(
-    tags: dict,
-    dtype: typing.Any,
-    extract_iq: typing.Callable[..., np.ndarray] | None,
-) -> np.ndarray:
-    """Run the payload codec (encrypted tags) and the sample decoder.
+def decode_waveform(loader: Load, tags: dict, dtype: typing.Any) -> np.ndarray:
+    """Run the payload codec (encrypted tags) and the sample decoder of ``loader``.
 
-    ``extract_iq`` is a hook that replaces the stock decoder, or ``None``. A hook is
+    This is the body of ``Load._decode_waveform``. An override of ``_extract_iq`` is
     called with the tags, and with ``dtype=`` only when the dtype is not
     ``complex64``.
     """
+    extract = type(loader)._extract_iq
     if tags.get("encryption_flag"):
-        if extract_iq is None:
+        if extract is _stock_load()._extract_iq:
             tags["waveform"] = _decode_encrypted(tags)
         else:
             # The core cannot know whether the override decrypts, so this is
@@ -202,18 +199,18 @@ def _decode_waveform(
             LOGGER.debug(
                 "%s: _extract_iq is overridden; the override must decrypt the "
                 "encrypted WWAVEFORM payload",
-                _hook_owner(extract_iq),
+                type(loader).__name__,
             )
-    decode = extract_iq or stock_extract_iq
     if np.dtype(dtype) == np.dtype(np.complex64):
-        return decode(tags)
-    return decode(tags, dtype=dtype)
+        return loader._extract_iq(tags)
+    return loader._extract_iq(tags, dtype=dtype)
 
 
-def _hook_owner(hook: typing.Callable[..., typing.Any]) -> str:
-    """Return the class name of a hook for log messages, or ``"hook"``."""
-    name = getattr(hook, "__qualname__", "")
-    return name.rsplit(".", 1)[0] if "." in name else "hook"
+def _stock_load() -> type[Load]:
+    """Return the ``Load`` class. It imports this module, so it is imported late."""
+    from .load import Load
+
+    return Load
 
 
 def _parse(content: typing.Any, strict: bool) -> list[Tag]:
@@ -267,13 +264,12 @@ def _read_header(fp: typing.IO) -> tuple[list[Tag], int, int, int, bytes]:
 
 
 def read_window_parent(
+    loader: Load,
     file: str | typing.IO | Path,
     samples: int,
     offset: int,
     *,
     strict: bool = False,
-    extract_iq: typing.Callable[..., np.ndarray] | None = None,
-    extract_iq_chunks: typing.Callable[..., np.ndarray] | None = None,
 ) -> ParentStorage:
     """Read a window of samples of a wv file into a legacy ``ParentStorage``.
 
@@ -283,20 +279,16 @@ def read_window_parent(
     ``Load.load_in_chunks``: this function does not apply the shared window rule.
 
     Args:
+        loader: The ``Load`` object whose protected helpers do the work.
         file: Path or binary stream.
         samples: Number of samples to read.
         offset: Index of the first sample to read.
         strict: Raise ``WvParseError`` on spec deviations instead of warning.
-        extract_iq: A replacement for ``stock_extract_iq``, or ``None``. It gets the
-            window as ``tags["waveform"]``.
-        extract_iq_chunks: A replacement for ``stock_extract_iq_chunks``, or
-            ``None``. It wins over ``extract_iq`` and gets the window as
-            ``tags["waveform"]`` with a samples offset of 0.
     """
     if samples < 0 or offset < 0:
         raise ValueError("samples and offset must not be negative")
     with read_file_handle(file) as fp:
-        tag_list, payload_start, payload_len, consumed, header = _read_header(fp)
+        tag_list, payload_start, payload_len, consumed, header = loader._read_header(fp)
         if tag_list[-1].name == "WWAVEFORM":
             raise EncryptionNotSupportedError(
                 "chunked loading is not supported for encrypted data"
@@ -317,8 +309,8 @@ def read_window_parent(
             raw = header[wanted : wanted + samples * 4]
             if len(raw) < samples * 4:
                 raw += _read_exact(fp, samples * 4 - len(raw))
-    tags = _tags_from(tag_list, header)
-    _validate_header(tag_list, tags, strict)
+    tags = loader._tags_from(tag_list, header)
+    loader._validate_header(tag_list, tags, strict)
     mwv_segment_count = _to_count(
         tags.pop("mwv_segment_count", b"1"), "MWV_SEGMENT_COUNT"
     )
@@ -327,47 +319,44 @@ def read_window_parent(
     parent_storage = ParentStorage()
     if isinstance(file, str):
         parent_storage.filename = file
-    iq_data = _decode_chunk(raw, tags, samples, extract_iq, extract_iq_chunks)
+    iq_data = loader._decode_chunk(raw, tags, samples)
     if len(iq_data) != samples:
         raise ValueError(
             "Sanity problem. Sample setting and actual sample count does not match."
         )
     storage = Storage()
     storage.data = iq_data
-    meta = _handle_mwv_meta_data(_extract_meta(tags, 0), 0)
+    meta = loader._handle_mwv_meta_data(loader._extract_meta(tags, 0), 0)
     storage.meta = Meta(**meta)
     parent_storage.storages = [storage]
     return parent_storage
 
 
-def _decode_chunk(
-    raw: bytes,
-    tags: dict,
-    samples: int,
-    extract_iq: typing.Callable[..., np.ndarray] | None,
-    extract_iq_chunks: typing.Callable[..., np.ndarray] | None,
-) -> np.ndarray:
-    """Decode a payload window, honoring the hooks of 0.5.x subclasses.
+def decode_chunk(loader: Load, raw: bytes, tags: dict, samples: int) -> np.ndarray:
+    """Decode a payload window, honoring overridden 0.5.x hooks of ``loader``.
 
-    A hook for ``_extract_iq_chunks`` receives the window as ``tags["waveform"]``
-    with ``samples_offset`` 0; a hook that only replaces ``_extract_iq`` is called
-    like in ``read_parent``.
+    This is the body of ``Load._decode_chunk``. A subclass that overrides
+    ``_extract_iq_chunks`` receives the window as ``tags["waveform"]`` with
+    ``samples_offset`` 0; one that only overrides ``_extract_iq`` is called like in
+    ``read_parent``.
     """
     hook_tags = {**tags, "waveform": raw}
-    if extract_iq_chunks is not None:
-        return extract_iq_chunks(hook_tags, samples, 0)
-    if extract_iq is not None:
-        return extract_iq(hook_tags)
+    cls = type(loader)
+    stock = _stock_load()
+    if cls._extract_iq_chunks is not stock._extract_iq_chunks:
+        return loader._extract_iq_chunks(hook_tags, samples, 0)
+    if cls._extract_iq is not stock._extract_iq:
+        return loader._extract_iq(hook_tags)
     return decode_int16_iq(raw)
 
 
-def read_meta_parent(file: str | typing.IO | Path) -> ParentStorage:
+def read_meta_parent(loader: Load, file: str | typing.IO | Path) -> ParentStorage:
     """Read the metadata of a wv file without the samples."""
     with read_file_handle(file) as fp:
-        tag_list, _, _, _, header = _read_header(fp)
-    tags = _tags_from(tag_list, header)
-    tags.update(_control_list_from(tag_list, header, tags.get("samples")))
-    meta = _extract_meta(tags)
+        tag_list, _, _, _, header = loader._read_header(fp)
+    tags = loader._tags_from(tag_list, header)
+    tags.update(loader._control_list_from(tag_list, header, tags.get("samples")))
+    meta = loader._extract_meta(tags)
     parent_storage = ParentStorage()
     parent_storage.storages[0].meta = Meta(**meta)
     parent_storage.storages[0].data = np.array([])

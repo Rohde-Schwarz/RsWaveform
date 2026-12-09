@@ -2,9 +2,10 @@
 
 This is the one place that encodes a wv file. The adapter in ``_model`` calls it,
 and the legacy ``Save`` class and ``WvWriter`` reach it through the adapter or use
-its tag writers. The write functions take the ``_prepare_data`` hook of a legacy
-subclass as an argument instead of looking at a class, so one code path serves the
-adapter and the legacy calls. The module is private.
+its tag writers. The write functions take a saver, an instance of ``Save`` or of a
+subclass, and call every protected helper (``_prepare``, ``_prepare_data``,
+``_write_marker``, ``_write_waveform`` and so on) through it, so an override in a
+subclass takes effect as it always did. The module is private.
 """
 
 from __future__ import annotations
@@ -29,10 +30,13 @@ from ..utility.clock import require_clock, warn_default_clock
 from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle
 from ..utility.samples import require_one_dimensional
+from ._validate import above_entry
 from .utility.array_to_bytes import pack_bool_array_to_bytes
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
+
+    from .save import Save
 
 _WRITE_BLOCK = 1 << 26  # 64 MiB per write call keeps single writes below 2 GiB
 _UNSAFE_TEXT = re.compile(r"[\x00-\x1f}]")
@@ -73,40 +77,41 @@ def _text(name: str, value: typing.Any) -> str:
     return text
 
 
-def _prepare(
-    storage: Storage,
-    scale: float,
-    rounding: str,
-    prepare_data: typing.Callable[..., typing.Any] | None,
-    owner: str,
+def prepare(
+    saver: Save, storage: Storage, scale: float, rounding: str
 ) -> tuple[typing.Any, bool]:
-    """Quantize a storage; honors a ``_prepare_data`` hook of a legacy subclass.
+    """Quantize a storage; honors a ``_prepare_data`` override of ``saver``.
 
-    ``prepare_data`` is the hook or ``None`` for the stock quantizer and the payload
-    codec. ``owner`` names the class of the hook in error messages. Returns the int16
-    data and whether the payload is encrypted. The flag is read after quantizing
-    because legacy subclasses set it inside ``_prepare_data``.
+    This is the body of ``Save._prepare``. It returns the int16 data and whether the
+    payload is encrypted. The flag is read after quantizing because legacy subclasses
+    set it inside ``_prepare_data``.
     """
+    cls = type(saver)
     prepared: typing.Any
-    if prepare_data is None:
-        prepared = stock_prepare_data(storage, scale, rounding)
-    elif rounding == "half_away":
-        prepared = prepare_data(storage, scale)
+    if rounding == "half_away":
+        prepared = saver._prepare_data(storage, scale)
     else:
-        if not _accepts_keyword(prepare_data, "rounding"):
+        if not _accepts_keyword(cls._prepare_data, "rounding"):
             raise TypeError(
-                f"{owner} overrides _prepare_data without a "
+                f"{cls.__name__} overrides _prepare_data without a "
                 f"'rounding' parameter; rounding={rounding!r} is not supported"
             )
-        prepared = prepare_data(storage, scale, rounding=rounding)
+        prepared = saver._prepare_data(storage, scale, rounding=rounding)
     meta = storage.meta
     encrypted = bool(meta.get("encryption_flag", False) or meta.get("encryption"))
-    if encrypted and prepare_data is None:
+    if encrypted and cls._prepare_data is _stock_save()._prepare_data:
         codec = get_codec("WWAVEFORM")
         prepared = bytes(
             codec.encode(prepared.tobytes(), typing.cast(typing.Any, meta))
         )
     return prepared, encrypted
+
+
+def _stock_save() -> type[Save]:
+    """Return the ``Save`` class. It imports this module, so it is imported late."""
+    from .save import Save
+
+    return Save
 
 
 def _write_common_header(
@@ -136,49 +141,48 @@ def _write_common_header(
 
 
 def write_single(
+    saver: Save,
     file: str | typing.IO | Path,
     data: ParentStorage,
     scale: float = FULL_SCALE,
     rounding: str = "half_away",
     level_shift_db: float = 0.0,
-    *,
-    prepare_data: typing.Callable[..., typing.Any] | None = None,
-    owner: str = "Save",
 ) -> None:
     """Write the only storage of ``data`` as a wv file with one segment.
 
-    ``scale`` is the code of full scale and ``level_shift_db`` the gain shift of the
-    computed levels. ``prepare_data`` and ``owner`` are described in ``_prepare``.
+    This is the body of ``Save._write``. ``scale`` is the code of full scale and
+    ``level_shift_db`` the gain shift of the computed levels.
     """
     storage = data.storages[0]
     require_one_dimensional(storage.data)
-    payload, encrypted = _prepare(storage, scale, rounding, prepare_data, owner)
+    payload, encrypted = saver._prepare(storage, scale, rounding)
     view = _payload_view(payload)
     with io.BytesIO() as header:
-        _write_common_header(header, data, storage, level_shift_db=level_shift_db)
-        _write_control_list(header, storage)
-        _write_marker(header, storage)
+        saver._write_common_header(header, data, storage, level_shift_db=level_shift_db)
+        saver._write_control_list(header, storage)
+        saver._write_marker(header, storage)
         head = header.getvalue()
-    warn_default_clock([storage.meta.get("clock")])
+    warn_default_clock(
+        [storage.meta.get("clock")], stacklevel=above_entry(0, 3, skip=1)
+    )
     with write_file_handle(file) as fp:
         fp.write(head)
-        _write_empty_tag(fp, len(head), len(view), encrypted)
-        _write_waveform(fp, view, encrypted)
+        saver._write_empty_tag(fp, len(head), len(view), encrypted)
+        saver._write_waveform(fp, view, encrypted)
 
 
 def write_multi(
+    saver: Save,
     file: str | typing.IO | Path,
     datas: ParentStorage,
     scale: float = FULL_SCALE,
     rounding: str = "half_away",
     level_shift_db: float = 0.0,
-    *,
-    prepare_data: typing.Callable[..., typing.Any] | None = None,
-    owner: str = "Save",
 ) -> None:
     """Write the storages of ``datas`` as one multi-segment wv file.
 
-    The arguments are those of ``write_single``.
+    This is the body of ``Save._write_mwv``; the arguments are those of
+    ``write_single``.
     """
     for segment in datas.storages:
         require_one_dimensional(segment.data)
@@ -187,36 +191,39 @@ def write_multi(
     # first storage used as reference
     tmp_storage.meta.update(datas.storages[0].meta)
     tmp_storage.meta["type"] = "SMU-MWV"
-    payload, encrypted = _prepare(tmp_storage, scale, rounding, prepare_data, owner)
+    payload, encrypted = saver._prepare(tmp_storage, scale, rounding)
     view = _payload_view(payload)
     with io.BytesIO() as header:
-        _write_type(header, tmp_storage)
-        _write_copyright(header, tmp_storage)
-        _write_date(header, datas, datas.storages[0])
-        _write_samples(header, tmp_storage)
-        _write_reflevel(header, tmp_storage)
+        saver._write_type(header, tmp_storage)
+        saver._write_copyright(header, tmp_storage)
+        saver._write_date(header, datas, datas.storages[0])
+        saver._write_samples(header, tmp_storage)
+        saver._write_reflevel(header, tmp_storage)
 
-        _write_mwv_segment_count(header, datas)
-        _write_mwv_segment_length(header, datas.storages)
-        _write_mwv_segment_start(header, datas.storages)
+        saver._write_mwv_segment_count(header, datas)
+        saver._write_mwv_segment_length(header, datas.storages)
+        saver._write_mwv_segment_start(header, datas.storages)
         first_meta = datas.storages[0].meta
-        _write_mwv_clock_mode(
+        saver._write_mwv_clock_mode(
             header, str(first_meta.get("mwv_segment_clock_mode") or "UNCHANGED")
         )
-        _write_mwv_level_mode(
+        saver._write_mwv_level_mode(
             header, str(first_meta.get("mwv_segment_level_mode") or "UNCHANGED")
         )
 
-        _write_mwv_clock(header, datas.storages)
-        _write_mwv_segment_level_offs(header, datas.storages, level_shift_db)
-        _write_mwv_segment_comment(header, datas.storages)
-        _write_mwv_segment_files(header, datas.storages)
+        saver._write_mwv_clock(header, datas.storages)
+        saver._write_mwv_segment_level_offs(header, datas.storages, level_shift_db)
+        saver._write_mwv_segment_comment(header, datas.storages)
+        saver._write_mwv_segment_files(header, datas.storages)
         head = header.getvalue()
-    warn_default_clock(segment.meta.get("clock") for segment in datas.storages)
+    warn_default_clock(
+        (segment.meta.get("clock") for segment in datas.storages),
+        stacklevel=above_entry(0, 3, skip=1),
+    )
     with write_file_handle(file) as fp:
         fp.write(head)
-        _write_empty_tag(fp, len(head), len(view), encrypted)
-        _write_waveform(fp, view, encrypted)
+        saver._write_empty_tag(fp, len(head), len(view), encrypted)
+        saver._write_waveform(fp, view, encrypted)
 
 
 def stock_prepare_data(
