@@ -927,13 +927,38 @@ class TestImports:
     def test_the_root_io_name_stays_the_standard_library_module(self):
         assert RsWaveform.io is io
 
-    def test_the_submodule_holds_the_public_functions(self):
+    def test_the_private_module_holds_the_public_functions(self):
         import importlib
 
-        module = importlib.import_module("RsWaveform.io")
+        module = importlib.import_module("RsWaveform._io")
 
         assert module.load is RsWaveform.load
         assert module.save is RsWaveform.save
+
+    def test_there_is_no_public_io_submodule(self):
+        import importlib
+
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module("RsWaveform.io")
+        from RsWaveform import io as imported
+
+        assert imported is io
+
+    def test_the_functions_report_the_root_package_as_their_module(self):
+        assert RsWaveform.load.__module__ == "RsWaveform"
+        assert RsWaveform.save.__module__ == "RsWaveform"
+
+    def test_the_functions_pickle_by_reference(self):
+        import pickle
+
+        assert pickle.loads(pickle.dumps(RsWaveform.load)) is RsWaveform.load  # noqa: S301
+        assert pickle.loads(pickle.dumps(RsWaveform.save)) is RsWaveform.save  # noqa: S301
+
+    def test_the_annotations_resolve(self):
+        import typing
+
+        assert "source" in typing.get_type_hints(RsWaveform.load)
+        assert "target" in typing.get_type_hints(RsWaveform.save)
 
     def test_a_clean_import_raises_no_warning(self):
         import subprocess
@@ -1130,3 +1155,303 @@ class TestStreamDocumentation:
     def test_wv_scale_is_deprecated(self):
         with pytest.warns(DeprecationWarning):
             _waveform().save(io.BytesIO(), format="wv", scale=0.5)
+
+
+# --------------------------------------------------------------------------------
+# behavior that the review of the public API asked for
+# --------------------------------------------------------------------------------
+
+
+class _NonSeekableWriter(io.RawIOBase):
+    """A writable stream that cannot seek, like a pipe."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.content = bytearray()
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def write(self, data: Any) -> int:
+        self.content += bytes(data)
+        return len(data)
+
+    def seek(self, *args: Any) -> int:
+        raise io.UnsupportedOperation("seek")
+
+    def tell(self) -> int:
+        raise io.UnsupportedOperation("tell")
+
+
+class TestLoadReturnsTheClosedUnion:
+    @pytest.mark.parametrize(
+        "path", [SINGLE_WV, MULTI_WV, SINGLE_IQTAR, MULTI_IQTAR, SINGLE_IQW]
+    )
+    def test_the_result_is_one_of_the_three_model_types_and_saves(self, path, tmp_path):
+        loaded = RsWaveform.load(path)
+
+        assert type(loaded) in (Waveform, MultiSegmentWaveform, MultiChannelWaveform)
+        RsWaveform.save(loaded, tmp_path / "again.npz")
+        assert len(RsWaveform.load(tmp_path / "again.npz").parts()) == len(
+            loaded.parts()
+        )
+
+
+class TestContentErrors:
+    @pytest.mark.parametrize("format_", ["iqtar", "npz"])
+    @pytest.mark.parametrize("content", [b"", b"junk" * 50], ids=["empty", "junk"])
+    def test_a_bad_stream_raises_one_error_type_naming_the_format(
+        self, format_, content
+    ):
+        with pytest.raises(RsWaveformError, match=rf"a stream as {format_}") as caught:
+            RsWaveform.load(io.BytesIO(content), format=format_)
+
+        assert isinstance(caught.value, RsWaveform.WaveformFileError)
+        assert isinstance(caught.value, ValueError)
+        assert caught.value.__cause__ is not None
+
+    @pytest.mark.parametrize("format_", ["iqtar", "npz"])
+    def test_a_bad_file_names_the_path(self, format_, tmp_path):
+        path = tmp_path / f"bad.{format_}"
+        path.write_bytes(b"junk" * 50)
+
+        with pytest.raises(RsWaveform.WaveformFileError) as caught:
+            RsWaveform.load(path, format=format_)
+
+        assert "bad." in str(caught.value)
+        assert f"as {format_}" in str(caught.value)
+
+    def test_the_parse_errors_of_wv_pass_through(self):
+        with pytest.raises(WvParseError):
+            RsWaveform.load(io.BytesIO(b"junk" * 50), format="wv")
+
+    def test_a_missing_file_is_not_wrapped(self, tmp_path):
+        with pytest.raises(FileNotFoundError):
+            RsWaveform.load(tmp_path / "missing.npz")
+
+    def test_a_stream_that_cannot_seek_is_not_wrapped(self):
+        content = _saved(_waveform(), "iqtar")
+
+        with pytest.raises(io.UnsupportedOperation) as caught:
+            RsWaveform.load(io.BufferedReader(_NonSeekable(content)), format="iqtar")
+
+        assert not isinstance(caught.value, RsWaveform.WaveformFileError)
+
+
+class TestOptionMessages:
+    def test_an_unknown_load_option_names_the_format_and_lists_the_options(self):
+        with pytest.raises(TypeError) as caught:
+            RsWaveform.load(SINGLE_WV, gain=0.5)
+
+        assert str(caught.value) == (
+            "wv load does not take 'gain'; options: dtype, strict, extract_iq"
+        )
+
+    def test_an_unknown_save_option_names_the_format_and_lists_the_options(self):
+        with pytest.raises(TypeError) as caught:
+            _waveform().save(io.BytesIO(), format="iqw", bogus=1, other=2)
+
+        assert str(caught.value) == (
+            "iqw save does not take 'bogus', 'other'; "
+            "options: scale, gain, prepare_data"
+        )
+
+    def test_a_registered_adapter_with_kwargs_takes_any_option(self, registry_state):
+        _registry.register_adapter(
+            _registry.FormatAdapter(
+                "fake",
+                (Waveform,),
+                lambda source, **options: _waveform(),
+                lambda target, waveform, **options: None,
+                lambda source, **options: {},
+            )
+        )
+
+        assert isinstance(RsWaveform.load(io.BytesIO(), format="fake", any=1), Waveform)
+
+    def test_an_adapter_function_without_a_signature_takes_any_option(
+        self, registry_state
+    ):
+        class Opaque:
+            __signature__ = "not a signature"
+
+            def __call__(self, *args: Any, **options: Any) -> Waveform:
+                return _waveform(count=2)
+
+        _registry.register_adapter(
+            _registry.FormatAdapter(
+                "opaque",
+                (Waveform,),
+                Opaque(),
+                lambda target, waveform, **options: None,
+                lambda source, **options: {},
+            )
+        )
+
+        assert len(Waveform.load(io.BytesIO(), format="opaque", any=1).iq) == 2
+
+    def test_a_name_that_clashes_with_a_positional_only_parameter_is_an_option(self):
+        with pytest.raises(TypeError, match="wv load does not take 'source'"):
+            RsWaveform.load(SINGLE_WV, source=1)
+        with pytest.raises(TypeError, match="wv save does not take 'target'"):
+            _waveform().save(io.BytesIO(), format="wv", target=1)
+
+    def test_source_waveform_and_target_are_positional_only(self):
+        with pytest.raises(TypeError):
+            RsWaveform.load(source=SINGLE_WV)  # ty: ignore[no-matching-overload]
+        with pytest.raises(TypeError):
+            RsWaveform.save(waveform=_waveform(), target=io.BytesIO(), format="wv")  # ty: ignore[missing-argument]
+        with pytest.raises(TypeError):
+            Waveform.load(source=SINGLE_WV)  # ty: ignore[missing-argument]
+
+
+class TestFormatCase:
+    @pytest.mark.parametrize("name", ["WV", "Wv", "wV"])
+    def test_format_is_case_insensitive_for_load_and_save(self, name):
+        buffer = io.BytesIO()
+
+        _waveform().save(buffer, format=name)
+        loaded = Waveform.load(io.BytesIO(buffer.getvalue()), format=name)
+
+        assert len(loaded.iq) == 16
+
+    def test_an_unknown_format_keeps_the_name_as_given(self):
+        with pytest.raises(ValueError, match="unknown format 'Nope'"):
+            RsWaveform.load(io.BytesIO(), format="Nope")
+
+    def test_a_registered_name_is_found_as_given(self, registry_state):
+        _registry.register_adapter(
+            _registry.FormatAdapter(
+                "MixedCase",
+                (Waveform,),
+                lambda source, **options: _waveform(count=3),
+                lambda target, waveform, **options: None,
+                lambda source, **options: {},
+            )
+        )
+
+        assert len(Waveform.load(io.BytesIO(), format="MixedCase").iq) == 3
+
+
+class TestSaveTargets:
+    def test_a_directory_raises_before_anything_is_encoded(self, tmp_path):
+        with pytest.raises(IsADirectoryError) as caught:
+            _waveform().save(tmp_path)
+
+        assert caught.value.filename == str(tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_failing_replace_names_the_target_not_the_staged_file(
+        self, tmp_path, monkeypatch
+    ):
+        target = tmp_path / "out.wv"
+
+        def refuse(source, destination):
+            raise PermissionError(13, "Access is denied", source, destination)
+
+        monkeypatch.setattr("RsWaveform.utility.file_handling.os.replace", refuse)
+
+        with pytest.raises(PermissionError) as caught:
+            _waveform().save(target)
+
+        assert caught.value.filename == str(target)
+        assert caught.value.filename2 is None
+        assert ".rswaveform-" not in str(caught.value)
+        assert not target.exists()
+
+    def test_an_error_that_does_not_name_a_staged_file_is_unchanged(
+        self, tmp_path, monkeypatch
+    ):
+        import errno
+
+        def refuse(source, destination):
+            raise OSError(errno.ENOSPC, "No space left", "elsewhere")
+
+        monkeypatch.setattr("RsWaveform.utility.file_handling.os.replace", refuse)
+
+        with pytest.raises(OSError) as caught:
+            _waveform().save(tmp_path / "out.wv")
+
+        assert caught.value.filename == "elsewhere"
+
+    def test_a_symbolic_link_is_written_through(self, tmp_path):
+        real = tmp_path / "real.wv"
+        link = tmp_path / "link.wv"
+        _waveform(count=4).save(real)
+        try:
+            link.symlink_to(real)
+        except (OSError, NotImplementedError):
+            pytest.skip("symbolic links cannot be created here")
+
+        _waveform(count=9).save(link)
+
+        assert link.is_symlink()
+        assert len(Waveform.load(real).iq) == 9
+
+    def test_a_dangling_symbolic_link_creates_the_file_it_points_to(self, tmp_path):
+        real = tmp_path / "later.wv"
+        link = tmp_path / "link.wv"
+        try:
+            link.symlink_to(real)
+        except (OSError, NotImplementedError):
+            pytest.skip("symbolic links cannot be created here")
+
+        _waveform().save(link)
+
+        assert link.is_symlink()
+        assert real.is_file()
+
+    def test_the_type_guard_rejects_an_object_that_only_looks_like_a_model(self):
+        class Duck:
+            def parts(self):
+                return []
+
+            def save(self, target, **options):
+                return None
+
+        with pytest.raises(
+            TypeError,
+            match=(
+                "waveform must be a Waveform, MultiSegmentWaveform or "
+                "MultiChannelWaveform, got Duck"
+            ),
+        ):
+            RsWaveform.save(Duck(), io.BytesIO(), format="wv")  # ty: ignore[invalid-argument-type]
+
+
+class TestSeekableTargets:
+    @pytest.mark.parametrize("format_", ["wv", "iqw", "npz"])
+    def test_these_formats_write_to_a_stream_that_cannot_seek(self, format_):
+        target = _NonSeekableWriter()
+        buffered = io.BufferedWriter(target)
+
+        _waveform().save(buffered, format=format_)
+        buffered.flush()
+
+        written = Waveform.load(io.BytesIO(bytes(target.content)), format=format_)
+        expected = Waveform.load(
+            io.BytesIO(_saved(_waveform(), format_)), format=format_
+        )
+        assert written == expected
+
+    def test_iqtar_needs_a_stream_that_can_seek(self):
+        with pytest.raises(io.UnsupportedOperation):
+            _waveform().save(io.BufferedWriter(_NonSeekableWriter()), format="iqtar")
+
+
+class TestIqTarDefaults:
+    def test_a_saved_archive_holds_only_the_keys_the_waveform_has(self):
+        import tarfile
+
+        content = _saved(_waveform(), "iqtar")
+
+        with tarfile.open(fileobj=io.BytesIO(content)) as archive:
+            member = next(name for name in archive.getnames() if name.endswith(".xml"))
+            handle = archive.extractfile(member)
+            assert handle is not None
+            text = handle.read().decode()
+        assert "CenterFrequency" not in text
+        assert "UserData" not in text

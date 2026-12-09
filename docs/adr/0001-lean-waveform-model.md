@@ -151,14 +151,20 @@ type is the receiving class.
   the return type.
 - `Waveform.load` on a multi-part file raises `RsWaveformError` with a hint to use
   `MultiSegmentWaveform.load`. `MultiSegmentWaveform.load` wraps a single-segment file.
-- `RsWaveform.load(path)` returns `WaveformLike` and returns what the file contains.
-  `RsWaveform.load(path, as_type=cls)` is the function behind the classmethods and
-  returns `cls`.
+- `RsWaveform.load(path)` returns what the file contains, typed as the closed union
+  `Waveform | MultiSegmentWaveform | MultiChannelWaveform`. The union can be passed to
+  `save`, narrows with `isinstance` or `match`, and each member satisfies
+  `WaveformLike`. `RsWaveform.load(path, as_type=cls)` is the function behind the
+  classmethods and returns `cls`. The implementation module is private (`_io`); the
+  functions report `RsWaveform` as their module.
 - A file with one part loads as a collection with that part as its only segment or
   channel, and the metadata of the part becomes the metadata of the collection. A
   format that cannot hold the requested type raises `TypeError` before the file is read.
 - The format comes from the suffix of a path, or from `format=`. A stream needs
-  `format=`. A path is written atomically.
+  `format=`, which is case-insensitive. A path is written atomically; a symbolic link
+  is resolved first.
+- A decoder that fails on the content raises `WaveformFileError` (a `RsWaveformError`
+  and a `ValueError`) naming the format and the path, with the original error chained.
 - `load` accepts `offset` and `count`. Metadata-only loading stays in the legacy API
   in 0.7.
 - `.wv` keeps `gain` in (0, 1]. The file-level `full_scale_volts` maps to the iq.tar

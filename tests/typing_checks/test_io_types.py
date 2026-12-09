@@ -20,6 +20,8 @@ from RsWaveform import (
     WaveformLike,
 )
 
+Loaded = Waveform | MultiSegmentWaveform | MultiChannelWaveform
+
 
 class TaggedWaveform(Waveform):
     """A subclass: its loader reveals the subclass."""
@@ -31,11 +33,11 @@ class TaggedSegments(MultiSegmentWaveform):
 
 def loading() -> None:
     """Every source type is accepted and the called class decides the result."""
-    assert_type(RsWaveform.load("a.wv"), WaveformLike)
-    assert_type(RsWaveform.load(Path("a.wv")), WaveformLike)
-    assert_type(RsWaveform.load(io.BytesIO(b""), format="wv"), WaveformLike)
-    assert_type(RsWaveform.load("a.iqw", clock=1e6, offset=1, count=2), WaveformLike)
-    assert_type(RsWaveform.load("a.wv", as_type=None), WaveformLike)
+    assert_type(RsWaveform.load("a.wv"), Loaded)
+    assert_type(RsWaveform.load(Path("a.wv")), Loaded)
+    assert_type(RsWaveform.load(io.BytesIO(b""), format="wv"), Loaded)
+    assert_type(RsWaveform.load("a.iqw", clock=1e6, offset=1, count=2), Loaded)
+    assert_type(RsWaveform.load("a.wv", as_type=None), Loaded)
     assert_type(RsWaveform.load("a.wv", as_type=Waveform), Waveform)
     assert_type(
         RsWaveform.load("a.wv", as_type=MultiSegmentWaveform), MultiSegmentWaveform
@@ -53,6 +55,25 @@ def loading() -> None:
     )
     assert_type(TaggedWaveform.load("a.wv"), TaggedWaveform)
     assert_type(TaggedSegments.load("a.wv"), TaggedSegments)
+
+
+def loaded_result_is_usable() -> None:
+    """The union of ``load`` saves, satisfies the protocol and narrows."""
+    result = RsWaveform.load("a.wv")
+    RsWaveform.save(result, "b.wv")
+    result.save("b.wv")
+    metadata = result.meta
+    del metadata
+    like: WaveformLike = result
+    del like
+    if isinstance(result, Waveform):
+        single: Waveform = result
+    elif isinstance(result, MultiSegmentWaveform):
+        segments: MultiSegmentWaveform = result
+    else:
+        channels: MultiChannelWaveform = result
+        del channels
+    del single, segments
 
 
 def saving(
@@ -83,3 +104,6 @@ def wrong_uses(waveform: Waveform) -> None:
     wrong_type = assert_type(MultiChannelWaveform.load("a.iq.tar"), Waveform)  # ty: ignore[type-assertion-failure]
     wrong_any = assert_type(RsWaveform.load("a.wv"), Waveform)  # ty: ignore[type-assertion-failure]
     del wrong_type, wrong_any
+    RsWaveform.load(source="a.wv")  # ty: ignore[no-matching-overload]
+    Waveform.load(source="a.wv")  # ty: ignore[missing-argument]
+    RsWaveform.save(waveform, target="a.wv")  # ty: ignore[missing-argument]

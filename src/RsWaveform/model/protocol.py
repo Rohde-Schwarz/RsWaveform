@@ -34,6 +34,6 @@ class WaveformLike(Protocol):
         """
         ...
 
-    def save(self, target: PathOrStream, **options: Any) -> None:
+    def save(self, target: PathOrStream, /, **options: Any) -> None:
         """Save to a path or a binary stream; see ``RsWaveform.save``."""
         ...

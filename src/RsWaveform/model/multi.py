@@ -124,6 +124,7 @@ class _WaveformCollection:
     def load(
         cls,
         source: PathOrStream,
+        /,
         *,
         format: str | None = None,
         offset: int | None = None,
@@ -162,7 +163,7 @@ class _WaveformCollection:
 
         See ``RsWaveform.load`` for the other errors and for the options.
         """
-        from ..io import load
+        from .._io import load
 
         # ``cls`` is a subclass of one of the two concrete collections. The type
         # checker only knows the private base class, which ``load`` does not name.
@@ -176,7 +177,7 @@ class _WaveformCollection:
         )
 
     def save(
-        self, target: PathOrStream, *, format: str | None = None, **options: Any
+        self, target: PathOrStream, /, *, format: str | None = None, **options: Any
     ) -> None:
         """Save the collection to a file.
 
@@ -199,7 +200,7 @@ class _WaveformCollection:
 
         See ``RsWaveform.save`` for the other errors and for the options.
         """
-        from ..io import save
+        from .._io import save
 
         save(cast("Any", self), target, format=format, **options)
 

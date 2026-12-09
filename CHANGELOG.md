@@ -101,11 +101,16 @@
   `Load` accepted any return value.
 - Public typed load and save. `RsWaveform.load(source)` reads a wv, iqw, iq.tar or npz
   file and returns what it holds: a `Waveform`, a `MultiSegmentWaveform` or a
-  `MultiChannelWaveform`. `RsWaveform.save(waveform, target)` writes any of them. The
-  source or target is a `str`, a path or a binary stream; the format comes from the
-  suffix or from `format=` (a stream needs it), and the options of the format (`dtype`,
-  `strict`, `offset`, `count`, `gain` and so on) are passed on. A path is written
-  atomically through a staged file. Binary file-like objects (`io.BytesIO`, files opened
+  `MultiChannelWaveform` (the return type is that union, so `save` accepts it and
+  `isinstance` or `match` narrows it). `RsWaveform.save(waveform, target)` writes any of
+  them. `source`, `waveform` and `target` are positional-only. The source or target is
+  a `str`, a path or a binary stream; the format comes from the suffix or from
+  `format=` (a stream needs it; the name is case-insensitive), and the options of the
+  format (`dtype`, `strict`, `offset`, `count`, `gain` and so on) are passed on. An
+  option that the format does not know raises `TypeError` naming the format and
+  listing its options. A path is written atomically through a staged file; a symbolic
+  link is resolved first, so the file behind it is replaced and the link stays, and a
+  directory as the target raises `IsADirectoryError`. Binary file-like objects (`io.BytesIO`, files opened
   with `"rb"` or `"wb"`) work for every format; a stream has no file name, so `format=`
   is required. wv and iqw can read a stream that cannot seek, iq.tar and npz cannot
   (`io.UnsupportedOperation`; read the data into an `io.BytesIO` first). A save to a
@@ -119,8 +124,18 @@
   `MultiSegmentWaveform`, `MultiChannelWaveform` and `WaveformLike` are in
   `RsWaveform.__all__`, so the earlier entries about the model types that are "not
   exported yet" no longer apply; the metadata types stay internal. `WaveformLike` now
-  has a `save` method. The root name `RsWaveform.io` stays the standard library module,
-  as in 0.6.0. The legacy classes are unchanged.
+  has a `save` method. A file or stream that the decoder of the format cannot read
+  (empty, damaged or another format) raises the new `WaveformFileError`, a
+  `RsWaveformError` and `ValueError` that names the format and the path and chains the
+  original error; `WvParseError` and `IqTarParseError` still pass through. The root
+  name `RsWaveform.io` stays the standard library module, as in 0.6.0, and the
+  implementation module is private (`RsWaveform._io`); `load` and `save` report
+  `RsWaveform` as their module. `from RsWaveform import *` now binds `load` and `save`,
+  which replace `numpy.load` and `numpy.save` after `from numpy import *`. The legacy
+  classes are unchanged. Migration note: an iq.tar written by the public `save` holds
+  only the metadata keys the waveform has, while the legacy `Save` adds default
+  `UserData` such as `CenterFrequency` (1 GHz); a file saved through the public API
+  after a load is therefore smaller and invents no values.
 
 #### Changed
 

@@ -79,10 +79,10 @@ def test_new_names_are_the_model_objects():
     assert RsWaveform.WaveformLike is WaveformLike
 
 
-def test_load_and_save_are_functions_of_the_io_module():
+def test_load_and_save_are_functions_of_the_private_io_module():
     import importlib
 
-    module = importlib.import_module("RsWaveform.io")
+    module = importlib.import_module("RsWaveform._io")
 
     assert RsWaveform.load is module.load
     assert RsWaveform.save is module.save

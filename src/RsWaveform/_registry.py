@@ -7,7 +7,9 @@ can hold. The registry maps a format name to its adapter.
 
 This module is private. ``RsWaveform.load`` and ``RsWaveform.save`` look an adapter up
 here first, and use the adapter of a format that ships with the package if the name is
-not registered. The package registers none of its own adapters. It is separate from
+not registered, so registering an adapter named like a built-in format (``"wv"``)
+replaces the built-in one for ``load`` and ``save``. The package registers none of its
+own adapters. It is separate from
 ``conversion._FORMATS``, which maps a name to the legacy ``Load`` and ``Save``
 classes, and from ``codecs``, which holds payload codecs. Looking up a name that is
 not registered raises ``ValueError`` with the message of the ``_FORMATS`` lookup in

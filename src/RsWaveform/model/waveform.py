@@ -115,6 +115,7 @@ class Waveform:
     def load(
         cls,
         source: PathOrStream,
+        /,
         *,
         format: str | None = None,
         offset: int | None = None,
@@ -151,14 +152,14 @@ class Waveform:
 
         See ``RsWaveform.load`` for the other errors and for the options.
         """
-        from ..io import load
+        from .._io import load
 
         return load(
             source, as_type=cls, format=format, offset=offset, count=count, **options
         )
 
     def save(
-        self, target: PathOrStream, *, format: str | None = None, **options: Any
+        self, target: PathOrStream, /, *, format: str | None = None, **options: Any
     ) -> None:
         """Save the waveform to a file.
 
@@ -178,7 +179,7 @@ class Waveform:
 
         See ``RsWaveform.save`` for the errors and for the options.
         """
-        from ..io import save
+        from .._io import save
 
         save(self, target, format=format, **options)
 
