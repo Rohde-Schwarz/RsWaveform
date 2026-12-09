@@ -1,4 +1,11 @@
-"""Save implementation for iqw."""
+"""Save implementation for iqw.
+
+The class is the legacy front of the iqw adapter in ``_model``: it checks the legacy
+rules, views the storage as a waveform and lets the adapter write the file.
+
+The adapter and the model are imported when ``save`` first needs them, because
+importing ``RsWaveform`` must not import ``RsWaveform.model`` yet.
+"""
 
 from __future__ import annotations
 
@@ -14,8 +21,6 @@ from ..utility.file_handling import write_file_handle
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
-
-_WRITE_BLOCK = 1 << 26
 
 
 def check_single_segment(datas: ParentStorage) -> None:
@@ -48,6 +53,12 @@ class Save(SaveInterface):
     ) -> None:
         """Save iq samples to iqw file; the samples are written unchanged.
 
+        The ``_prepare_data`` hook of the class turns the samples into the interleaved
+        values to write, so a subclass that overrides it controls the encoding. A
+        subclass that overrides ``_write`` or ``_write_data`` controls the writing:
+        ``save`` calls them as it always did. Without such an override the adapter
+        writes the file, and a failing write leaves no file behind.
+
         Args:
             file: Path or binary stream.
             datas: Storage to write. It must hold exactly one segment.
@@ -59,29 +70,67 @@ class Save(SaveInterface):
             ValueError: ``datas`` has more than one segment. Nothing is written.
         """
         check_single_segment(datas)
+        # The warning is raised here, not by the adapter, so that it points at the
+        # caller of this method.
         warn_gain_and_scale_ignored("iqw", scale, gain)
-        self._write(file, datas)
+        if self._overrides_write():
+            self._write(file, datas)
+            return
+        if not datas.storages:  # an empty file, as for any other number of samples
+            self._encode(file, np.empty(0, np.complex64), None)
+            return
+        self._encode(file, datas.storages[0].data, self._prepare_data_hook())
+
+    def _overrides_write(self) -> bool:
+        """Return whether a subclass replaced ``_write`` or ``_write_data``."""
+        cls = type(self)
+        return cls._write is not Save._write or cls._write_data is not Save._write_data
 
     @staticmethod
     def _prepare_data(iq_samples: np.ndarray) -> np.ndarray:
         """Interleave I and Q as float values."""
         return encode_float_iq(np.asarray(iq_samples), "<f8")
 
-    def _write(
-        self,
-        file: str | typing.IO | Path,
-        data: ParentStorage,
-    ):
-        with write_file_handle(file) as fp:
-            for storage in data.storages:
-                self._write_data(fp, storage)
+    def _prepare_data_hook(self) -> typing.Callable[[np.ndarray], np.ndarray] | None:
+        """Return the hook of an overriding subclass, or None for the fast path.
 
-    def _write_data(self, file: typing.IO, data: Storage):
-        samples = np.asarray(data.data)
+        Raises:
+            TypeError: The subclass replaced ``_prepare_data`` by something that is
+                not callable.
+        """
         if type(self)._prepare_data is Save._prepare_data:
-            encoded = encode_float_iq(samples, "<f4")  # fast path, no float64 copy
-        else:  # 0.5.x subclasses override _prepare_data; honor their output
-            encoded = np.ascontiguousarray(self._prepare_data(samples), dtype="<f4")
-        view = memoryview(typing.cast(typing.Any, encoded)).cast("B")
-        for start in range(0, len(view), _WRITE_BLOCK):
-            file.write(view[start : start + _WRITE_BLOCK])
+            return None  # the adapter encodes float32 directly, with no float64 copy
+        hook = self._prepare_data
+        if not callable(hook):
+            raise TypeError(f"'{type(hook).__name__}' object is not callable")
+        return hook
+
+    @staticmethod
+    def _encode(
+        target: str | typing.IO | Path,
+        data: typing.Any,
+        hook: typing.Callable[[np.ndarray], np.ndarray] | None,
+    ) -> None:
+        """Write ``data`` through the adapter; iqw stores no metadata."""
+        from .. import _legacy_raw
+        from . import _model
+
+        _model.encode(target, _legacy_raw.unchecked_samples(data), prepare_data=hook)
+
+    def _write(self, file: str | typing.IO | Path, data: ParentStorage) -> None:
+        """Write the samples of every storage of ``data`` one after the other.
+
+        ``save`` calls this method only for a subclass that overrides it or
+        ``_write_data``. The file is opened before the first storage is written.
+        """
+        with write_file_handle(file) as handle:
+            for storage in data.storages:
+                self._write_data(handle, storage)
+
+    def _write_data(self, file: typing.IO, data: Storage) -> None:
+        """Write the samples of one storage to an open stream.
+
+        ``save`` calls this method (through ``_write``) only for a subclass that
+        overrides it or ``_write``.
+        """
+        self._encode(file, data.data, self._prepare_data_hook())

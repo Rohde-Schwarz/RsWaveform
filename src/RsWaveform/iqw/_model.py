@@ -5,10 +5,11 @@ holds no sample rate, no metadata and only one segment. The adapter therefore re
 file into a ``Waveform`` with an empty metadata dict and a clock that the caller may
 give, and it writes only a ``Waveform``.
 
-The module is private and not used by the legacy ``Load`` and ``Save`` classes yet. It
-is not registered in the format registry on import; ``ADAPTER`` is ready to be
+The module is private. The legacy ``Load`` and ``Save`` classes run on it: they read
+and write through ``decode`` and ``encode`` and wrap the result in the legacy storages.
+It is not registered in the format registry on import; ``ADAPTER`` is ready to be
 registered. The functions give the same values and the same bytes as the legacy
-classes.
+classes always did.
 """
 
 from __future__ import annotations

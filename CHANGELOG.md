@@ -170,6 +170,53 @@
   to 15 times) and `vars()` about 3 to 4 microseconds (roughly 70 to 130 times).
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
+- `iqw.Load`, `iqw.Save`, `npz.Load` and `npz.Save` now read and write through the iqw
+  and npz adapters, and the duplicate decode and encode code is removed. Files and
+  results are the same, the hooks (`iqw.Load._extract_data`, `_extract_pairs` and
+  `_extract_iq`, `iqw.Save._prepare_data`) still control decoding and encoding, and
+  every warning keeps its category, text and caller. These differences remain:
+  - `iqw.Load.load_in_chunks` checks the window before it opens the file, so an
+    argument error now comes before `FileNotFoundError`. A negative `offset` raises
+    `ValueError` (it raised `OSError` for a path, and a stream ignored it). A negative
+    `samples` reads to the end of the file for a path and for every stream; before,
+    only an in-memory stream did, and a path or a buffered stream raised
+    `ValueError`. A float, a string or `None` raises `TypeError` with a new message. A
+    `bool` counts as an integer, as before. A `samples` that is larger than the file
+    reads the samples that exist, where a huge value raised `MemoryError` or
+    `OverflowError` before. `offset=0.0` on a stream that cannot seek raises
+    `TypeError`; it skipped nothing before.
+  - Any failing encode of `iqw.Save` and `npz.Save` (a failing or not callable
+    `_prepare_data`, data that cannot be stored) leaves no file behind. A file
+    that was created before the failure used to stay, empty or partial.
+  - `npz.Save` accepts a storage whose `meta` is a plain `dict` (it raised
+    `AttributeError`), and `iqw.Save` no longer reads the `meta` of the storage.
+  - `npz.Load` of a file that is not an npz archive (a `.npy` file, a pickled list
+    or dict) raises `ValueError` with the message "is not an npz archive". It raised
+    `AttributeError`, `TypeError` or "not compliant to data schema", and a pickled
+    dict with a `storages` key loaded.
+  - `npz.Load` of an entry whose `i` or `q` values are not numbers raises
+    `TypeError("File ... entry N cannot be read: ...")`, where numpy raised its own
+    `TypeError` or `DTypePromotionError`. The warnings for later entries are logged
+    before the error, and the error of a later entry can be raised first.
+  - `npz.Load` of a pickled file with several entries, or with one empty entry,
+    now loads: the empty entry is the placeholder of 1024 zeros, with a warning. It
+    raised "not compliant to data schema" or an error about an ambiguous truth value.
+    A pickled file with no entry raises "not compliant to data schema" (it raised the
+    error about an ambiguous truth value).
+  - The warnings of `npz.Load` are logged by the same logger
+    (`RsWaveform.npz.load`, also available as `RsWaveform.npz.load.LOGGER`) from
+    another place, so the `pathname`, `funcName` and `lineno` of the records differ.
+  - These protected names are removed: `npz.Load._samples`, `_read_objects`,
+    `_read_entries` and `_read_legacy_entries`. A subclass that overrides one of
+    them is no longer called; `load`, `load_in_chunks` and `load_meta` of `npz.Load`
+    still call each other as before.
+  - `iqw.Save._write` and `_write_data` still exist. `save` calls them when a subclass
+    overrides one of them, as before, and then the file is opened before the first
+    storage is encoded: a failing `_prepare_data` leaves an empty or partial file, as
+    it did. Without an override, `save` writes through the adapter and leaves no
+    file behind.
+    The module helpers `iqw.load._skip`, `npz.load._as_dtype`, `_combine` and
+    `_complex_entry`, and `npz.save._complex_samples`, are removed as well.
 
 #### Deprecated
 
