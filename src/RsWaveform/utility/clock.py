@@ -34,10 +34,13 @@ def require_clock(value: typing.Any) -> typing.Any:
     return value
 
 
-def warn_default_clock(clocks: typing.Iterable[typing.Any]) -> None:
+def warn_default_clock(
+    clocks: typing.Iterable[typing.Any], *, stacklevel: int = 3
+) -> None:
     """Emit one ``UserWarning`` if any of ``clocks`` is the unset meta default.
 
-    Call it once per save, after the clocks passed :func:`require_clock`.
+    Call it once per save, after the clocks passed :func:`require_clock`. The default
+    ``stacklevel`` points at the caller of the function that calls this one.
     """
     if any(isinstance(clock, DefaultClock) for clock in clocks):
-        warnings.warn(DEFAULT_CLOCK_WARNING, UserWarning, stacklevel=3)
+        warnings.warn(DEFAULT_CLOCK_WARNING, UserWarning, stacklevel=stacklevel)

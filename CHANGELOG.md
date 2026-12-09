@@ -170,6 +170,12 @@
   to 15 times) and `vars()` about 3 to 4 microseconds (roughly 70 to 130 times).
 - The deprecation message of `IntegerIndexedProperty` now names
   `RsWaveform.legacy.IndexedAccessor`.
+- `wv.Load` and `wv.Save` now decode and encode through the wv format adapter, so
+  there is one load and one save path. Results, written bytes, the key order of `Meta`,
+  messages and the source file that each warning points at are unchanged. The protected
+  helpers still take effect when a subclass overrides them, and a `super()` call works,
+  including `_decode_waveform`, `_decode_chunk` and `Save._prepare`. The adapter's
+  `decode` gained an `extract_iq_chunks` keyword.
 - `iqw.Load`, `iqw.Save`, `npz.Load` and `npz.Save` now read and write through the iqw
   and npz adapters, and the duplicate decode and encode code is removed. Files and
   results are the same, the hooks (`iqw.Load._extract_data`, `_extract_pairs` and

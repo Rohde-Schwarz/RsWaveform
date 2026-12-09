@@ -18,7 +18,9 @@ _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.flo
 Rounding = typing.Literal["half_away", "half_up", "half_even"]
 
 
-def resolve_wv_scale(scale: float | None, gain: float | None) -> float:
+def resolve_wv_scale(
+    scale: float | None, gain: float | None, *, stacklevel: int = 3
+) -> float:
     """Return the factor that maps a sample of 1.0 to a wv code.
 
     Samples are multiplied by ``gain`` and mapped with :data:`FULL_SCALE`, so
@@ -28,6 +30,8 @@ def resolve_wv_scale(scale: float | None, gain: float | None) -> float:
     Args:
         scale: Deprecated code of full scale, or None when it is not given.
         gain: Factor in (0, 1] that the samples are multiplied by, or None for 1.0.
+        stacklevel: Where the ``DeprecationWarning`` for ``scale`` points; the default
+            is the caller of the function that calls this one.
 
     Returns:
         The factor for :func:`encode_int16_iq`.
@@ -43,7 +47,7 @@ def resolve_wv_scale(scale: float | None, gain: float | None) -> float:
             "the scale argument is deprecated and will be removed in 1.0; "
             "use gain instead, or omit both for full scale",
             DeprecationWarning,
-            stacklevel=3,
+            stacklevel=stacklevel,
         )
         return float(scale)
     if gain is None:
