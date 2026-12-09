@@ -263,3 +263,75 @@ def test_the_adapter_refuses_a_saver_together_with_a_hook():
         _model.encode(
             io.BytesIO(), waveform, prepare_data=lambda *args: None, _saver=wv.Save()
         )
+
+
+# -- frames that the caller adds -----------------------------------------------------
+
+
+def test_a_subclass_that_wraps_load_is_the_location_of_a_load_warning():
+    content = HEADER_DEVIATIONS["missing clock"]()
+    lines: list[int] = []
+
+    class Wrapping(wv.Load):
+        def load(self, file, **kwargs):
+            lines.append(sys._getframe().f_lineno + 1)  # noqa: SLF001
+            return super().load(file, **kwargs)
+
+    caught = caught_from(lambda: Wrapping().load(io.BytesIO(content)))
+    (warning,) = [w for w in caught if issubclass(w.category, WvSpecWarning)]
+    assert where(warning) == THIS_FILE
+    assert warning.lineno == lines[0]
+
+
+def test_a_subclass_that_wraps_save_is_the_location_of_the_scale_warning():
+    lines: list[int] = []
+
+    class Wrapping(wv.Save):
+        def save(self, *args, **kwargs):
+            lines.append(sys._getframe().f_lineno + 1)  # noqa: SLF001
+            return super().save(*args, **kwargs)
+
+    caught = caught_from(
+        lambda: Wrapping().save(io.BytesIO(), single_parent(), scale=32768)
+    )
+    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert warning.lineno == lines[0]
+
+
+def test_nested_wrappers_of_the_caller_point_at_the_innermost_one():
+    def inner(lines: list[int]):
+        lines.append(sys._getframe().f_lineno + 1)  # noqa: SLF001
+        wv.Save().save(io.BytesIO(), single_parent(), scale=32768)
+
+    def outer(lines: list[int]):
+        inner(lines)
+
+    lines: list[int] = []
+    caught = caught_from(lambda: outer(lines))
+    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert warning.lineno == lines[0]
+
+
+def test_the_pass_through_functions_of_the_library_are_pinned():
+    from RsWaveform.wv import _decode, _encode, _validate  # noqa: F401
+
+    marked = sorted(
+        (Path(code.co_filename).name, code.co_name)
+        for code in _validate._TRANSPARENT
+        if Path(code.co_filename).resolve().parent == WV_PACKAGE
+    )
+    assert marked == [
+        ("_decode.py", "decode_chunk"),
+        ("_decode.py", "decode_waveform"),
+        ("_decode.py", "read_meta_parent"),
+        ("_decode.py", "read_parent"),
+        ("_decode.py", "read_window_parent"),
+        ("_decode.py", "stock_extract_iq_chunks"),
+        ("_encode.py", "prepare"),
+        ("_encode.py", "write_multi"),
+        ("_encode.py", "write_single"),
+        ("_model.py", "load_meta_parent"),
+        ("_model.py", "load_parent"),
+        ("_model.py", "load_window_parent"),
+        ("_model.py", "save_parent"),
+    ]
