@@ -7,6 +7,7 @@ keys, so a changed order is visible to everybody who stores or compares metadata
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -29,7 +30,9 @@ PINS = json.loads((ROOT / "data" / "wv_meta_order.json").read_text(encoding="utf
 CODES = np.arange(40, dtype="<i2").reshape(-1, 2) * 37
 
 # The control list of one reference file is an array, and the repr and the pickle of an
-# array differ between numpy versions. Its content is hashed instead.
+# array differ between numpy versions, so the digests cover its content hash instead
+# of the array. The ``Meta`` object keeps its class and attributes in the copy that is
+# digested; for a file without an array the copy is equal to the loaded object.
 REFERENCE_FILES = sorted(PINS)
 
 
@@ -44,13 +47,39 @@ def normalized(meta: typing.Any) -> dict[str, typing.Any]:
     return result
 
 
+def sha1_of(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()  # noqa: S324 - a digest, not security
+
+
+def normalized_object(meta: typing.Any) -> typing.Any:
+    """Return a copy of the ``Meta`` object whose items are normalized."""
+    clone = copy.copy(meta)
+    clone.__dict__ = {
+        key: normalized(value) if key == "_items" else value
+        for key, value in vars(meta).items()
+    }
+    return clone
+
+
 def digest(meta: typing.Any) -> dict[str, typing.Any]:
-    assert type(meta).__name__ == "Meta"
+    """Digest the items of ``meta`` and the ``Meta`` object itself.
+
+    The object digest pins the class, the instance attributes and the repr and the
+    pickle of the object, which a change of its state would alter even if the order
+    of the keys stays the same.
+    """
     plain = normalized(meta)
+    clone = normalized_object(meta)
     return {
         "keys": list(meta),
         "repr": hashlib.sha1(repr(plain).encode()).hexdigest(),  # noqa: S324
         "pickle": hashlib.sha1(pickle.dumps(plain, protocol=4)).hexdigest(),  # noqa: S324
+        "object": {
+            "type": f"{type(meta).__module__}.{type(meta).__qualname__}",
+            "attributes": {k: type(v).__name__ for k, v in vars(meta).items()},
+            "repr": hashlib.sha1(repr(clone).encode()).hexdigest(),  # noqa: S324
+            "pickle": hashlib.sha1(pickle.dumps(clone, protocol=4)).hexdigest(),  # noqa: S324
+        },
     }
 
 
@@ -165,3 +194,21 @@ def test_a_payload_codec_receives_the_meta_in_the_order_of_the_load():
     finally:
         codecs.unregister_codec("WWAVEFORM")
     assert codec.received == [loaded]
+
+
+@pytest.mark.parametrize("name", REFERENCE_FILES)
+def test_the_loaded_meta_object_pickles_and_unpickles_as_a_meta(name):
+    meta = wv.Load().load(str(path_of(name))).storages[0].meta
+    restored = pickle.loads(pickle.dumps(meta, protocol=4))  # noqa: S301
+    assert type(restored) is type(meta)
+    assert list(restored) == list(meta)
+    assert set(vars(restored)) == set(vars(meta)) == {"_items"}
+
+
+def test_the_meta_object_of_a_file_without_arrays_is_pinned_unchanged():
+    name = "goldens/single.wv"
+    meta = wv.Load().load(str(path_of(name))).storages[0].meta
+    assert not any(isinstance(v, np.ndarray) for v in meta.values())
+    pins = PINS[name]["load"][0]["object"]
+    assert sha1_of(pickle.dumps(meta, protocol=4)) == pins["pickle"]
+    assert sha1_of(repr(meta).encode()) == pins["repr"]
