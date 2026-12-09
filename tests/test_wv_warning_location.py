@@ -245,3 +245,19 @@ def test_a_transparent_frame_is_not_counted_in_the_stack_level():
     # physical frames up and the transparent frame is skipped without counting.
     assert caller(1) == 2
     assert caller(2) == 3
+
+
+def test_the_adapter_refuses_a_loader_together_with_hooks():
+    content = make_wv_from_codes(CODES, 1e6)
+    with pytest.raises(TypeError, match="not both"):
+        _model.decode(
+            io.BytesIO(content), extract_iq=lambda tags: None, _loader=wv.Load()
+        )
+
+
+def test_the_adapter_refuses_a_saver_together_with_a_hook():
+    waveform = _model.decode(io.BytesIO(make_wv_from_codes(CODES, 1e6)))
+    with pytest.raises(TypeError, match="not both"):
+        _model.encode(
+            io.BytesIO(), waveform, prepare_data=lambda *args: None, _saver=wv.Save()
+        )
