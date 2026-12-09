@@ -15,7 +15,6 @@ import numpy as np
 from ..legacy.load_interface import LoadInterface
 from ..legacy.parent_storage import ParentStorage
 from . import _decode
-from ._validate import entry_point
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -36,7 +35,6 @@ def _adapter() -> ModuleType:
 class Load(LoadInterface):
     """Load class for generic waveform."""
 
-    @entry_point
     def load(
         self,
         file: str | typing.IO | Path,
@@ -53,7 +51,6 @@ class Load(LoadInterface):
         """
         return _adapter().load_parent(file, strict=strict, dtype=dtype, loader=self)
 
-    @entry_point
     def load_in_chunks(
         self,
         file: str | typing.IO | Path,
@@ -108,9 +105,7 @@ class Load(LoadInterface):
     def _extract_iq_chunks(
         tags: dict, nr_samples: int, samples_offset: int
     ) -> np.ndarray:
-        return _decode.stock_extract_iq_chunks(
-            tags, nr_samples, samples_offset, stacklevel=4
-        )
+        return _decode.stock_extract_iq_chunks(tags, nr_samples, samples_offset)
 
     # -- parser helpers of 0.5.x and 0.6.x, kept as aliases -------------------------
 

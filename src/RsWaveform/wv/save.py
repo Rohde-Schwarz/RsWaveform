@@ -17,7 +17,6 @@ from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface
 from ..legacy.storage import Storage
 from . import _encode
-from ._validate import entry_point
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -38,7 +37,6 @@ def _adapter() -> ModuleType:
 class Save(SaveInterface):
     """Save class for generic waveform."""
 
-    @entry_point
     def save(
         self,
         file: str | typing.IO | Path,

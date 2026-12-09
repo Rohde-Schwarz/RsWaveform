@@ -1,0 +1,349 @@
+{
+ "data/dummy.wv": {
+  "chunks": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "ea096437b669416393cf171674d83de800070a95",
+   "repr": "e2ce1d72a4354ac4b4536d966fde1f00d185ead9"
+  },
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "encryption_flag",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "pickle": "496f79fde4a6d861112c027ea331c77f5ca1c0a2",
+    "repr": "7717cf75b4c5570b4d3e67eaf4218646d7e89fc3"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "70f9b3d2cffd9f83813aef66227c3c8ddb1488cc",
+   "repr": "ce43f768ec1a8a52d61c12177f6e8eb63acacafe"
+  },
+  "npz_meta_json": [
+   "a48ff15e5e5205552ac78b0a5890d502f7c19c29"
+  ]
+ },
+ "data/dummy_mwv.wv": {
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "encryption_flag",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "pickle": "59b00e49622dec76d22a251e28b7a50e3cb36d3e",
+    "repr": "0688343a7120513f3dcdb7e0f40cab07fa0f5c78"
+   },
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "encryption_flag",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "pickle": "59b00e49622dec76d22a251e28b7a50e3cb36d3e",
+    "repr": "0688343a7120513f3dcdb7e0f40cab07fa0f5c78"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "mwv_segment_count",
+    "mwv_segment_length",
+    "mwv_segment_clock",
+    "mwv_segment_level_offs",
+    "mwv_segment0_comment",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "d157bd230c1f338fe33cf89cc5a5897101f5e42b",
+   "repr": "dd97d2b61c7b949d640db037efd38d1e10adba92"
+  },
+  "npz_meta_json": [
+   "2518b104434690d1f3fdd4da1d6440addac64853",
+   "2518b104434690d1f3fdd4da1d6440addac64853"
+  ]
+ },
+ "data/huge_dummy.wv": {
+  "chunks": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "6af32037fc458a4823f31a7bcb70320d5cdf0cab",
+   "repr": "eb4112f4e9c1d3616abe7201bb39556133bc1aca"
+  },
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "encryption_flag",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "pickle": "b55c4484181179e9b95c2d215921d04decf2fbb6",
+    "repr": "447f868a7bda51328fe465e0e2fd5e4af757743c"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "6af32037fc458a4823f31a7bcb70320d5cdf0cab",
+   "repr": "eb4112f4e9c1d3616abe7201bb39556133bc1aca"
+  },
+  "npz_meta_json": [
+   "5dc8b0e397caab671542e818f94dfff4b5c20f56"
+  ]
+ },
+ "goldens/single.wv": {
+  "chunks": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "03f4960461cde1f7eb0c613f236fd4f91b5671ea",
+   "repr": "9440c80286cc31298c178ef9de6eafdfae6c4a72"
+  },
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "encryption_flag",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "pickle": "4c3c7f374789d01b9ad326346ba9883d4d99d17b",
+    "repr": "6b326ae93c762e8bec7782f1faebdfca187a7844"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "03f4960461cde1f7eb0c613f236fd4f91b5671ea",
+   "repr": "9440c80286cc31298c178ef9de6eafdfae6c4a72"
+  },
+  "npz_meta_json": [
+   "f54e1462c85b08df5156ac1852e7d6278889cc21"
+  ]
+ },
+ "goldens/single_odd.wv": {
+  "chunks": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "23b8c2674733ca9c346b8f0b46876c395ea608d5",
+   "repr": "8e70b48051a4b8a9b600dc4edd21ca560ab75bc8"
+  },
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "encryption_flag",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "pickle": "b04698c57fbf080094fecd5baf697eac6819287a",
+    "repr": "c81bf920238a1452d3f85ac9f8d55082ab638f13"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "center_frequency",
+    "scalingfactor"
+   ],
+   "pickle": "23b8c2674733ca9c346b8f0b46876c395ea608d5",
+   "repr": "8e70b48051a4b8a9b600dc4edd21ca560ab75bc8"
+  },
+  "npz_meta_json": [
+   "605708ae7cea981f75c802346797cda7bf29b1e3"
+  ]
+ }
+}

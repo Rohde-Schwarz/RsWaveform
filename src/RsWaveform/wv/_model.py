@@ -46,7 +46,8 @@ that is zero, negative, NaN or infinite loads (``Waveform`` itself needs a valid
 clock, so ``decode`` raises ``WvParseError``), a hook may return any array, and the
 window of ``load_window_parent`` takes its values as given (a negative value is a
 ``ValueError`` that names ``samples``, a float offset is not rejected up front). The
-metadata of a legacy load keeps the order of its keys. Saving goes straight from the
+metadata of a legacy load is the ``Meta`` that the reader built, so its key order and
+its pickle bytes are the ones of the old loader. Saving goes straight from the
 legacy storages to the encoder: the legacy metadata reaches the payload codec and the
 hooks as it is, without the renames of the typed mapping.
 
@@ -55,7 +56,6 @@ The module is private. The public API does not use it yet.
 
 from __future__ import annotations
 
-import copy
 import typing
 from collections.abc import Callable
 from pathlib import Path
@@ -67,14 +67,14 @@ from .._registry import FormatAdapter
 from .._window import checked_window
 from ..errors import WvParseError
 from ..formats.int16_iq import gain_level_shift_db, resolve_wv_scale
-from ..legacy import Meta, ParentStorage, Storage
+from ..legacy import ParentStorage, Storage
 from ..model._equality import _same_value
 from ..model.meta_mapping import meta_from_legacy
 from ..model.meta_types import WvMeta
 from ..model.multi import MultiSegmentWaveform
 from ..model.waveform import Waveform, _check_clock
 from ._decode import read_meta_parent, read_parent, read_window_parent
-from ._validate import above_entry, entry_point
+from ._validate import logical_stacklevel, transparent
 
 if typing.TYPE_CHECKING:
     from .load import Load
@@ -96,7 +96,6 @@ __all__ = [
 _SEGMENT_KEYS = frozenset({"clock", "comment", "rms", "peak"})
 
 
-@entry_point
 def decode(
     source: str | typing.IO | Path,
     *,
@@ -227,7 +226,6 @@ def _unchecked_waveform(
     return waveform
 
 
-@entry_point
 def encode(
     target: str | typing.IO | Path,
     waveform: Waveform | MultiSegmentWaveform,
@@ -287,7 +285,6 @@ def encode(
     )
 
 
-@entry_point
 def read_meta(source: str | typing.IO | Path, *, _loader: Load | None = None) -> WvMeta:
     """Read the metadata of a wv file without decoding the samples.
 
@@ -400,6 +397,7 @@ def _file_and_part_meta(
     return file_meta, parts
 
 
+@transparent
 def load_parent(
     source: str | typing.IO | Path,
     *,
@@ -411,9 +409,9 @@ def load_parent(
 
     The file is decoded to the model and wrapped by ``legacy_view``, so the samples
     of each storage are the ``iq`` array of the segment, without a copy. The
-    metadata is the legacy ``Meta`` with its default keys, in the order in which
-    ``Load.load`` always built them. A clock that the model would refuse loads as it
-    did before, and the ``_extract_iq`` hook may return any array.
+    metadata is the legacy ``Meta`` that the reader built, with its default keys. A
+    clock that the model would refuse loads as it did before, and the ``_extract_iq``
+    hook may return any array.
 
     Args:
         source: A path or a binary stream.
@@ -428,6 +426,7 @@ def load_parent(
     return _legacy_parent(parent)
 
 
+@transparent
 def load_window_parent(
     source: str | typing.IO | Path,
     samples: int,
@@ -456,6 +455,7 @@ def load_window_parent(
     return _legacy_parent(parent)
 
 
+@transparent
 def load_meta_parent(
     source: str | typing.IO | Path, *, loader: Load | None = None
 ) -> ParentStorage:
@@ -466,6 +466,7 @@ def load_meta_parent(
     return read_meta_parent(_loader_of(loader, None, None), source)
 
 
+@transparent
 def save_parent(
     target: str | typing.IO | Path,
     parent: ParentStorage,
@@ -495,7 +496,7 @@ def save_parent(
             given.
     """
     saver = _saver_of(saver, None)
-    code = resolve_wv_scale(scale, gain, stacklevel=above_entry(1, 3, skip=1))
+    code = resolve_wv_scale(scale, gain, stacklevel=logical_stacklevel(3, skip=1))
     shift = gain_level_shift_db(gain)
     if parent.number_of_storages() == 1:
         saver._write(target, parent, code, rounding, shift)
@@ -506,23 +507,16 @@ def save_parent(
 def _legacy_parent(parent: ParentStorage) -> ParentStorage:
     """Return the legacy view of the model of ``parent``.
 
-    The metadata of the model holds the default keys of the legacy ``Meta``, because
-    the reader built it from a ``Meta`` with defaults. The view lists the keys in the
-    order of the typed mapping, so each ``Meta`` is rebuilt in the order of the one
-    that the reader made. The order matters for ``list(meta)``, ``repr``, pickles, the
-    meta a payload codec receives and the files that a conversion writes.
+    The samples of each storage are the ``iq`` array of the model, without a copy. The
+    metadata stays the ``Meta`` object that the reader built for the storage. A rebuilt
+    ``Meta`` would hold the same values, but not in the same order, and the order shows
+    in ``list(meta)``, ``repr``, pickles, the meta that a payload codec receives and
+    the files that a conversion writes. The reader's ``Meta`` also keeps the values of
+    the segments apart, which the model shares for the keys of the whole file.
     """
     view = legacy_view(_model_of(parent, lenient=True), filename=parent.filename)
-    several = len(view.storages) > 1
     for storage, original in zip(view.storages, parent.storages, strict=True):
-        items = dict(storage.meta.items())
-        if several and "marker" in items:
-            # The file metadata is shared by the segments of the view, but each
-            # segment of a legacy load had its own marker dict.
-            items["marker"] = copy.deepcopy(items["marker"])
-        keys = {key: items.pop(key) for key in original.meta if key in items}
-        keys.update(items)  # what the view adds
-        storage.meta = Meta(**keys)
+        storage.meta = original.meta
     return view
 
 

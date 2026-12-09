@@ -30,7 +30,7 @@ from ..utility.clock import require_clock, warn_default_clock
 from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle
 from ..utility.samples import require_one_dimensional
-from ._validate import above_entry
+from ._validate import logical_stacklevel, transparent
 from .utility.array_to_bytes import pack_bool_array_to_bytes
 
 if typing.TYPE_CHECKING:
@@ -77,6 +77,7 @@ def _text(name: str, value: typing.Any) -> str:
     return text
 
 
+@transparent
 def prepare(
     saver: Save, storage: Storage, scale: float, rounding: str
 ) -> tuple[typing.Any, bool]:
@@ -140,6 +141,7 @@ def _write_common_header(
     _write_control_length(file, storage)
 
 
+@transparent
 def write_single(
     saver: Save,
     file: str | typing.IO | Path,
@@ -163,7 +165,7 @@ def write_single(
         saver._write_marker(header, storage)
         head = header.getvalue()
     warn_default_clock(
-        [storage.meta.get("clock")], stacklevel=above_entry(0, 3, skip=1)
+        [storage.meta.get("clock")], stacklevel=logical_stacklevel(3, skip=1)
     )
     with write_file_handle(file) as fp:
         fp.write(head)
@@ -171,6 +173,7 @@ def write_single(
         saver._write_waveform(fp, view, encrypted)
 
 
+@transparent
 def write_multi(
     saver: Save,
     file: str | typing.IO | Path,
@@ -218,7 +221,7 @@ def write_multi(
         head = header.getvalue()
     warn_default_clock(
         (segment.meta.get("clock") for segment in datas.storages),
-        stacklevel=above_entry(0, 3, skip=1),
+        stacklevel=logical_stacklevel(3, skip=1),
     )
     with write_file_handle(file) as fp:
         fp.write(head)

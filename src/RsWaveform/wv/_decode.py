@@ -26,7 +26,7 @@ from ..legacy.parent_storage import ParentStorage
 from ..legacy.storage import Storage
 from ..utility.file_handling import open_buffer, read_file_handle
 from ._container import Tag, Truncated, iter_tags
-from ._validate import report
+from ._validate import logical_stacklevel, report, transparent
 from .utility.array_to_bytes import unpack_bytes_to_bool_array
 
 if typing.TYPE_CHECKING:
@@ -99,6 +99,7 @@ def _to_count(value: str | bytes, name: str) -> int:
     return number
 
 
+@transparent
 def read_parent(
     loader: Load,
     file: str | typing.IO | Path,
@@ -182,6 +183,7 @@ def read_parent(
     return parent_storage
 
 
+@transparent
 def decode_waveform(loader: Load, tags: dict, dtype: typing.Any) -> np.ndarray:
     """Run the payload codec (encrypted tags) and the sample decoder of ``loader``.
 
@@ -263,6 +265,7 @@ def _read_header(fp: typing.IO) -> tuple[list[Tag], int, int, int, bytes]:
         chunk *= 2
 
 
+@transparent
 def read_window_parent(
     loader: Load,
     file: str | typing.IO | Path,
@@ -332,6 +335,7 @@ def read_window_parent(
     return parent_storage
 
 
+@transparent
 def decode_chunk(loader: Load, raw: bytes, tags: dict, samples: int) -> np.ndarray:
     """Decode a payload window, honoring overridden 0.5.x hooks of ``loader``.
 
@@ -350,6 +354,7 @@ def decode_chunk(loader: Load, raw: bytes, tags: dict, samples: int) -> np.ndarr
     return decode_int16_iq(raw)
 
 
+@transparent
 def read_meta_parent(loader: Load, file: str | typing.IO | Path) -> ParentStorage:
     """Read the metadata of a wv file without the samples."""
     with read_file_handle(file) as fp:
@@ -371,10 +376,11 @@ def stock_extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray
     return decode_int16_iq(iq_bytes, dtype)
 
 
+@transparent
 def stock_extract_iq_chunks(
-    tags: dict, nr_samples: int, samples_offset: int, *, stacklevel: int = 3
+    tags: dict, nr_samples: int, samples_offset: int
 ) -> np.ndarray:
-    _deprecated("_extract_iq_chunks", stacklevel)
+    _deprecated("_extract_iq_chunks")
     iq_bytes = tags.pop("waveform")
     total = len(iq_bytes) // 4
     count = min(nr_samples, total)
@@ -664,11 +670,11 @@ def _get_regex_tokens() -> list:
     return token_specification
 
 
-def _deprecated(name: str, stacklevel: int = 3) -> None:
+def _deprecated(name: str) -> None:
     warnings.warn(
         f"Load.{name} is deprecated and will be removed in 1.0",
         DeprecationWarning,
-        stacklevel=stacklevel,
+        stacklevel=logical_stacklevel(3),
     )
 
 
