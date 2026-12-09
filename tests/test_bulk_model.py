@@ -716,7 +716,8 @@ class TestWriteManyOptionsForModelObjects:
         assert _bytes(written) == _single_save(waveform, written, gain=0.5)
 
     def test_rounding_reaches_a_wv_file_as_in_the_public_save(self, tmp_path):
-        waveform = Waveform(np.full(8, -1 + 0j, np.complex64), 1e6)
+        samples = np.full(8, -1 + 0j, np.complex64)  # -16383.5 codes at gain 0.5
+        waveform = Waveform(samples, 1e6, {"date": FIXED_DATE})
         away = _single_save(waveform, tmp_path / "even.wv", gain=0.5)
 
         (written,) = RsWaveform.write_many(
