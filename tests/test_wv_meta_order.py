@@ -33,7 +33,7 @@ CODES = np.arange(40, dtype="<i2").reshape(-1, 2) * 37
 REFERENCE_FILES = sorted(PINS)
 
 
-def normalized(meta: typing.Mapping[str, typing.Any]) -> dict[str, typing.Any]:
+def normalized(meta: typing.Any) -> dict[str, typing.Any]:
     """Return ``meta`` in the same order, with arrays replaced by their content hash."""
     result: dict[str, typing.Any] = {}
     for key, value in meta.items():
@@ -44,7 +44,7 @@ def normalized(meta: typing.Mapping[str, typing.Any]) -> dict[str, typing.Any]:
     return result
 
 
-def digest(meta: typing.Mapping[str, typing.Any]) -> dict[str, typing.Any]:
+def digest(meta: typing.Any) -> dict[str, typing.Any]:
     assert type(meta).__name__ == "Meta"
     plain = normalized(meta)
     return {
