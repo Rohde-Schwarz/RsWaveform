@@ -251,7 +251,9 @@ def test_the_adapter_refuses_a_loader_together_with_hooks():
     content = make_wv_from_codes(CODES, 1e6)
     with pytest.raises(TypeError, match="not both"):
         _model.decode(
-            io.BytesIO(content), extract_iq=lambda tags: None, _loader=wv.Load()
+            io.BytesIO(content),
+            extract_iq=lambda tags: np.zeros(1, np.complex64),
+            _loader=wv.Load(),
         )
 
 
