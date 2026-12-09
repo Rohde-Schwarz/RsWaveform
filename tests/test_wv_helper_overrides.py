@@ -159,7 +159,10 @@ def test_load_calls_the_segment_helpers_once_per_segment():
 
 
 def test_a_chunk_hook_is_called_for_a_window():
-    assert calls_of(wv.Load, "_extract_iq_chunks", load_window) == 1
+    with pytest.warns(
+        DeprecationWarning, match="Load._extract_iq_chunks is deprecated"
+    ):
+        assert calls_of(wv.Load, "_extract_iq_chunks", load_window) == 1
 
 
 class MetaCopyright(wv.Load):
@@ -255,6 +258,28 @@ def test_a_read_header_override_replaces_the_header_reader():
         load_window(ShortHeader())
     with pytest.raises(WvParseError, match="header reader replaced"):
         load_meta(ShortHeader())
+
+
+class CountingHeader(wv.Load):
+    seen: typing.ClassVar[list[type]] = []
+
+    @classmethod
+    def _read_header(cls, fp):
+        cls.seen.append(cls)
+        return super()._read_header(fp)
+
+
+def test_read_header_is_a_classmethod_that_a_subclass_can_extend():
+    assert isinstance(inspect.getattr_static(wv.Load, "_read_header"), classmethod)
+    assert wv.Load._read_header.__self__ is wv.Load
+    CountingHeader.seen.clear()
+    expected = load_window(wv.Load()).storages[0].data
+    np.testing.assert_array_equal(
+        load_window(CountingHeader()).storages[0].data, expected
+    )
+    assert CountingHeader.seen == [CountingHeader]
+    load_meta(CountingHeader())
+    assert CountingHeader.seen == [CountingHeader, CountingHeader]
 
 
 class NoWaveform(wv.Load):

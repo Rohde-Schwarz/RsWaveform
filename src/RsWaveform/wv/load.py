@@ -20,6 +20,8 @@ if typing.TYPE_CHECKING:
     from pathlib import Path
     from types import ModuleType
 
+    from ._container import Tag
+
 
 def _adapter() -> ModuleType:
     """Return the wv adapter module.
@@ -111,7 +113,12 @@ class Load(LoadInterface):
 
     _parse = staticmethod(_decode._parse)
     _validate_header = staticmethod(_decode._validate_header)
-    _read_header = staticmethod(_decode._read_header)
+
+    @classmethod
+    def _read_header(cls, fp: typing.IO) -> tuple[list[Tag], int, int, int, bytes]:
+        """Read tags up to the waveform payload (a classmethod, as in 0.5.x)."""
+        return _decode._read_header(fp)
+
     _tags_from = staticmethod(_decode._tags_from)
     _control_list_from = staticmethod(_decode._control_list_from)
     _waveform_from = staticmethod(_decode._waveform_from)
