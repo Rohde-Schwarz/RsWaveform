@@ -12,7 +12,7 @@ call ``RsWaveform.load`` and ``RsWaveform.save``.
 import operator
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, SupportsIndex, cast
+from typing import Any, Final, SupportsIndex, cast
 
 from typing_extensions import Self
 
@@ -48,17 +48,20 @@ class _WaveformCollection:
     """Shared logic of the multi-part types: parts, sequence access and the meta merge.
 
     Attributes:
-        parts_: The parts in order, a list of ``Waveform``. The list is stored as
-            given; the parts are not copied.
+        parts: The parts in order. The constructor takes a list or a tuple of
+            ``Waveform`` and stores a tuple, so the attribute is read-only: assigning
+            to it raises ``AttributeError``, and the collection cannot grow or shrink.
+            The part objects are not copied. To get another collection, build one with
+            ``join()`` or ``dataclasses.replace(collection, parts=...)``.
         meta: The metadata of the whole file, a plain dict. Each instance gets its own
             empty dict when no value is given. The keys are not checked.
 
     The constructor checks the parts and the metadata. It raises ``TypeError`` if
-    ``parts_`` is not a list, if a part is not a ``Waveform``, or if ``meta`` is not a
-    dict. It raises ``ValueError`` if ``parts_`` is empty or the parts break the rules
-    of the subclass. ``join()`` builds the collection through the same constructor.
-    Checks run at construction only: replacing ``parts_``, appending an invalid part
-    to it, or changing a part's clock or length later is not checked.
+    ``parts`` is not a list or a tuple, if a part is not a ``Waveform``, or if ``meta``
+    is not a dict. It raises ``ValueError`` if ``parts`` is empty or the parts break
+    the rules of the subclass. ``join()`` builds the collection through the same
+    constructor. Checks run at construction only: changing the clock or the length of
+    a part later is not checked.
 
     Equality compares the file metadata and the parts in order, with the equality of
     ``Waveform``. The types must match exactly: a subclass of a collection never equals
@@ -76,23 +79,43 @@ class _WaveformCollection:
     accepts, such as ``0`` or ``nan``, compares by value and does not raise.
     """
 
-    parts_: list[Waveform]
+    parts: Final[Sequence[Waveform]]
     meta: FileMeta = field(default_factory=_empty_meta)
 
     def __post_init__(self) -> None:
         """Check the fields and the rules of the collection type."""
-        if not isinstance(self.parts_, list):
-            raise TypeError(f"parts_ must be a list, got {type(self.parts_).__name__}")
+        if not isinstance(self.parts, (list, tuple)):
+            raise TypeError(
+                f"parts must be a list or a tuple, got {type(self.parts).__name__}"
+            )
         if not isinstance(self.meta, dict):
             raise TypeError(f"meta must be a dict, got {type(self.meta).__name__}")
-        for index, part in enumerate(self.parts_):
+        for index, part in enumerate(self.parts):
             if not isinstance(part, Waveform):
                 raise TypeError(
                     f"part {index} must be a Waveform, got {type(part).__name__}"
                 )
-        if not self.parts_:
+        if not self.parts:
             raise ValueError(f"{type(self).__name__} needs at least one part")
+        # A tuple of the same part objects: the collection cannot grow or shrink.
+        # ``object.__setattr__`` skips the read-only guard of ``__setattr__``.
+        object.__setattr__(self, "parts", tuple(self.parts))
         self._check_parts()
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """Refuse to replace ``parts``; every other attribute is set as usual."""
+        if name == "parts" and "parts" in self.__dict__:
+            raise AttributeError(
+                f"parts of a {type(self).__name__} is read-only; "
+                "build a new collection with join()"
+            )
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        """Refuse to delete ``parts``; every other attribute is deleted as usual."""
+        if name == "parts":
+            raise AttributeError(f"parts of a {type(self).__name__} is read-only")
+        super().__delattr__(name)
 
     def _check_parts(self) -> None:
         """Check the rules of this collection type. Segments have none."""
@@ -134,10 +157,12 @@ class _WaveformCollection:
         """Load a file as this collection type.
 
         The result is an instance of the class that is called. A file with one part
-        loads as a collection with one part, and the metadata of that part becomes
-        the metadata of the collection. A format that cannot hold the type raises
-        ``TypeError``: wv holds ``MultiSegmentWaveform``, iq.tar holds
-        ``MultiChannelWaveform``, npz holds both and iqw holds neither.
+        loads as a collection with one part. The format decides where its metadata
+        goes, as for a file with several parts: wv keeps ``comment``, ``rms`` and
+        ``peak`` on the part and the other keys on the collection, npz keeps all of it
+        on the part, and iq.tar keeps all of it on the collection. A format that
+        cannot hold the type raises ``TypeError``: wv holds ``MultiSegmentWaveform``,
+        iq.tar holds ``MultiChannelWaveform``, npz holds both and iqw holds neither.
 
         A binary file-like object (an ``io.BytesIO``, a file opened with ``"rb"``) works
         as ``source``. It has no file name, so pass ``format``. wv can read a stream
@@ -204,14 +229,6 @@ class _WaveformCollection:
 
         save(cast("Any", self), target, format=format, **options)
 
-    def parts(self) -> Sequence[Waveform]:
-        """Return the parts in order, as stored: their metadata is not merged.
-
-        The sequence is a new tuple that holds the same part objects, so a
-        ``Waveform`` subclass instance comes back as that subclass.
-        """
-        return tuple(self.parts_)
-
     def split(self) -> list[Waveform]:
         """Return one plain ``Waveform`` per part, with the file metadata merged in.
 
@@ -225,22 +242,22 @@ class _WaveformCollection:
         Each returned object is a ``Waveform``, even when the part was a subclass.
         The collection itself does not change.
 
-        Round trip: ``join(c.parts(), c.meta)`` rebuilds a collection equal to ``c``.
+        Round trip: ``join(c.parts, c.meta)`` rebuilds a collection equal to ``c``.
         ``join(c.split(), c.meta)`` does not: the merged file keys stay on the parts,
         so its parts differ from the original parts.
         """
         return [
             Waveform(part.iq, part.clock, _merge_meta(self.meta, part.meta))
-            for part in self.parts_
+            for part in self.parts
         ]
 
     def __len__(self) -> int:
         """Return the number of parts."""
-        return len(self.parts_)
+        return len(self.parts)
 
     def __iter__(self) -> Iterator[Waveform]:
         """Iterate over the parts in order."""
-        return iter(self.parts_)
+        return iter(self.parts)
 
     def __getitem__(self, index: SupportsIndex) -> Waveform:
         """Return the part at ``index``.
@@ -252,20 +269,20 @@ class _WaveformCollection:
         """
         if isinstance(index, bool):
             raise TypeError("index must be an int, not bool")
-        return self.parts_[operator.index(index)]
+        return self.parts[operator.index(index)]
 
     def __eq__(self, other: object) -> bool:
         """Compare by type, file metadata and parts; see the class docstring."""
         if not isinstance(other, _WaveformCollection) or type(other) is not type(self):
             return NotImplemented
-        return _same_meta(self.meta, other.meta) and self.parts_ == other.parts_
+        return _same_meta(self.meta, other.meta) and self.parts == other.parts
 
 
 @dataclass(eq=False)
 class MultiSegmentWaveform(_WaveformCollection):
     """Sequential segments of one file, such as the segments of a wv file.
 
-    Segments may differ in length and clock. Their order is the order of ``parts_``.
+    Segments may differ in length and clock. Their order is the order of ``parts``.
     """
 
 
@@ -288,8 +305,8 @@ class MultiChannelWaveform(_WaveformCollection):
 
     def _check_parts(self) -> None:
         """Require every channel to match the first channel in length and clock."""
-        first = self.parts_[0]
-        for index, part in enumerate(self.parts_[1:], start=1):
+        first = self.parts[0]
+        for index, part in enumerate(self.parts[1:], start=1):
             if len(part.iq) != len(first.iq):
                 raise ValueError(
                     f"channel {index} has {len(part.iq)} samples, "

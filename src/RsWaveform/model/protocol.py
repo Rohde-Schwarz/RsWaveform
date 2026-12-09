@@ -26,11 +26,12 @@ class WaveformLike(Protocol):
     ``MultiChannelWaveform``) instead. ``RsWaveform.save`` accepts only those types.
     """
 
+    @property
     def parts(self) -> Sequence[Waveform]:
-        """Return the parts in order.
+        """The parts in order, read-only.
 
-        A ``Waveform`` returns a tuple that holds only itself. A collection returns
-        its segments or channels.
+        A ``Waveform`` has a tuple that holds only itself. A collection has its
+        segments or channels.
         """
         ...
 

@@ -42,7 +42,9 @@ class Waveform:
             legacy meta defaults keeps its type, which the savers use to warn that
             no clock was set.
         meta: The metadata of the segment, a plain dict. Each instance gets its own
-            empty dict when no value is given. The keys are not checked.
+            empty dict when no value is given. The keys are not checked. The sample
+            rate is the field ``clock``: the loaders put no ``clock`` key in ``meta``,
+            and a saver writes the field, not a key of the same name.
 
     Equality compares the clock, the meta and the samples by value. The clocks compare
     as float64 values, ``float(a) == float(b)``, the same rule the channel check of
@@ -103,11 +105,12 @@ class Waveform:
             and _same_array(self.iq, other.iq)
         )
 
+    @property
     def parts(self) -> "Sequence[Waveform]":
-        """Return the parts of this waveform: a tuple that holds only itself.
+        """The parts of this waveform: a tuple that holds only itself.
 
-        This is the single-part case of ``WaveformLike``; a collection returns one
-        part per segment or channel.
+        This is the single-part case of ``WaveformLike``; a collection holds one part
+        per segment or channel. The property is read-only.
         """
         return (self,)
 

@@ -106,21 +106,25 @@ def decode(
     count: int | None = None,
     extract_iq: Callable[..., np.ndarray] | None = None,
     extract_iq_chunks: Callable[..., np.ndarray] | None = None,
+    as_type: type[MultiSegmentWaveform] | None = None,
     _loader: Load | None = None,
 ) -> Waveform | MultiSegmentWaveform:
     """Read a wv file into the model.
 
     A file with one segment gives a ``Waveform``. A file with several segments gives a
-    ``MultiSegmentWaveform``. The samples are the ones ``wv.Load`` returns. The
+    ``MultiSegmentWaveform``. With ``as_type`` a file with one segment gives a
+    collection of that class too, and its metadata is split as in a file with several
+    segments (see below). The samples are the ones ``wv.Load`` returns. The
     metadata is the legacy metadata under the typed keys, with these differences:
 
     - The clock is ``Waveform.clock`` and is not in ``meta``. A file without a CLOCK
       tag gives the ``DefaultClock`` of the legacy defaults.
     - ``marker_mode_1`` to ``marker_mode_4`` are the ``marker_mode`` dict.
-    - In a multi-segment file the keys of the whole file (``type``, ``copyright``,
-      ``date``, ``samples`` and so on) are in the ``meta`` of the collection. A segment
-      holds only ``clock``, ``comment``, ``rms`` and ``peak``; ``split()`` merges the
-      file keys back into each part.
+    - In a collection the keys of the whole file (``type``, ``copyright``, ``date``,
+      ``samples`` and so on) are in the ``meta`` of the collection. A segment holds
+      only ``comment``, ``rms`` and ``peak`` (the clock is its field); ``split()``
+      merges the file keys back into each part. A file with one segment read with
+      ``as_type`` splits the same way, so it looks like a file with several segments.
 
     Args:
         source: A path or a binary stream.
@@ -147,11 +151,15 @@ def decode(
         extract_iq_chunks: A replacement for ``Load._extract_iq_chunks``, used for a
             window with a ``count``; see the module docstring. ``None`` uses the
             stock decoder. It has no effect without a ``count``.
+        as_type: ``MultiSegmentWaveform`` or a subclass of it, to get a collection
+            also for a file with one segment. ``None`` gives a ``Waveform`` for one
+            segment.
         _loader: Internal. A ``Load`` object whose protected helpers do the work;
             ``extract_iq`` and ``extract_iq_chunks`` cannot be combined with it.
 
     Returns:
-        The decoded ``Waveform`` or ``MultiSegmentWaveform``.
+        The decoded ``Waveform`` or ``MultiSegmentWaveform``. With ``as_type``, an
+        instance of that class.
 
     Raises:
         WvParseError: If the parser finds a structural fault (a missing mandatory tag,
@@ -161,7 +169,8 @@ def decode(
             ``Load`` expects it, such as a non-numeric MARKER LIST entry, a bad DATE
             or bytes that are not text in a tag, raises the ``ValueError`` of that
             conversion (``UnicodeDecodeError`` is one) as ``Load`` does.
-        TypeError: If ``offset`` or ``count`` is not an integer or None, or if an
+        TypeError: If ``offset`` or ``count`` is not an integer or None, if
+            ``as_type`` is not ``MultiSegmentWaveform`` or a subclass, or if an
             ``extract_iq`` hook returns a result that is not a complex numpy array.
         ValueError: If ``offset`` or ``count`` is negative, if a window with a
             ``count`` is asked for with another dtype, if a window is asked for in a
@@ -171,6 +180,7 @@ def decode(
             encrypted file.
         CodecNotFoundError: If the payload is encrypted and no codec serves it.
     """
+    collection = _checked_collection(as_type)
     offset, count = checked_window(offset, count)
     loader = _loader_of(_loader, extract_iq, extract_iq_chunks)
     if count is None:
@@ -184,18 +194,35 @@ def decode(
         raise ValueError("a window of samples is decoded as complex64 only")
     else:
         parent = read_window_parent(loader, source, count, offset, strict=strict)
-    return _model_of(parent, lenient=False)
+    return _model_of(parent, lenient=False, collection=collection)
+
+
+def _checked_collection(
+    as_type: object,
+) -> type[MultiSegmentWaveform] | None:
+    """Return ``as_type`` if it is None or a segment collection, else raise."""
+    if as_type is None:
+        return None
+    if isinstance(as_type, type) and issubclass(as_type, MultiSegmentWaveform):
+        return as_type
+    raise TypeError(
+        f"as_type must be MultiSegmentWaveform or a subclass of it, got {as_type!r}"
+    )
 
 
 def _model_of(
-    parent: ParentStorage, *, lenient: bool
+    parent: ParentStorage,
+    *,
+    lenient: bool,
+    collection: type[MultiSegmentWaveform] | None = None,
 ) -> Waveform | MultiSegmentWaveform:
     """Return the model object of the storages that the reader produced.
 
     With ``lenient`` the clock and the samples are not checked, so the result holds
     what the legacy loader returned for a clock of zero, a negative or an infinite
     clock, or a hook that returns something other than a complex array. It is meant
-    for the legacy view only.
+    for the legacy view only. With ``collection`` a file with one segment gives a
+    collection of that class, with the metadata split as for several segments.
     """
     fmt = "wv" if len(parent.storages) == 1 else "wvs"
     metas = [_typed_meta(storage, fmt) for storage in parent.storages]
@@ -203,8 +230,10 @@ def _model_of(
     build = _unchecked_waveform if lenient else Waveform
     if not lenient:
         for index, clock in enumerate(clocks):
-            _require_valid_clock(clock, index if fmt == "wvs" else None)
-    if fmt == "wv":
+            _require_valid_clock(
+                clock, None if fmt == "wv" and collection is None else index
+            )
+    if fmt == "wv" and collection is None:
         return build(parent.storages[0].data, clocks[0], metas[0])  # ty: ignore[invalid-argument-type]
     file_meta, part_metas = _file_and_part_meta(metas)
     parts = [
@@ -213,7 +242,7 @@ def _model_of(
             parent.storages, clocks, part_metas, strict=True
         )
     ]
-    return MultiSegmentWaveform(parts, file_meta)  # ty: ignore[invalid-argument-type]
+    return (collection or MultiSegmentWaveform).join(parts, file_meta)  # ty: ignore[invalid-argument-type]
 
 
 def _unchecked_waveform(

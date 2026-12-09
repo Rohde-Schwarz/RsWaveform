@@ -15,6 +15,10 @@ metadata. All metadata of an iq.tar file belongs to the whole file. It is the
 ``meta`` of a ``Waveform`` and the file ``meta`` of a ``MultiChannelWaveform``, whose
 channels have empty metadata. Only the keys that the file holds are present: the
 default keys of the legacy ``Meta`` are not added. The legacy ``Load`` adds them.
+The clock is the ``clock`` field of the waveform, not a ``clock`` key of ``meta``,
+as for wv files. A file with one channel that is read as a collection (``as_type``
+of ``RsWaveform.load``) has the same metadata split as a file with several channels:
+all of it on the file.
 
 The module is internal. ``RsWaveform.load`` and ``RsWaveform.save`` import it on first
 use, and so do the legacy ``Load`` and ``Save`` when they run. The package does not
@@ -174,8 +178,9 @@ def decode(
 def read_meta(source: str | typing.IO | Path, *, strict: bool = False) -> IqTarMeta:
     """Return the metadata of an iq.tar archive without reading the samples.
 
-    The result is the ``meta`` that ``decode`` returns for the file. Only the XML is
-    read: a damaged or missing data member does not matter.
+    The result is the ``meta`` that ``decode`` returns for the file, plus the key
+    ``clock`` (the sample rate that ``decode`` returns as the field ``clock``). Only the
+    XML is read: a damaged or missing data member does not matter.
 
     Args:
         source: Path or binary stream.
@@ -276,13 +281,13 @@ def _written_keys_only(
     which refuses or rewrites keys of other formats (for example a malformed
     ``level_offs``) that the iq.tar saver ignores.
     """
-    first = waveform.parts()[0]
+    first = waveform.parts[0]
     file_meta = waveform.meta if isinstance(waveform, MultiChannelWaveform) else {}
     merged = _merge_meta(file_meta, first.meta)
     kept = {key: merged[key] for key in _WRITTEN_KEYS if key in merged}
     if isinstance(waveform, Waveform):
         return Waveform(waveform.iq, waveform.clock, typing.cast(IqTarMeta, kept))
-    parts = [Waveform(part.iq, part.clock) for part in waveform.parts()]
+    parts = [Waveform(part.iq, part.clock) for part in waveform.parts]
     parts[0].meta = typing.cast(IqTarMeta, kept)
     return MultiChannelWaveform(parts, {})
 
@@ -339,6 +344,11 @@ def _refuse_bool(name: str, value: object) -> None:
         raise TypeError(f"{name} must be a number, not {type(value).__name__}")
 
 
+def _without_clock(meta: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """Return a copy of ``meta`` without the ``clock`` key."""
+    return {key: value for key, value in meta.items() if key != "clock"}
+
+
 def _typed_meta(meta: dict[str, typing.Any]) -> IqTarMeta:
     """Return the typed metadata: ``scalingfactor`` is ``full_scale_volts``."""
     renamed = {
@@ -362,7 +372,9 @@ def _build(
     valid = clock > 0
     if not valid and not from_legacy:
         raise IqTarParseError(f"iq.tar XML clock must be above zero, got {clock}")
-    file_meta = _typed_meta(meta)
+    # The clock is a field of the waveform, as in a wv file. The legacy ``Load`` needs
+    # the key in its ``Meta``, at the position it has in the file.
+    file_meta = _typed_meta(meta if from_legacy else _without_clock(meta))
     built_clock = clock if valid else 1.0
     if len(arrays) == 1:
         parts = [Waveform(arrays[0], built_clock, file_meta)]

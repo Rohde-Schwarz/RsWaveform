@@ -95,8 +95,8 @@ def test_adapter_samples_equal_legacy_samples_for_reference_files(path, layout):
         warnings.simplefilter("ignore", IqTarSpecWarning)
         model = decode(path, legacy_block_layout=layout)
 
-    assert len(model.parts()) == parent.number_of_storages()
-    for part, storage in zip(model.parts(), parent.storages, strict=True):
+    assert len(model.parts) == parent.number_of_storages()
+    for part, storage in zip(model.parts, parent.storages, strict=True):
         assert part.iq.dtype == storage.data.dtype
         np.testing.assert_array_equal(part.iq, storage.data)
         assert part.clock == storage.meta["clock"]

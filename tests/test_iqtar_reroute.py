@@ -237,8 +237,8 @@ def test_load_returns_what_the_adapter_decoded_as_legacy_storages():
         waveform = _model.decode(DATA_DIR / "dummy_multi_channel.iq.tar")
     parent = _load(str(DATA_DIR / "dummy_multi_channel.iq.tar"))
     assert type(parent) is ParentStorage
-    assert parent.number_of_storages() == len(waveform.parts())
-    for storage, part in zip(parent.storages, waveform.parts(), strict=True):
+    assert parent.number_of_storages() == len(waveform.parts)
+    for storage, part in zip(parent.storages, waveform.parts, strict=True):
         assert type(storage) is Storage
         assert type(storage.meta) is Meta
         np.testing.assert_array_equal(storage.data, part.iq)

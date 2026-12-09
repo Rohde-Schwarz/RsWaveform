@@ -360,7 +360,7 @@ class TestMultiSegmentWaveformLoad:
         loaded = Tagged.load(MULTI_WV)
 
         assert type(loaded) is Tagged
-        assert loaded.parts() == MultiSegmentWaveform.load(MULTI_WV).parts()
+        assert loaded.parts == MultiSegmentWaveform.load(MULTI_WV).parts
 
 
 class TestMultiChannelWaveformLoad:
@@ -809,10 +809,10 @@ class TestRoundTrips:
         original.save(path)
         loaded = RsWaveform.load(path)
 
-        assert [part.clock for part in loaded.parts()] == [
-            part.clock for part in original.parts()
+        assert [part.clock for part in loaded.parts] == [
+            part.clock for part in original.parts
         ]
-        for left, right in zip(loaded.parts(), original.parts(), strict=True):
+        for left, right in zip(loaded.parts, original.parts, strict=True):
             np.testing.assert_array_equal(left.iq, right.iq)
             assert left.meta["date"] == FIXED_DATE
 
@@ -1195,9 +1195,7 @@ class TestLoadReturnsTheClosedUnion:
 
         assert type(loaded) in (Waveform, MultiSegmentWaveform, MultiChannelWaveform)
         RsWaveform.save(loaded, tmp_path / "again.npz")
-        assert len(RsWaveform.load(tmp_path / "again.npz").parts()) == len(
-            loaded.parts()
-        )
+        assert len(RsWaveform.load(tmp_path / "again.npz").parts) == len(loaded.parts)
 
 
 class TestContentErrors:

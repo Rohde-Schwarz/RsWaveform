@@ -19,7 +19,8 @@
   lists and tuples are equal only with the same concrete type. Clocks compare as float64
   values, `float(a) == float(b)`, the same rule as the channel check.
 - Provisional internal `MultiSegmentWaveform` and `MultiChannelWaveform` in
-  `RsWaveform.model`, not exported yet. Both hold a list of `Waveform` parts and file
+  `RsWaveform.model`, not exported yet. Both hold the `Waveform` parts in the read-only
+  property `parts` (a tuple; the constructor takes a list or a tuple) and the file
   metadata, and they support `len()`, iteration and integer indexing; a slice or a
   `bool` index raises `TypeError`. Segments may differ in length and clock. Channels
   must share one length and one clock, compared as float64 values; `join()` and the
@@ -30,9 +31,9 @@
   functions of one format and the model types it accepts; an unknown format name raises
   the same `ValueError` as the format lookup in `convert()`.
 - Provisional internal `WaveformLike` protocol in `RsWaveform.model`, not exported yet: a
-  structural type with `parts()` that `Waveform`, `MultiSegmentWaveform` and
-  `MultiChannelWaveform` satisfy. `Waveform.parts()` returns a tuple that holds only the
-  waveform itself. Typing tests check the protocol and that `join()` returns the class
+  structural type with a read-only `parts` property that `Waveform`,
+  `MultiSegmentWaveform` and `MultiChannelWaveform` satisfy. `Waveform.parts` is a tuple
+  that holds only the waveform itself. Typing tests check the protocol and that `join()` returns the class
   it is called on.
 - `wf.data` and `wf.meta` support `len()`, iteration, negative indices and read-only
   slices, with or without a step (`wf.data[0:2]` returns a list). Slice assignment and
@@ -136,6 +137,22 @@
   only the metadata keys the waveform has, while the legacy `Save` adds default
   `UserData` such as `CenterFrequency` (1 GHz); a file saved through the public API
   after a load is therefore smaller and invents no values.
+- Typed loads of collections and the `clock` key. The parts of a collection are the
+  read-only property `parts` (a tuple); `parts_` and the method `parts()` do not exist,
+  and the constructor keyword is `parts=`. Public API break of the unreleased model.
+  The format decides how a file with one part is split when it is loaded as a
+  collection (`MultiSegmentWaveform.load` or `MultiChannelWaveform.load`), so that it
+  looks like a file with several parts of the same format: a wv segment keeps `comment`,
+  `rms` and `peak` on the part and the other keys on the collection, an npz entry keeps
+  all its metadata on the part, and iq.tar keeps all metadata on the collection. The
+  sample rate is the field `clock` of a waveform in every format: a typed load of an
+  iq.tar or npz file no longer puts a `clock` key in `meta`, as for wv. `read_meta` still
+  returns the key `clock`. A save writes the field, so `dataclasses.replace(w, clock=...)`
+  changes the saved clock and leaves no stale copy in `meta`; a `clock` key that a
+  caller puts in `meta` is ignored on save. The legacy classes are unchanged: the legacy
+  `Meta` of an iq.tar or npz load keeps its `clock` key at its place, and the saved
+  bytes are the same. A file that the public `save` wrote after an npz load writes the
+  `clock` key after the other keys of the entry.
 
 #### Changed
 

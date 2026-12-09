@@ -56,18 +56,18 @@ def test_adr_segments_and_channels_are_separate_types():
 
 
 def test_pr_constructor_stores_parts_and_defaults_to_empty_meta(collection_type):
-    """Spec: built from parts_ (a list of Waveform) and meta (file metadata)."""
+    """Spec: built from parts (a list of Waveform) and meta (file metadata)."""
     part = make_part()
     collection = collection_type([part])
-    assert collection.parts_ == [part]
+    assert collection.parts == (part,)
     assert collection.meta == {}
 
 
 def test_pr_constructor_accepts_keyword_arguments(collection_type):
-    """Spec: the fields are named parts_ and meta."""
+    """Spec: the fields are named parts and meta."""
     part = make_part()
-    collection = collection_type(parts_=[part], meta={"comment": "file"})
-    assert collection.parts_ == [part]
+    collection = collection_type(parts=[part], meta={"comment": "file"})
+    assert collection.parts == (part,)
     assert collection.meta == {"comment": "file"}
 
 
@@ -148,7 +148,7 @@ def test_pr_join_keeps_part_order(collection_type):
 
 
 # --------------------------------------------------------------------------- #
-# Sequence access and parts()
+# Sequence access and parts
 # --------------------------------------------------------------------------- #
 
 
@@ -192,30 +192,30 @@ def test_pr_iteration_can_be_repeated(collection_type):
 
 
 def test_pr_parts_returns_a_tuple_of_the_stored_parts(collection_type):
-    """Spec: parts() is a tuple of the stored parts."""
+    """Spec: parts is a tuple of the stored part objects."""
     parts = [make_part(offset=0), make_part(offset=1)]
     collection = collection_type(parts)
-    result = collection.parts()
+    result = collection.parts
     assert isinstance(result, tuple)
     assert len(result) == 2
-    assert result[0] is collection.parts_[0]
-    assert result[1] is collection.parts_[1]
+    assert result[0] is parts[0]
+    assert result[1] is parts[1]
 
 
 def test_pr_parts_does_not_merge_file_meta(collection_type):
-    """Spec: parts() returns the stored parts, not merged with the file meta."""
+    """Spec: parts holds the stored parts, not merged with the file meta."""
     collection = collection_type(
         [make_part(meta={"own": 1})], meta={"comment": "file", "own": 99}
     )
-    assert collection.parts()[0].meta == {"own": 1}
+    assert collection.parts[0].meta == {"own": 1}
 
 
 def test_adr_changing_the_returned_parts_tuple_cannot_change_the_collection(
     collection_type,
 ):
-    """Spec: parts() is a tuple, so it is immutable and the collection stays intact."""
+    """Spec: parts is a tuple, so it is immutable and the collection stays intact."""
     collection = collection_type([make_part(), make_part()])
-    result = collection.parts()
+    result = collection.parts
     with pytest.raises((TypeError, AttributeError)):
         result.append(make_part())  # type: ignore[attr-defined]
     assert len(collection) == 2
@@ -325,8 +325,8 @@ def test_pr_split_does_not_change_the_collection(collection_type):
     )
     collection.split()
     assert collection.meta == {"comment": "file", "copyright": "R&S"}
-    assert collection.parts()[0].meta == {"a": 1}
-    assert collection.parts()[1].meta == {"comment": "part"}
+    assert collection.parts[0].meta == {"a": 1}
+    assert collection.parts[1].meta == {"comment": "part"}
     assert len(collection) == 2
 
 
@@ -353,7 +353,7 @@ def test_pr_split_meta_dicts_are_isolated_from_the_collection(collection_type):
     part.meta["comment"] = "changed"
     part.meta["new"] = True
     assert collection.meta == {"comment": "file"}
-    assert collection.parts()[0].meta == {"a": 1}
+    assert collection.parts[0].meta == {"a": 1}
 
 
 def test_pr_split_meta_dicts_are_isolated_from_the_file_meta(collection_type):
@@ -385,7 +385,7 @@ def test_pr_split_meta_dicts_are_isolated_between_calls(collection_type):
 def test_pr_split_part_meta_is_not_the_stored_meta_dict(collection_type):
     """Spec: split() returns merged parts, so their meta is not the stored dict."""
     collection = collection_type([make_part(meta={"a": 1})], meta={"comment": "f"})
-    assert collection.split()[0].meta is not collection.parts()[0].meta
+    assert collection.split()[0].meta is not collection.parts[0].meta
 
 
 def test_pr_split_returns_parts_in_collection_order(collection_type):
@@ -452,11 +452,11 @@ def test_spec_round_trip_split_join_without_file_meta(collection_type):
 
 
 def test_spec_round_trip_parts_join_with_file_meta(collection_type):
-    """Spec: join(parts(), meta) restores a collection (parts() is not merged)."""
+    """Spec: join(parts, meta) restores a collection (parts is not merged)."""
     original = collection_type(
         [make_part(meta={"a": 1}), make_part(offset=1)], meta={"comment": "file"}
     )
-    assert collection_type.join(original.parts(), original.meta) == original
+    assert collection_type.join(original.parts, original.meta) == original
 
 
 def test_spec_round_trip_split_join_split_is_stable(collection_type):
@@ -490,7 +490,7 @@ def test_spec_round_trip_of_segments_with_different_lengths_and_clocks():
         [make_part(length=3, clock=1e6), make_part(length=7, clock=2e6)],
         meta={"comment": "file"},
     )
-    rejoined = MultiSegmentWaveform.join(original.parts(), original.meta)
+    rejoined = MultiSegmentWaveform.join(original.parts, original.meta)
     assert rejoined == original
     assert [len(p.iq) for p in rejoined] == [3, 7]
     assert [p.clock for p in rejoined] == [1e6, 2e6]
@@ -502,7 +502,7 @@ def test_spec_round_trip_of_segments_with_different_lengths_and_clocks():
 
 
 def test_pr_constructor_rejects_an_empty_parts_list(collection_type):
-    """Spec: an empty parts_ raises ValueError."""
+    """Spec: an empty parts raises ValueError."""
     with pytest.raises(ValueError):
         collection_type([])
 
@@ -535,22 +535,23 @@ def test_pr_join_of_a_single_part_is_valid(collection_type):
 @pytest.mark.parametrize(
     "bad_parts",
     [
-        (make_part(),),
         None,
         make_part(),
         "text",
         {"a": make_part()},
     ],
-    ids=["tuple", "none", "bare-waveform", "str", "dict"],
+    ids=["none", "bare-waveform", "str", "dict"],
 )
-def test_pr_constructor_rejects_a_non_list_parts_argument(collection_type, bad_parts):
-    """Spec: parts_ must be a list; a tuple or any other type is rejected."""
+def test_pr_constructor_rejects_a_parts_argument_that_is_no_list_or_tuple(
+    collection_type, bad_parts
+):
+    """Spec: parts must be a list or a tuple; any other type is rejected."""
     with pytest.raises(TypeError):
         collection_type(bad_parts)
 
 
 def test_pr_constructor_rejects_a_generator_as_parts(collection_type):
-    """Spec: the constructor needs a list; only join accepts any iterable."""
+    """Spec: the constructor needs a list or a tuple; only join takes any iterable."""
     with pytest.raises(TypeError):
         collection_type(part for part in [make_part()])
 
@@ -620,25 +621,25 @@ def test_pr_constructor_rejects_none_as_meta(collection_type):
 # --------------------------------------------------------------------------- #
 
 
-def test_pr_join_accepts_a_tuple_but_the_constructor_does_not(collection_type):
-    """Spec: join accepts any iterable; the constructor requires a list."""
+def test_pr_join_and_the_constructor_accept_a_tuple(collection_type):
+    """Spec: join accepts any iterable; the constructor a list or a tuple."""
     parts = (make_part(), make_part())
     assert len(collection_type.join(parts)) == 2
-    with pytest.raises(TypeError):
-        collection_type(parts)
+    assert len(collection_type(parts)) == 2
 
 
-def test_pr_join_result_stores_parts_as_a_list(collection_type):
-    """Spec: parts_ is a list of Waveform, also when join received a tuple."""
-    result = collection_type.join((make_part(), make_part()))
-    assert isinstance(result.parts_, list)
+def test_pr_join_result_stores_parts_as_a_tuple(collection_type):
+    """Spec: parts is a tuple of Waveform, whatever join received."""
+    result = collection_type.join([make_part(), make_part()])
+    assert isinstance(result.parts, tuple)
 
 
-def test_pr_parts_is_a_tuple_while_parts_field_is_a_list(collection_type):
-    """Spec: parts() returns a tuple; the field parts_ is a list."""
+def test_pr_parts_is_a_tuple_also_when_a_list_was_given(collection_type):
+    """Spec: the constructor stores a tuple, so the attribute is read-only."""
     collection = collection_type([make_part()])
-    assert isinstance(collection.parts_, list)
-    assert isinstance(collection.parts(), tuple)
+    assert isinstance(collection.parts, tuple)
+    with pytest.raises(AttributeError):
+        collection.parts = (make_part(),)  # type: ignore[misc]
 
 
 def test_pr_split_returns_a_list(collection_type):

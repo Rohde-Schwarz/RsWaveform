@@ -23,6 +23,8 @@ file content as the legacy classes, with these differences:
   them is unreadable. A file whose clock is 0 or null loads with the legacy loader
   but not here.
 - The metadata of a part is stored and returned as it is. The adapter renames no key.
+  The one exception is ``clock``: it is the field of the part, and ``decode`` leaves
+  the key out of ``Waveform.meta``, as for wv files. ``encode`` writes the field.
 """
 
 from __future__ import annotations
@@ -216,9 +218,9 @@ def decode(
     complex with at least the precision of complex64.
 
     The metadata of each part is the dict stored in the file, with the legacy key
-    names, as it is. The clock of a part is its ``clock`` key. A file that holds no
-    clock gives a ``DefaultClock`` of 1 GHz and no ``clock`` key, so ``encode`` writes
-    the file back without one.
+    names, as it is, without the key ``clock``. The clock of a part is its field
+    ``clock``. A file that holds no clock gives a ``DefaultClock`` of 1 GHz, so
+    ``encode`` writes the file back without one.
 
     Args:
         source: A path or a binary stream.
@@ -237,7 +239,9 @@ def decode(
 
     Returns:
         The model object. A collection has an empty file metadata dict, because an
-        npz file holds only the metadata of its entries.
+        npz file holds only the metadata of its entries: also a file with one entry
+        that is read with a collection type keeps its metadata on the part, as a file
+        with several entries does.
 
     Raises:
         TypeError: If ``as_type`` is not a model type, or ``offset`` or ``count`` is
@@ -278,9 +282,10 @@ def encode(
     renamed or folded, so ``level offs`` or ``full_scale_volts`` stay what the caller
     wrote. A caller that holds metadata of another format under typed names (a
     ``WvMeta`` or ``IqTarMeta``) maps it to the legacy names first, with
-    ``meta_to_legacy``. The clock of the part is stored as its ``clock`` key,
-    replacing a value that the metadata holds. A ``DefaultClock`` that the metadata
-    does not hold is not written, because nobody chose it.
+    ``meta_to_legacy``. The clock of the part is stored as its ``clock`` key. If the
+    metadata holds a ``clock`` key too, the field wins and replaces it. A
+    ``DefaultClock`` that the metadata does not hold is not written, because nobody
+    chose it.
 
     Args:
         target: A path or a binary stream. numpy appends ``.npz`` to a path without
@@ -330,7 +335,8 @@ def read_meta(
     header of each array is, which gives its shape and dtype. The file is checked as
     ``decode`` checks it, with the same entry rules and the same errors; only a window
     error cannot occur, because there is no window. The dicts are the stored metadata
-    as it is, the same as ``Waveform.meta`` of the decoded parts.
+    as it is, with the key ``clock`` if the file holds one. ``decode`` returns that
+    clock as the field ``clock`` of the part, not in ``Waveform.meta``.
 
     Args:
         source: A path or a binary stream.
@@ -346,7 +352,8 @@ def read_meta(
     results = _entries(
         source, allow_pickle, None, None, None, with_samples=False, log=False
     )
-    return [dict(part.meta) for part in _waveforms(results, source)]
+    _waveforms(results, source)  # the checks of ``decode``
+    return [dict(typing.cast(StoredEntry, result.stored).meta) for result in results]
 
 
 def _entries(
@@ -533,7 +540,9 @@ def _entry(
         iq = np.asarray(kept)
         if iq.dtype.kind != "c":
             iq = iq.astype(_widen(iq.dtype))
-        waveform = Waveform(iq, clock, typing.cast(WaveformMeta, meta))
+        # The clock is the field of the waveform, not a key of its metadata.
+        part_meta = {key: value for key, value in meta.items() if key != "clock"}
+        waveform = Waveform(iq, clock, typing.cast(WaveformMeta, part_meta))
     except (TypeError, ValueError) as exc:
         return EntryResult(index, None, str(exc), stored)
     return EntryResult(index, waveform, None, stored)

@@ -133,8 +133,14 @@ def _write(tmp_path: Path, parent: ParentStorage, name: str = "x.npz") -> str:
 def _assert_matches_storage(part: Waveform, storage: Storage) -> None:
     assert part.iq.dtype == storage.data.dtype
     np.testing.assert_array_equal(part.iq, storage.data)
-    assert _same_meta(part.meta, dict(storage.meta.items()))
-    assert part.meta.keys() == dict(storage.meta.items()).keys()
+    legacy_meta = dict(storage.meta.items())
+    if "clock" in legacy_meta:
+        # The clock is the field of the part, not a key of its meta.
+        assert part.clock == legacy_meta.pop("clock")
+    else:
+        assert isinstance(part.clock, DefaultClock)
+    assert _same_meta(part.meta, legacy_meta)
+    assert part.meta.keys() == legacy_meta.keys()
 
 
 def _save_entries(path: Path, entries: list[dict[str, Any]], **arrays: Any) -> str:
@@ -259,7 +265,8 @@ def test_decode_round_trips_a_legacy_file_bit_exactly(tmp_path, dtype):
     _assert_matches_storage(waveform, legacy.storages[0])
     assert waveform.iq.dtype == dtype
     np.testing.assert_array_equal(waveform.iq, iq)
-    assert waveform.meta == meta
+    assert waveform.clock == 2e6
+    assert waveform.meta == {"comment": "legacy", "samples": 64}
 
 
 def test_decode_accepts_a_path_object_and_a_stream(tmp_path):
@@ -408,7 +415,7 @@ def test_decode_meta_is_a_new_plain_dict_with_the_stored_values(tmp_path):
     path = _write(tmp_path, _legacy_parent((_samples(), meta)))
     first, second = decode(path), decode(path)
     assert type(first.meta) is dict
-    assert first.meta == meta
+    assert first.meta == {key: value for key, value in meta.items() if key != "clock"}
     assert first.meta is not second.meta
     first.meta["comment"] = "changed"
     assert "comment" not in second.meta
@@ -433,12 +440,12 @@ def test_decode_scalar_meta_is_not_equal_to_a_python_float_after_a_round_trip(tm
     assert type(loaded["level"]) is float
 
 
-def test_decode_clock_is_the_stored_clock_and_stays_in_the_meta(tmp_path):
+def test_decode_clock_is_the_stored_clock_and_is_not_in_the_meta(tmp_path):
     path = _write(tmp_path, _legacy_parent((_samples(), {"clock": np.float32(2e6)})))
     waveform = decode(path)
     assert type(waveform.clock) is np.float32
     assert waveform.clock == np.float32(2e6)
-    assert waveform.meta["clock"] is waveform.clock
+    assert "clock" not in waveform.meta
 
 
 def test_decode_file_without_a_clock_gets_the_default_clock(tmp_path):
@@ -491,11 +498,11 @@ def test_decode_several_entries_give_a_multi_segment_waveform_in_order(tmp_path)
     loaded = decode(path)
     assert type(loaded) is MultiSegmentWaveform
     assert loaded.meta == {}
-    assert [part.iq.dtype for part in loaded.parts_] == [np.complex64, np.complex128]
-    for part, iq in zip(loaded.parts_, expected, strict=True):
+    assert [part.iq.dtype for part in loaded.parts] == [np.complex64, np.complex128]
+    for part, iq in zip(loaded.parts, expected, strict=True):
         np.testing.assert_array_equal(part.iq, iq)
-    assert [part.clock for part in loaded.parts_] == [1e6, 2e6]
-    assert loaded.parts_[0].meta == {"clock": 1e6, "comment": "a"}
+    assert [part.clock for part in loaded.parts] == [1e6, 2e6]
+    assert loaded.parts[0].meta == {"comment": "a"}
 
 
 def test_decode_as_type_multi_segment_wraps_a_single_entry(tmp_path):
@@ -784,7 +791,7 @@ def test_decode_entries_matches_decode_for_a_file_without_unreadable_entries(
     path, _ = _two_segments(tmp_path)
     results = decode_entries(path)
     assert [result.error for result in results] == [None, None]
-    assert [r.waveform for r in results] == list(decode(path).parts_)
+    assert [r.waveform for r in results] == list(decode(path).parts)
 
 
 def test_decode_entries_refuses_a_pickled_file_without_allow_pickle(tmp_path):
@@ -958,7 +965,9 @@ def test_stored_meta_is_a_copy_of_the_stored_dict(tmp_path):
     path = _write(tmp_path, _legacy_parent((_samples(), {"clock": 1e6, "k": [1]})))
     (result,) = decode_entries(path)
     assert result.stored is not None and result.waveform is not None
-    assert result.stored.meta == result.waveform.meta
+    # The stored entry is the file as it is, with the clock key; the waveform
+    # holds the clock as its field.
+    assert result.stored.meta == {**result.waveform.meta, "clock": 1e6}
     assert result.stored.meta is not result.waveform.meta
 
 
@@ -1027,8 +1036,8 @@ def test_decode_offset_and_count_apply_to_every_entry(tmp_path):
         _legacy_parent((first, {"clock": 1e6}), (second, {"clock": 2e6})),
     )
     loaded = decode(path, offset=2, count=5)
-    np.testing.assert_array_equal(loaded.parts_[0].iq, first[2:7])
-    np.testing.assert_array_equal(loaded.parts_[1].iq, second[2:7])
+    np.testing.assert_array_equal(loaded.parts[0].iq, first[2:7])
+    np.testing.assert_array_equal(loaded.parts[1].iq, second[2:7])
 
 
 def test_decode_offset_alone_reads_to_the_end_and_count_alone_from_the_start(tmp_path):
@@ -1247,7 +1256,7 @@ def test_encode_collection_does_not_change_its_meta_or_parts():
     segments = MultiSegmentWaveform.join([part], {"copyright": "c"})
     encode(io.BytesIO(), segments)
     assert segments.meta == {"copyright": "c"}
-    assert segments.parts_[0] is part
+    assert segments.parts[0] is part
     assert part.meta == {"comment": "p"}
 
 
@@ -1414,11 +1423,9 @@ def test_encode_meta_the_legacy_names_decode_to_the_same_keys(tmp_path):
     waveform = Waveform(_samples(), 1e6, {"scalingfactor": 0.7, "marker_mode_2": "X"})
     path = str(tmp_path / "legacy_names.npz")
     encode(path, waveform)
-    assert decode(path).meta == {
-        "scalingfactor": 0.7,
-        "marker_mode_2": "X",
-        "clock": 1e6,
-    }
+    loaded = decode(path)
+    assert loaded.meta == {"scalingfactor": 0.7, "marker_mode_2": "X"}
+    assert loaded.clock == 1e6
 
 
 # --- encode: targets and failures ---------------------------------------------
@@ -1540,7 +1547,7 @@ def test_waveform_round_trips_through_a_file_and_a_stream(tmp_path):
     waveform = Waveform(
         _samples(40, np.complex64),
         2.5e6,
-        {"clock": 2.5e6, "comment": "rt", "date": datetime(2024, 1, 2, 3, 4, 5)},
+        {"comment": "rt", "date": datetime(2024, 1, 2, 3, 4, 5)},
     )
     path = str(tmp_path / "rt.npz")
     encode(path, waveform)
@@ -1552,8 +1559,8 @@ def test_waveform_round_trips_through_a_file_and_a_stream(tmp_path):
 def test_multi_segment_round_trips_with_different_lengths_and_clocks(tmp_path):
     segments = MultiSegmentWaveform.join(
         [
-            Waveform(_samples(8, np.complex64, 1), 1e6, {"clock": 1e6}),
-            Waveform(_samples(3, np.complex128, 2), 2e6, {"clock": 2e6, "n": 3}),
+            Waveform(_samples(8, np.complex64, 1), 1e6),
+            Waveform(_samples(3, np.complex128, 2), 2e6, {"n": 3}),
         ]
     )
     path = str(tmp_path / "seg.npz")
@@ -1563,9 +1570,7 @@ def test_multi_segment_round_trips_with_different_lengths_and_clocks(tmp_path):
 
 def test_multi_channel_round_trips_when_decoded_as_channels(tmp_path):
     iq = _samples(6, np.complex64)
-    channels = MultiChannelWaveform.join(
-        [Waveform(iq, 1e6, {"clock": 1e6}), Waveform(iq * 3, 1e6, {"clock": 1e6})]
-    )
+    channels = MultiChannelWaveform.join([Waveform(iq, 1e6), Waveform(iq * 3, 1e6)])
     path = str(tmp_path / "ch.npz")
     encode(path, channels)
     assert decode(path, as_type=MultiChannelWaveform) == channels
@@ -1596,7 +1601,10 @@ def test_read_meta_returns_the_meta_of_every_entry_in_order(tmp_path):
 def test_read_meta_equals_the_meta_of_the_decoded_parts(tmp_path):
     path, _ = _two_segments(tmp_path)
     loaded = decode(path)
-    assert read_meta(path) == [part.meta for part in loaded.parts_]
+    # ``read_meta`` also returns the clock, which ``decode`` returns as a field.
+    assert read_meta(path) == [
+        {**part.meta, "clock": part.clock} for part in loaded.parts
+    ]
 
 
 def test_read_meta_does_not_read_the_samples(monkeypatch, tmp_path):
@@ -1759,7 +1767,7 @@ def test_read_meta_accepts_every_file_that_decode_accepts(tmp_path):
     split = _split_file_without_q(tmp_path)
     for each in (path, split, str(PICKLED_REFERENCE)):
         assert len(read_meta(each, allow_pickle=True)) == len(
-            decode(each, allow_pickle=True).parts()
+            decode(each, allow_pickle=True).parts
         )
 
 

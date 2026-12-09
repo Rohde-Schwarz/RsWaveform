@@ -113,7 +113,11 @@ def load(
     call this function with their own class.
 
     - A file with one part loads as a collection too: the part becomes its only
-      segment or channel, and the metadata of the part moves to the collection.
+      segment or channel. The format decides where its metadata goes, as for a file
+      with several parts: wv keeps ``comment``, ``rms`` and ``peak`` on the part and
+      the other keys on the collection, npz keeps all of it on the part, and iq.tar
+      keeps all of it on the collection. The sample rate is the field ``clock`` of
+      each part, not a ``clock`` key of its ``meta``.
     - A file with several parts does not load as a ``Waveform``: it raises
       ``RsWaveformError`` with a hint to the collection to use.
     - A format can hold only some types: wv holds ``Waveform`` and
@@ -198,6 +202,13 @@ def load(
         options["offset"] = offset
     if count is not None:
         options["count"] = count
+    if (
+        wanted is not None
+        and not issubclass(wanted, Waveform)
+        and _takes_as_type(adapter)
+    ):
+        # The adapter splits the metadata of a one-part file as the format does.
+        options["as_type"] = wanted
     decoded = _decode(adapter, location, options)
     return decoded if wanted is None else _as_type(decoded, wanted)
 
@@ -423,9 +434,8 @@ def _check_options(adapter: FormatAdapter, verb: str, options: dict[str, Any]) -
     the waveform, for ``save``). An adapter function with ``**kwargs`` accepts all.
     """
     function = adapter.decode if verb == "load" else adapter.encode
-    try:
-        parameters = list(inspect.signature(function).parameters.values())
-    except (TypeError, ValueError):
+    parameters = _parameters(function)
+    if parameters is None:
         return
     if any(parameter.kind is parameter.VAR_KEYWORD for parameter in parameters):
         return
@@ -445,6 +455,28 @@ def _check_options(adapter: FormatAdapter, verb: str, options: dict[str, Any]) -
     )
 
 
+def _parameters(function: Any) -> list[inspect.Parameter] | None:
+    """Return the parameters of ``function``, or None if they cannot be inspected."""
+    try:
+        return list(inspect.signature(function).parameters.values())
+    except (TypeError, ValueError):
+        return None
+
+
+def _takes_as_type(adapter: FormatAdapter) -> bool:
+    """Return True if ``adapter.decode`` names an ``as_type`` parameter itself.
+
+    A ``**kwargs`` catch-all does not count: such a decoder gets no ``as_type`` and
+    the generic conversion applies.
+    """
+    parameters = _parameters(adapter.decode)
+    return parameters is not None and any(
+        parameter.name == "as_type"
+        and parameter.kind in (parameter.KEYWORD_ONLY, parameter.POSITIONAL_OR_KEYWORD)
+        for parameter in parameters[1:]
+    )
+
+
 def _check_holds_type(adapter: FormatAdapter, wanted: type) -> None:
     """Raise ``TypeError`` if the format cannot hold ``wanted``."""
     if any(issubclass(wanted, accepted) for accepted in adapter.accepted_types):
@@ -461,12 +493,13 @@ def _as_type(decoded: Any, wanted: type[Any]) -> Any:
     if issubclass(wanted, Waveform):
         return _as_waveform(decoded, wanted)
     if isinstance(decoded, Waveform):
-        # The one part becomes the only segment or channel; its metadata is the
-        # metadata of the file, as in a file with several parts.
+        # Generic rule for an adapter that has no ``as_type`` of its own: the one
+        # part becomes the only segment or channel, and its metadata is the
+        # metadata of the file.
         return wanted.join([Waveform(decoded.iq, decoded.clock, {})], decoded.meta)
     if type(decoded) is wanted:
         return decoded
-    return wanted.join(decoded.parts(), decoded.meta)
+    return wanted.join(decoded.parts, decoded.meta)
 
 
 def _as_waveform(decoded: Any, wanted: type[Waveform]) -> Waveform:

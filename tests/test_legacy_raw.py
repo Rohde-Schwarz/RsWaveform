@@ -162,7 +162,7 @@ def test_unchecked_segments_has_one_part_per_storage_in_order():
     second = _storage(np.zeros(2, dtype=np.complex64), clock=2e6)
     segments = unchecked_segments([first, second])
     assert isinstance(segments, MultiSegmentWaveform)
-    assert [part.clock for part in segments.parts_] == [1e6, 2e6]
+    assert [part.clock for part in segments.parts] == [1e6, 2e6]
     assert segments.meta == {}
 
 
@@ -170,8 +170,8 @@ def test_unchecked_segments_split_returns_the_parts_themselves():
     segments = unchecked_segments(
         [_storage(np.zeros(1, dtype=np.complex64), clock=None)]
     )
-    assert segments.split() == segments.parts_
-    assert segments.split()[0] is segments.parts_[0]
+    assert segments.split() == list(segments.parts)
+    assert segments.split()[0] is segments.parts[0]
 
 
 def test_unchecked_segments_may_hold_no_part():
