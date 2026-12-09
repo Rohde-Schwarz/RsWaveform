@@ -644,9 +644,40 @@ class TestWriteManyMixedItems:
         assert RsWaveform.load(tmp_path / "model.npz").meta["date"] == FIXED_DATE
 
     def test_a_wrong_item_is_still_refused_with_the_item_message(self, tmp_path):
-        with pytest.raises(ValueError, match="item"):
+        with pytest.raises(ValueError, match="item") as info:
             LOOSE.write_many([(tmp_path / "a.wv", _samples())])
         assert not (tmp_path / "a.wv").exists()
+        assert "ndarray" in str(info.value)
+
+    def test_the_item_message_names_every_accepted_kind(self, tmp_path):
+        with pytest.raises(ValueError) as info:
+            LOOSE.write_many([(tmp_path / "a.wv", 3)])
+
+        message = str(info.value)
+        for kind in (
+            "WaveformItem",
+            "RsWaveform",
+            "ParentStorage",
+            "Waveform",
+            "MultiSegmentWaveform",
+            "MultiChannelWaveform",
+        ):
+            assert kind in message
+
+    @pytest.mark.parametrize("target_format", ["WV", "Npz"])
+    def test_target_format_is_case_sensitive_for_every_kind_of_item(
+        self, tmp_path, target_format
+    ):
+        for item in (_waveform(), _item()):
+            with pytest.raises(ValueError, match="unknown format"):
+                RsWaveform.write_many(
+                    [(tmp_path / "a.dat", item)], target_format=target_format
+                )
+        with pytest.raises(ValueError, match="unknown format"):
+            RsWaveform.read_many(
+                [tmp_path / "a.dat"], as_type="auto", target_format=target_format
+            )
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestWriteManyRefusesBadCallsBeforeWriting:
@@ -779,6 +810,51 @@ class TestWriteManyOptionsForModelObjects:
             )
 
         assert _bytes(written) == _single_save(waveform, written)
+
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_the_deprecated_wv_scale_warns_once_for_the_call(self, tmp_path, workers):
+        pairs = [(tmp_path / f"w{index}.wv", _waveform(8, index)) for index in range(3)]
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            RsWaveform.write_many(pairs, scale=0.5, workers=workers)
+
+        messages = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        assert len(messages) == 1
+        assert "scale argument is deprecated" in str(messages[0].message)
+
+    def test_the_deprecated_wv_scale_warns_once_for_a_mixed_call(self, tmp_path):
+        pairs = [
+            (tmp_path / "a.wv", _waveform()),
+            (tmp_path / "b.wv", _item()),
+            (tmp_path / "c.wv", _segments()),
+        ]
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            RsWaveform.write_many(pairs, scale=0.5)
+
+        assert len([w for w in caught if "scale argument" in str(w.message)]) == 1
+
+    def test_the_warning_filters_are_restored_after_the_call(self, tmp_path):
+        before = list(warnings.filters)
+
+        with pytest.warns(DeprecationWarning):
+            RsWaveform.write_many([(tmp_path / "w.wv", _waveform())], scale=0.5)
+
+        assert list(warnings.filters) == before
+
+    @pytest.mark.filterwarnings("ignore:the scale argument:DeprecationWarning")
+    def test_other_deprecation_warnings_of_a_save_are_not_hidden(
+        self, tmp_path, monkeypatch
+    ):
+        def noisy(waveform: Any, target: Any, /, **kwargs: Any) -> None:
+            warnings.warn("another deprecation", DeprecationWarning, stacklevel=1)
+
+        monkeypatch.setattr(_io, "save", noisy)
+
+        with pytest.warns(DeprecationWarning, match="another deprecation"):
+            RsWaveform.write_many([(tmp_path / "w.wv", _waveform())], scale=0.5)
 
     def test_npz_warns_once_for_the_call_not_once_per_object(self, tmp_path):
         pairs = [

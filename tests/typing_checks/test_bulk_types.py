@@ -7,6 +7,7 @@ at runtime without reading or writing a file.
 """
 
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from typing_extensions import assert_type
@@ -48,6 +49,44 @@ def reading() -> None:
     assert_type(
         RsWaveform.read_many(paths, as_type=TaggedWaveform, dtype=np.complex64),
         list[TaggedWaveform],
+    )
+
+
+def wrapper_with_an_optional_type(
+    paths: list[str], as_type: type[Waveform] | None = None
+) -> None:
+    """A forwarded ``as_type`` that can be ``None`` gives model objects.
+
+    An explicit ``None`` is not the default, so the legacy overload must not take it.
+    """
+    assert_type(RsWaveform.read_many(paths, as_type=as_type), list[Loaded])
+
+
+def wrapper_with_auto_or_a_type(
+    paths: list[str], as_type: Literal["auto"] | type[Waveform]
+) -> None:
+    """A forwarded ``"auto"`` or a type gives model objects."""
+    assert_type(RsWaveform.read_many(paths, as_type=as_type), list[Loaded])
+
+
+def wrapper_with_several_types(
+    paths: list[str], as_type: type[Waveform] | type[MultiSegmentWaveform]
+) -> None:
+    """A union of model types gives the union of those types."""
+    assert_type(
+        RsWaveform.read_many(paths, as_type=as_type),
+        list[Waveform | MultiSegmentWaveform],
+    )
+
+
+def wrapper_with_every_choice(
+    paths: list[str],
+    as_type: type[Loaded] | Literal["auto"] | None = None,
+) -> None:
+    """The whole range of the argument gives model objects, keywords included."""
+    assert_type(
+        RsWaveform.read_many(paths, as_type=as_type, workers=2, dtype=np.complex64),
+        list[Loaded],
     )
 
 

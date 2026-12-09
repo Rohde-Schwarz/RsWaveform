@@ -6,6 +6,7 @@ or from the ``target_format`` argument. The savers come from the same registry.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import math
 import os
@@ -50,6 +51,10 @@ class _LegacyResult:
 
 
 _LEGACY_RESULT = _LegacyResult()
+
+# The start of the message of the deprecated wv ``scale`` warning, see
+# ``resolve_wv_scale``; a test pins that a call emits it once.
+_SCALE_WARNING = "the scale argument is deprecated"
 
 
 class _WaveformItemData(typing.TypedDict):
@@ -110,19 +115,25 @@ def write_many(
     the start time of the call, so all such files of one call share one DATE tag.
 
     A model object is written by :func:`RsWaveform.save`, so a file has the bytes
-    that a single ``save`` of the object writes, and a ``date`` it does not hold is
-    not added. A format can hold only some of the model types: wv holds ``Waveform``
-    and ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
+    that a single ``save`` of the object writes. The start time of the call is not
+    added to it: wv and iq.tar write the time of the save when the object holds no
+    ``date``, as ``save`` does, so each such file gets its own time.
+
+    A format can hold only some of the model types: wv holds ``Waveform`` and
+    ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
     ``MultiChannelWaveform``, iqw holds ``Waveform`` and npz holds all three. For a
     model object, ``scale`` and ``gain`` have the meaning they have in ``save``: an
-    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object.
+    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object. The
+    deprecated wv ``scale`` warns once for the call, whatever the number of items.
 
     Args:
         items: Iterable of ``(path, item)`` pairs, or a mapping from path to item.
         workers: Number of threads, at least 1. Threads can overlap the writes;
             measure before relying on a speed-up.
-        target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item. If
-            omitted, each file's format comes from its suffix.
+        target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every item, in
+            lower case: unlike ``format`` of ``load`` and ``save``, it is
+            case-sensitive, for every kind of item. If omitted, each file's format
+            comes from its suffix.
         scale: Per format: the deprecated full scale for wv, the full-scale voltage
             (``ScalingFactor``, positive and finite) for iq.tar. iqw and npz store
             neither and ignore it with a warning.
@@ -139,8 +150,9 @@ def write_many(
             cannot hold the model type of its item (the message names the target,
             the format and the types it holds). Nothing is written in this case.
         ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
-            a pair is not ``(path, item)``, an item is neither a ``WaveformItem``
-            nor a waveform instance (or has unknown or missing keys), two items name
+            a pair is not ``(path, item)``, an item is neither a ``WaveformItem``,
+            a waveform instance nor a model object (or has unknown or missing
+            keys), two items name
             the same path, ``gain`` (wv) is outside (0, 1] or given with ``scale``,
             ``scale`` for an iq.tar target is not positive and finite, or an iqw
             target gets a waveform with more than one segment. These cases are
@@ -166,22 +178,12 @@ def write_many(
         _save_target(names[index], targets[index], sources[index], options)
         return targets[index]
 
-    values, failures = _run_many(range(len(pairs)), one, workers)
+    with _scale_warning_once(options, names, sources):
+        values, failures = _run_many(range(len(pairs)), one, workers)
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
     return typing.cast(list[Path], values)
-
-
-@typing.overload
-def read_many(
-    paths: typing.Iterable[str | Path],
-    *,
-    as_type: None | typing.Literal["auto"],
-    workers: int = 1,
-    target_format: str | None = None,
-    **load_options: typing.Any,
-) -> list[ModelObject]: ...
 
 
 @typing.overload
@@ -193,6 +195,17 @@ def read_many(
     target_format: str | None = None,
     **load_options: typing.Any,
 ) -> list[_Model]: ...
+
+
+@typing.overload
+def read_many(
+    paths: typing.Iterable[str | Path],
+    *,
+    as_type: type[ModelObject] | typing.Literal["auto"] | None,
+    workers: int = 1,
+    target_format: str | None = None,
+    **load_options: typing.Any,
+) -> list[ModelObject]: ...
 
 
 @typing.overload
@@ -223,8 +236,10 @@ def read_many(
         paths: Files to load. The format of each comes from its suffix, or from
             ``target_format``.
         workers: Number of threads, at least 1.
-        target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every file. If
-            omitted, each file's format comes from its suffix.
+        target_format: ``wv``, ``iqw``, ``iqtar`` or ``npz`` for every file, in
+            lower case: unlike ``format`` of ``load``, it is case-sensitive, with and
+            without ``as_type``. If omitted, each file's format comes from its
+            suffix.
         as_type: Not given: return the legacy :class:`ParentStorage` objects. A model
             type (``Waveform``, ``MultiSegmentWaveform``, ``MultiChannelWaveform`` or
             a subclass of one of them): every file is loaded as an instance of
@@ -393,6 +408,32 @@ def _save_target(
         )
 
 
+@contextlib.contextmanager
+def _scale_warning_once(
+    options: _WriteOptions, names: list[str], sources: list[ParentStorage | ModelObject]
+) -> typing.Generator[None, None, None]:
+    """Hide the repeats of the deprecated wv ``scale`` warning during the writes.
+
+    :func:`_write_options` has warned once for the call. Each wv model object is
+    saved with ``scale`` and would warn again, so while the files are written the
+    warning is filtered out. The filter is set here, in the calling thread, before
+    the worker threads start and removed after they have finished, so threads never
+    change the filters. It matches that one message only; other warnings pass.
+    """
+    repeats = options.given_scale is not None and any(
+        name == "wv" and not isinstance(source, ParentStorage)
+        for name, source in zip(names, sources, strict=True)
+    )
+    if not repeats:
+        yield
+        return
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message=_SCALE_WARNING, category=DeprecationWarning
+        )
+        yield
+
+
 def _model_options(name: str, options: _WriteOptions) -> dict[str, typing.Any]:
     """Return the options of ``save`` that the options of a call mean for a format.
 
@@ -512,8 +553,8 @@ def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
     """Return the ParentStorage that the saver of an item takes.
 
     Raises:
-        ValueError: If the item is neither a WaveformItem nor a waveform instance, or
-            if its keys or values are malformed.
+        ValueError: If the item is neither a WaveformItem, a waveform instance nor a
+            model object, or if its keys or values are malformed.
     """
     from .legacy import RsWaveform  # lazy: the package imports this module first
 
@@ -525,7 +566,8 @@ def _parent_of(item: typing.Any, batch_date: datetime) -> ParentStorage:
         return _parent_of_item(item, batch_date)
     else:
         raise ValueError(
-            "item must be a WaveformItem dict, an RsWaveform or a ParentStorage, "
+            "item must be a WaveformItem dict, an RsWaveform, a ParentStorage or a "
+            "model object (Waveform, MultiSegmentWaveform or MultiChannelWaveform), "
             f"got {_describe(item)}"
         )
     if parent.number_of_storages() == 0:
