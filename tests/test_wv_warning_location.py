@@ -223,3 +223,25 @@ def test_the_deprecated_chunk_hook_points_at_its_caller():
     caught = caught_from(lambda: wv.Load._extract_iq_chunks({"waveform": raw}, 2, 1))
     (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
     assert where(warning) == THIS_FILE
+
+
+def test_the_logical_stack_level_falls_back_to_the_level_when_the_stack_is_shorter():
+    from RsWaveform.wv._validate import logical_stacklevel
+
+    assert logical_stacklevel(10_000) == 10_000
+
+
+def test_a_transparent_frame_is_not_counted_in_the_stack_level():
+    from RsWaveform.wv._validate import logical_stacklevel, transparent
+
+    @transparent
+    def pass_through(level):
+        return logical_stacklevel(level)
+
+    def caller(level):
+        return pass_through(level)
+
+    # level 1 is the frame of ``pass_through``'s caller, so ``caller`` itself is two
+    # physical frames up and the transparent frame is skipped without counting.
+    assert caller(1) == 2
+    assert caller(2) == 3
