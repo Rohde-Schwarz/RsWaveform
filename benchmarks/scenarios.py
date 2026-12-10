@@ -7,7 +7,7 @@ import io
 import os
 import tempfile
 import time
-from typing import Callable, Dict, Iterator
+from collections.abc import Callable, Iterator
 
 import numpy as np
 from _gen import make_iq
@@ -50,7 +50,8 @@ def workspace() -> Iterator[str]:
             os.chdir(previous)
 
 
-def build(samples: int, work: str) -> Dict[str, Callable[[], object]]:
+def build(samples: int, work: str) -> dict[str, Callable[[], object]]:
+    """Return the scenarios for ``samples`` samples; ``work`` is a scratch folder."""
     iq = make_iq(samples)
     wv = _wv_bytes(iq)
 
@@ -154,7 +155,7 @@ def _npz_bytes(iq: np.ndarray) -> bytes:
 
 def _model_scenarios(
     iq: np.ndarray, wv: bytes, iqw_bytes: bytes, npz_bytes: bytes, work: str
-) -> Dict[str, Callable[[], object]]:
+) -> dict[str, Callable[[], object]]:
     """Return the scenarios of the typed API; empty for a release that lacks it.
 
     The names start with ``model_``. They have no counterpart in 0.6.0, so a

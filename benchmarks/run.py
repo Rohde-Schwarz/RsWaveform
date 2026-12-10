@@ -45,6 +45,7 @@ def environment() -> dict:
 
 
 def main() -> None:
+    """Run every scenario and write the result file named by ``--label``."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", required=True)
     parser.add_argument("--samples", type=int, default=1_000_000)
