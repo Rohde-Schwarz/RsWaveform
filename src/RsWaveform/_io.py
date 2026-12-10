@@ -37,7 +37,7 @@ from ._types import PathOrStream
 from ._window import checked_window
 from .conversion import detect_format
 from .errors import RsWaveformError, WaveformFileError
-from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from .model.multi import MultiChannelWaveform, MultiSegmentWaveform, _merge_meta
 from .model.waveform import Waveform
 from .utility.file_handling import replace_with_staged
 
@@ -110,8 +110,9 @@ def load(
     metadata. An npz file without that sign (written before it existed, or by the
     legacy ``Save``) gives a ``Waveform`` for one entry and a ``MultiSegmentWaveform``
     for several; ask for ``MultiChannelWaveform`` with ``as_type`` if the entries are
-    channels. An npz file whose sign this version does not know raises a
-    ``UserWarning`` and loads like a file without one.
+    channels. An npz file whose sign this version does not know gives a
+    ``UserWarning`` and loads like a file without one. A member of that kind that is
+    not an array makes the call raise ``WaveformFileError``.
 
     With ``as_type`` the result has that type, or the call raises. The classmethods
     ``Waveform.load``, ``MultiSegmentWaveform.load`` and ``MultiChannelWaveform.load``
@@ -553,8 +554,11 @@ def _as_waveform(decoded: Any, wanted: type[Waveform]) -> Waveform:
     """Return the single waveform that the file holds as ``wanted``."""
     if not isinstance(decoded, Waveform) and len(decoded) == 1:
         # A collection of one part (an npz file with a layout): the part, with the
-        # file metadata merged in as ``split()`` does.
-        decoded = decoded.split()[0]
+        # file metadata merged in as ``split()`` does, except for a ``clock`` key:
+        # the clock is the field of the waveform and never a key of its metadata.
+        part = decoded.parts[0]
+        shared = {key: value for key, value in decoded.meta.items() if key != "clock"}
+        decoded = Waveform(part.iq, part.clock, _merge_meta(shared, part.meta))
     if not isinstance(decoded, Waveform):
         kind, name = (
             ("channels", "MultiChannelWaveform")

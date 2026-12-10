@@ -22,6 +22,7 @@ import pytest
 import RsWaveform
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
 from RsWaveform.npz import Load as LegacyLoad
@@ -747,7 +748,7 @@ class TestMalformedFileMeta:
             npz_model.decode(path)
 
 
-class TestOldReadersIgnoreTheMembers:
+class TestOlderReaders:
     @pytest.mark.parametrize("make", [_segments, _channels], ids=["seg", "chan"])
     def test_the_legacy_loader_reads_samples_and_clocks_of_a_new_file(
         self, tmp_path, make
@@ -764,34 +765,6 @@ class TestOldReadersIgnoreTheMembers:
             assert float(storage.meta["clock"]) == float(part.clock)
             assert storage.meta["name"] == part.meta["name"]
 
-    def test_the_legacy_loader_of_a_new_file_gives_what_it_gave_for_an_old_one(
-        self, tmp_path
-    ):
-        original = _channels()
-        new = _save(original, tmp_path)
-        old = _hand_made(tmp_path / "old.npz", list(original.parts))
-
-        new_parent, old_parent = LegacyLoad().load(new), LegacyLoad().load(old)
-
-        assert len(new_parent.storages) == len(old_parent.storages)
-        for left, right in zip(new_parent.storages, old_parent.storages, strict=True):
-            np.testing.assert_array_equal(left.data, right.data)
-            assert dict(left.meta.items()) == dict(right.meta.items())
-
-    def test_the_legacy_loader_does_not_read_the_new_members(self, tmp_path):
-        path = _hand_made(
-            tmp_path / "a.npz",
-            [Waveform(_samples(), 1e6)],
-            layout=np.array("tracks"),
-            file_meta=np.array("{not json"),
-        )
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            parent = LegacyLoad().load(path)
-
-        assert len(parent.storages) == 1
-
     def test_the_legacy_loader_of_a_stream_of_a_new_file(self):
         buffer = io.BytesIO()
         RsWaveform.save(_channels(), buffer, format="npz")
@@ -799,21 +772,372 @@ class TestOldReadersIgnoreTheMembers:
 
         assert len(LegacyLoad().load(buffer).storages) == 2
 
-    def test_the_entry_reader_ignores_the_new_members(self, tmp_path):
-        original = _segments()
-        results = npz_model.decode_entries(_save(original, tmp_path))
-
-        assert [result.waveform for result in results] == list(original.parts)
-
-    def test_read_meta_gives_the_entries_only(self, tmp_path):
-        metas = npz_model.read_meta(_save(_segments(), tmp_path))
-
-        assert [set(meta) for meta in metas] == [
-            {"name", "date", "clock"},
-            {"name", "clock"},
-        ]
-
     def test_the_entries_are_counted_without_the_new_members(self, tmp_path):
         with np.load(_save(_channels(), tmp_path)) as content:
             assert int(content["count"]) == 2
             assert {"layout", "file_meta"} <= set(content.files)
+
+    def test_a_reader_that_only_knows_the_entries_sees_the_parts_of_the_collection(
+        self, tmp_path
+    ):
+        """What the entries alone hold: the part metadata, no file metadata."""
+        original = _segments()
+        content = _members(_save(original, tmp_path))
+
+        for index, part in enumerate(original.parts):
+            stored = meta_json.loads(str(content[f"meta_{index}"]))
+            assert stored == {**part.meta, "clock": part.clock}
+            np.testing.assert_array_equal(content[f"iq_{index}"], part.iq)
+
+
+def _iq_tar_channels() -> MultiChannelWaveform:
+    """The channels of a reference iq.tar file, with a center frequency added."""
+    source = Path(__file__).parent / "data" / "dummy_multi_channel.iq.tar"
+    channels = RsWaveform.load(source)
+    assert isinstance(channels, MultiChannelWaveform)
+    meta: Any = {**channels.meta, "center_frequency": 2.4e9}
+    return MultiChannelWaveform.join(channels.parts, meta)
+
+
+def _storage_view(parent: ParentStorage) -> list[tuple[bytes, str, list]]:
+    """Samples, dtype and the metadata items in order, for an exact comparison."""
+    return [
+        (storage.data.tobytes(), str(storage.data.dtype), list(storage.meta.items()))
+        for storage in parent.storages
+    ]
+
+
+class TestLegacyReadersKeepTheFileMetadata:
+    """The legacy API sees a collection as an older version stored it.
+
+    An older version merged the file metadata into every entry, the keys of the entry
+    on top. The typed load does not merge: the file metadata is on the collection.
+    """
+
+    @pytest.mark.parametrize("make", [_segments, _channels], ids=["seg", "chan"])
+    def test_a_new_file_gives_the_storages_of_the_file_that_an_older_version_wrote(
+        self, tmp_path, make
+    ):
+        original = make()
+        new = _save(original, tmp_path)
+        old = tmp_path / "old.npz"
+        npz_model.encode(old, original, _without_layout=True)
+
+        assert _storage_view(LegacyLoad().load(new)) == _storage_view(
+            LegacyLoad().load(old)
+        )
+
+    def test_the_storages_hold_the_file_and_the_part_keys_and_the_part_wins(
+        self, tmp_path
+    ):
+        collection = MultiSegmentWaveform.join(
+            [
+                Waveform(_samples(8, 1), 1e6, {"name": "own", "run": 99}),
+                Waveform(_samples(8, 2), 2e6),
+            ],
+            {"copyright": "c", "run": 1},
+        )
+
+        storages = LegacyLoad().load(_save(collection, tmp_path)).storages
+
+        assert dict(storages[0].meta.items()) == {
+            "copyright": "c",
+            "run": 99,
+            "name": "own",
+            "clock": 1e6,
+        }
+        assert dict(storages[1].meta.items()) == {
+            "copyright": "c",
+            "run": 1,
+            "clock": 2e6,
+        }
+
+    def test_the_file_metadata_is_not_shared_between_the_storages(self, tmp_path):
+        collection = _segments({"nested": {"a": [1, 2]}})
+
+        storages = LegacyLoad().load(_save(collection, tmp_path)).storages
+        storages[0].meta["nested"]["a"].append(3)
+
+        assert storages[1].meta["nested"] == {"a": [1, 2]}
+
+    def test_a_collection_without_file_metadata_gives_the_entries_as_stored(
+        self, tmp_path
+    ):
+        storages = LegacyLoad().load(_save(_channels({}), tmp_path)).storages
+
+        assert [dict(s.meta.items()) for s in storages] == [
+            {"name": "left", "date": FIXED_DATE, "clock": 1e6},
+            {"name": "right", "clock": 1e6},
+        ]
+
+    def test_the_typed_load_does_not_count_the_file_metadata_twice(self, tmp_path):
+        path = _save(_channels(), tmp_path)
+
+        typed = RsWaveform.load(path)
+
+        assert typed.meta == FILE_META
+        assert all(not set(FILE_META) & set(part.meta) for part in typed.parts)
+
+    def test_a_clock_key_of_the_file_metadata_is_not_merged_into_the_entries(
+        self, tmp_path
+    ):
+        collection = _segments({"clock": 5e6, "run": 1})
+
+        storages = LegacyLoad().load(_save(collection, tmp_path)).storages
+
+        assert [float(s.meta["clock"]) for s in storages] == [1e6, 2e6]
+        assert all(s.meta["run"] == 1 for s in storages)
+
+    def test_a_part_with_the_default_clock_does_not_get_the_clock_of_the_file(
+        self, tmp_path
+    ):
+        collection = MultiSegmentWaveform.join(
+            [Waveform(_samples(), DefaultClock(1e9), {"n": 1})], {"clock": 5e6}
+        )
+
+        storages = LegacyLoad().load(_save(collection, tmp_path)).storages
+        typed = RsWaveform.load(_save(collection, tmp_path, "t.npz"))
+
+        assert "clock" not in storages[0].meta
+        assert typed.meta == {"clock": 5e6}
+        assert typed.parts[0].clock == 1e9
+
+    def test_the_entry_reader_merges_the_file_metadata(self, tmp_path):
+        original = _segments()
+        results = npz_model.decode_entries(_save(original, tmp_path))
+
+        for result, part in zip(results, original.parts, strict=True):
+            assert result.waveform is not None
+            assert result.waveform.meta == {**FILE_META, **part.meta}
+            assert result.stored is not None
+            assert result.stored.meta == {**FILE_META, **part.meta, "clock": part.clock}
+
+    def test_read_meta_merges_the_file_metadata(self, tmp_path):
+        metas = npz_model.read_meta(_save(_segments(), tmp_path))
+
+        assert [set(meta) for meta in metas] == [
+            {*FILE_META, "name", "date", "clock"},
+            {*FILE_META, "name", "clock"},
+        ]
+
+    def test_convert_to_iq_tar_keeps_what_the_collection_held(self, tmp_path):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            channels = _iq_tar_channels()
+            npz_path = _save(channels, tmp_path, "channels.npz")
+            RsWaveform.convert(npz_path, tmp_path / "back.iq.tar")
+            back = RsWaveform.load(tmp_path / "back.iq.tar")
+        assert isinstance(back, MultiChannelWaveform)
+
+        for key in ("center_frequency", "comment", "date"):
+            assert key in channels.meta
+            assert back.meta[key] == channels.meta[key]
+
+    def test_convert_matches_the_conversion_of_the_file_of_an_older_version(
+        self, tmp_path
+    ):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            channels = _iq_tar_channels()
+            new = _save(channels, tmp_path, "new.npz")
+            old = tmp_path / "old.npz"
+            npz_model.encode(old, channels, _without_layout=True)
+            RsWaveform.convert(new, tmp_path / "new.iq.tar")
+            RsWaveform.convert(old, tmp_path / "old.iq.tar")
+            from_new = RsWaveform.load(tmp_path / "new.iq.tar")
+            from_old = RsWaveform.load(tmp_path / "old.iq.tar")
+
+        assert from_new == from_old
+
+    def test_read_many_merges_the_file_metadata(self, tmp_path):
+        path = _save(_channels(), tmp_path)
+
+        (parent,) = RsWaveform.read_many([path])
+
+        assert all(
+            storage.meta[key] == value
+            for storage in parent.storages
+            for key, value in FILE_META.items()
+        )
+
+    def test_the_legacy_facade_merges_the_file_metadata(self, tmp_path):
+        from RsWaveform.legacy.rswaveform import RsWaveform as Facade
+
+        facade = Facade(load=LegacyLoad)
+        facade.load(_save(_channels(), tmp_path))
+
+        assert facade.meta[0]["comment"] == "whole file"
+        assert facade.meta[0]["name"] == "left"
+
+    def test_the_legacy_loader_logs_an_unknown_layout_and_ignores_the_members(
+        self, tmp_path, caplog
+    ):
+        path = _hand_made(
+            tmp_path / "a.npz",
+            [Waveform(_samples(), 1e6, {"n": 1})],
+            layout=np.array("tracks"),
+            file_meta=np.array("{not json"),
+        )
+
+        with caplog.at_level("WARNING", logger="RsWaveform.npz.load"):
+            parent = LegacyLoad().load(path)
+
+        assert "unknown layout 'tracks'" in caplog.text
+        assert [dict(s.meta.items()) for s in parent.storages] == [
+            {"n": 1, "clock": 1e6}
+        ]
+
+    def test_the_legacy_loader_refuses_an_unreadable_file_metadata_of_a_known_layout(
+        self, tmp_path
+    ):
+        path = _hand_made(
+            tmp_path / "a.npz",
+            [Waveform(_samples(), 1e6)],
+            layout=np.array("segments"),
+            file_meta=np.array("{not json"),
+        )
+
+        with pytest.raises(ValueError, match="file_meta"):
+            LegacyLoad().load(path)
+
+    def test_a_file_of_an_older_version_loads_exactly_as_before(self, tmp_path):
+        old = _hand_made(
+            tmp_path / "old.npz",
+            [Waveform(_samples(8, 1), 1e6, {"n": 1}), Waveform(_samples(5, 2), 2e6)],
+        )
+
+        storages = LegacyLoad().load(old).storages
+
+        assert [list(s.meta.items()) for s in storages] == [
+            [("n", 1), ("clock", 1e6)],
+            [("clock", 2e6)],
+        ]
+
+
+def _zip_with(path: Path, members: dict[str, bytes]) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+    return path
+
+
+def _npy(array: Any) -> bytes:
+    buffer = io.BytesIO()
+    np.save(buffer, np.asarray(array), allow_pickle=False)
+    return buffer.getvalue()
+
+
+def _entry_members(count: int = 1) -> dict[str, bytes]:
+    members = {
+        "format.npy": _npy(np.array("rswaveform-npz-3")),
+        "count.npy": _npy(np.array(count)),
+    }
+    for index in range(count):
+        members[f"iq_{index}.npy"] = _npy(_samples(8, index + 1))
+        members[f"meta_{index}.npy"] = _npy(np.array(meta_json.dumps({"clock": 1e6})))
+    return members
+
+
+class TestCraftedMembers:
+    def test_a_layout_member_without_the_npy_suffix_is_a_file_error(self, tmp_path):
+        path = _zip_with(
+            tmp_path / "a.npz", {**_entry_members(), "layout": b"segments"}
+        )
+
+        with pytest.raises(RsWaveform.errors.WaveformFileError, match="'layout'"):
+            RsWaveform.load(path)
+        with pytest.raises(ValueError, match="'layout'"):
+            LegacyLoad().load(path)
+
+    def test_a_raw_member_cannot_replace_the_checked_array_of_the_layout(
+        self, tmp_path
+    ):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {
+                **_entry_members(),
+                "layout.npy": _npy("channels"),
+                "layout": b"segments",
+            },
+        )
+
+        loaded = RsWaveform.load(path)
+
+        assert type(loaded) is MultiChannelWaveform
+
+    def test_the_size_guard_holds_when_both_members_exist(self, tmp_path):
+        big = _npy(np.array("x" * 5000))
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {**_entry_members(), "layout.npy": big, "layout": _npy("segments")},
+        )
+
+        with pytest.warns(UserWarning, match=r"unknown layout '<array of shape \(\)"):
+            loaded = RsWaveform.load(path)
+
+        assert type(loaded) is Waveform
+
+    def test_a_long_layout_array_is_unknown_and_never_read(self, tmp_path):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {**_entry_members(), "layout.npy": _npy(np.array("x" * 5000))},
+        )
+
+        with pytest.warns(UserWarning, match=r"unknown layout '<array of shape \(\)"):
+            assert type(RsWaveform.load(path)) is Waveform
+
+    def test_a_raw_file_meta_member_is_a_file_error(self, tmp_path):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {**_entry_members(), "layout.npy": _npy("segments"), "file_meta": b"{}"},
+        )
+
+        with pytest.raises(RsWaveform.errors.WaveformFileError, match="file_meta"):
+            RsWaveform.load(path)
+
+    def test_the_array_members_are_read_when_a_raw_one_is_absent(self, tmp_path):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {
+                **_entry_members(),
+                "layout.npy": _npy("segments"),
+                "file_meta.npy": _npy(meta_json.dumps({"f": 1})),
+            },
+        )
+
+        loaded = RsWaveform.load(path)
+
+        assert type(loaded) is MultiSegmentWaveform
+        assert loaded.meta == {"f": 1}
+
+
+class TestClockKeyOfTheFileMetadata:
+    def test_a_collection_keeps_the_key_as_stored(self, tmp_path):
+        collection = _segments({"clock": 5e6, "run": 1})
+
+        loaded = RsWaveform.load(_save(collection, tmp_path))
+
+        assert loaded == collection
+        assert loaded.meta == {"clock": 5e6, "run": 1}
+        assert [float(part.clock) for part in loaded.parts] == [1e6, 2e6]
+
+    def test_a_waveform_read_from_a_collection_gets_no_clock_key(self, tmp_path):
+        one = MultiSegmentWaveform.join(
+            [Waveform(_samples(), 3e6, {"n": 1})], {"clock": 5e6, "run": 1}
+        )
+        path = _save(one, tmp_path)
+
+        for loaded in (Waveform.load(path), npz_model.decode(path, as_type=Waveform)):
+            assert isinstance(loaded, Waveform)
+            assert loaded.meta == {"run": 1, "n": 1}
+            assert loaded.clock == 3e6
+
+    def test_a_waveform_whose_file_metadata_is_only_a_clock_has_no_meta_keys(
+        self, tmp_path
+    ):
+        one = MultiSegmentWaveform.join([Waveform(_samples(), 3e6)], {"clock": 5e6})
+
+        loaded = Waveform.load(_save(one, tmp_path))
+
+        assert loaded.meta == {}
+        assert loaded.clock == 3e6

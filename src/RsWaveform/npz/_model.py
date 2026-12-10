@@ -27,14 +27,17 @@ parts. ``decode`` uses ``layout`` as the default type: ``segments`` gives a
 with one entry, and ``file_meta`` is the metadata of the collection. A file without a
 known ``layout`` gives a ``Waveform`` for one entry and a ``MultiSegmentWaveform`` for
 several, and every key is on the entry it was stored with. A value of ``layout`` that
-is not known (a file of a newer version) raises a ``UserWarning`` and reads as a file
+is not known (a file of a newer version) gives a ``UserWarning`` and reads as a file
 without a layout. An explicit ``as_type`` always wins over ``layout``.
 
-Readers that do not know the two members, such as the legacy loader and releases from
-before they existed, ignore them and read the entries as before: the samples and the
-clocks are the same, but they cannot tell channels from segments and do not see the
-file metadata. The legacy ``Save`` does not write them, so its files stay byte for
-byte what they were.
+Releases from before the two members existed ignore them and read the entries as
+before: the samples and the clocks are the same, but they cannot tell channels from
+segments and do not see the file metadata. The legacy loader of this version, which
+``decode_entries`` and ``read_meta`` serve, restores what an older file held: with a
+known ``layout`` it merges ``file_meta`` into every entry, the keys of the entry on
+top and without a ``clock`` key of the file, so ``convert``, ``read_many`` and the
+legacy classes see the metadata of the collection. The legacy ``Save`` does not write
+the members, so its files stay byte for byte what they were.
 
 The module is private. The legacy ``Load`` and ``Save`` classes run on it and wrap the
 result in legacy storages. It is not registered in the format registry on import;
@@ -225,6 +228,12 @@ def decode_entries(
     same result when the samples are complex; see ``StoredEntry``. The arguments and
     their meaning are those of ``decode``.
 
+    The entries are those of the legacy view of the file. If the file has a known
+    ``layout``, its ``file_meta`` is merged into the metadata of every entry (the keys
+    of the entry on top, no ``clock`` key of the file), which is what an older version
+    stored for a collection; ``decode`` does not merge, it returns the file metadata on
+    the collection. A ``layout`` that is not known is logged as a warning and ignored.
+
     Returns:
         One ``EntryResult`` per entry, in file order.
 
@@ -289,10 +298,12 @@ def decode(
         metadata of ``file_meta`` (an empty dict if there is none) and entries that
         hold only their own metadata, with every collection type. If ``as_type`` is
         a ``Waveform`` type, the file metadata is merged into the entry as in
-        ``split()``, and a key of the entry wins. A file without a known ``layout``
-        has no file metadata: a collection has an empty metadata dict, and also a
-        file with one entry that is read with a collection type keeps its metadata
-        on the part, as a file with several entries does.
+        ``split()``, and a key of the entry wins; a ``clock`` key of the file
+        metadata is left out, because the clock is the field of the waveform. A
+        collection keeps every key of ``file_meta``, also ``clock``, as stored. A file
+        without a known ``layout`` has no file metadata: a collection has an empty
+        metadata dict, and also a file with one entry that is read with a collection
+        type keeps its metadata on the part, as a file with several entries does.
 
     Warns:
         UserWarning: If the member ``layout`` holds a value that this version does not
@@ -314,16 +325,11 @@ def decode(
     wanted = _checked_type(as_type)
     target = checked_dtype(dtype)
     start, length = checked_window(offset, count)
-    archive = _read_objects(source, allow_pickle, with_samples=True, with_layout=True)
+    archive = _read_objects(source, allow_pickle, with_samples=True)
     results = _results(archive.entries, source, target, start, length, True, False)
     layout = archive.layout
     if layout is not None and layout not in LAYOUTS:
-        warnings.warn(
-            f"File {source} has an unknown layout {layout!r}; reading it as a file "
-            "without a layout.",
-            UserWarning,
-            stacklevel=2,
-        )
+        warnings.warn(_unknown_layout_text(layout, source), UserWarning, stacklevel=2)
     return _build(_waveforms(results, source), wanted, source, layout, archive.meta)
 
 
@@ -432,8 +438,9 @@ def read_meta(
     ``decode`` checks it, with the same entry rules and the same errors; only a window
     error cannot occur, because there is no window. The dicts are the stored metadata
     as it is, with the key ``clock`` if the file holds one. ``decode`` returns that
-    clock as the field ``clock`` of the part, not in ``Waveform.meta``. The member
-    ``file_meta`` of a collection is not part of the result.
+    clock as the field ``clock`` of the part, not in ``Waveform.meta``. The file
+    metadata of a collection (``file_meta``) is merged into each dict as in
+    ``decode_entries``.
 
     Args:
         source: A path or a binary stream.
@@ -477,10 +484,40 @@ def _entries(
     """
     target = checked_dtype(dtype)
     start, length = checked_window(offset, count)
-    archive = _read_objects(
-        source, allow_pickle, with_samples=with_samples, with_layout=False
-    )
+    archive = _read_objects(source, allow_pickle, with_samples=with_samples)
+    if _known_layout(archive.layout, source, log=log) and archive.meta:
+        _merge_file_meta(archive.entries, archive.meta)
     return _results(archive.entries, source, target, start, length, with_samples, log)
+
+
+def _known_layout(layout: str | None, source: Source, *, log: bool) -> bool:
+    """Return True for a known ``layout``; log an unknown one if ``log`` is set."""
+    if layout in LAYOUTS:
+        return True
+    if layout is not None and log:
+        LOGGER.warning(_unknown_layout_text(layout, source))
+    return False
+
+
+def _unknown_layout_text(layout: str, source: Source) -> str:
+    return (
+        f"File {source} has an unknown layout {layout!r}; reading it as a file "
+        "without a layout."
+    )
+
+
+def _merge_file_meta(
+    entries: list[dict[str, typing.Any]], file_meta: dict[str, typing.Any]
+) -> None:
+    """Put the file metadata of a collection into every entry, under its own keys.
+
+    An older version stored a collection this way: the file metadata merged into each
+    entry, the keys of the entry on top. The key ``clock`` is not merged: the clock of
+    an entry is its own.
+    """
+    shared = {key: value for key, value in file_meta.items() if key != "clock"}
+    for entry in entries:
+        entry["meta"] = {**shared, **entry.get("meta", {})}
 
 
 def _results(
@@ -533,13 +570,11 @@ class _Archive(typing.NamedTuple):
 
 
 def _read_objects(
-    source: Source, allow_pickle: bool, *, with_samples: bool, with_layout: bool
+    source: Source, allow_pickle: bool, *, with_samples: bool
 ) -> _Archive:
     """Return the entries of the file and close the archive, also after an error.
 
-    The members ``layout`` and ``file_meta`` are read only with ``with_layout``, so the
-    legacy loader and ``read_meta`` do not look at them. ``file_meta`` is read only for
-    a known ``layout``.
+    ``file_meta`` is read only for a known ``layout``.
     """
     content = np.load(file=source, allow_pickle=allow_pickle)
     if not isinstance(content, np.lib.npyio.NpzFile):
@@ -548,10 +583,9 @@ def _read_objects(
     with content:
         if "format" in content:
             entries = _read_entries(content, source, with_samples)
-            if with_layout:
-                layout = _layout_of(content)
-                if layout in LAYOUTS:
-                    meta = _file_meta_of(content, source)
+            layout = _layout_of(content, source)
+            if layout in LAYOUTS:
+                meta = _file_meta_of(content, source)
         else:
             entries = _read_legacy_entries(content, source, allow_pickle)
     if entries is None or len(entries) == 0:
@@ -559,31 +593,52 @@ def _read_objects(
     return _Archive(list(entries), layout, meta)
 
 
-def _layout_of(content: typing.Any) -> str | None:
+def _has_member(content: typing.Any, key: str, source: Source) -> bool:
+    """Return True if the archive holds the array member ``key`` (``<key>.npy``).
+
+    ``NpzFile`` also finds a zip member that is named ``key`` without the suffix and
+    prefers it to the array. Such a member is not an array: it raises ``ValueError``.
+    The members ``layout`` and ``file_meta`` are always read from ``<key>.npy``, so the
+    member that the size check looks at is the member that is read.
+    """
+    if f"{key}.npy" in content.zip.namelist():
+        return True
+    if key in content:
+        raise ValueError(f"File {source} holds a member {key!r} that is not an array.")
+    return False
+
+
+def _layout_of(content: typing.Any, source: Source) -> str | None:
     """Return the text of the member ``layout``, or None if the file has none.
 
     A member that is not one short text value (an array, a number, a long text) gives
     a description of it that is not a known layout, and is not read. That keeps the
     memory for a damaged or hostile member small.
     """
-    if LAYOUT_KEY not in content:
+    if not _has_member(content, LAYOUT_KEY, source):
         return None
     shape, dtype = _array_header(content, LAYOUT_KEY)
     if shape != () or dtype.kind != "U" or dtype.itemsize > _MAX_LAYOUT_ITEMSIZE:
         return f"<array of shape {shape} and dtype {dtype}>"
-    return str(content[LAYOUT_KEY])
+    return str(_read_member(content, LAYOUT_KEY))
 
 
-def _file_meta_of(content: typing.Any, source: Source) -> dict[str, typing.Any]:
-    """Return the file metadata of a collection, or an empty dict if there is none."""
-    if FILE_META_KEY not in content:
-        return {}
+def _file_meta_of(content: typing.Any, source: Source) -> dict[str, typing.Any] | None:
+    """Return the file metadata of a collection, or None if the file has none."""
+    if not _has_member(content, FILE_META_KEY, source):
+        return None
     try:
-        return meta_json.loads(str(content[FILE_META_KEY]))
+        return meta_json.loads(str(_read_member(content, FILE_META_KEY)))
     except ValueError as exc:
         raise ValueError(
             f"File {source} holds {FILE_META_KEY} that cannot be read: {exc}"
         ) from exc
+
+
+def _read_member(content: typing.Any, key: str) -> np.ndarray:
+    """Read the array ``<key>.npy``, never unpickling."""
+    with content.zip.open(f"{key}.npy") as handle:
+        return np.lib.format.read_array(handle, allow_pickle=False)
 
 
 def _read_entries(
@@ -647,7 +702,8 @@ def _array_header(content: typing.Any, key: str) -> tuple[tuple[int, ...], np.dt
         if version == (2, 0):
             shape, _, dtype = np.lib.format.read_array_header_2_0(handle)
             return shape, dtype
-    values = content[key]  # a newer header version: read the array
+    with content.zip.open(f"{key}.npy") as handle:  # a newer header version: read it
+        values = np.lib.format.read_array(handle, allow_pickle=content.allow_pickle)
     return values.shape, values.dtype
 
 
@@ -817,7 +873,10 @@ def _build(
         )
     part = parts[0]
     if file_meta:
-        part = Waveform(part.iq, part.clock, _merge_meta(file_meta, part.meta))
+        # The clock of the entry is its field; a ``clock`` key of the file is not
+        # copied into the metadata of the waveform.
+        shared = {key: value for key, value in file_meta.items() if key != "clock"}
+        part = Waveform(part.iq, part.clock, _merge_meta(shared, part.meta))
     if as_type is Waveform:
         return part
     return as_type(part.iq, part.clock, part.meta)
