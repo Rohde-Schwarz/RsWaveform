@@ -33,6 +33,7 @@ DATA = Path(__file__).parent / "data"
 # Calls with arguments of a wrong type go through this, so that the type checker lets
 # the tests pass them.
 LOOSE: Any = RsWaveform
+LOOSE_IO: Any = _io
 
 
 def _samples(count: int = 16, seed: int = 5) -> np.ndarray:
@@ -1195,6 +1196,45 @@ class TestWriteManyStagesModelObjects:
         RsWaveform.write_many(pairs)
 
         assert calls == [0, 1, 2]  # each file was moved before the next was written
+
+
+class TestEncodeStaged:
+    """The encoding half of ``save`` that ``write_many`` uses for model objects."""
+
+    @pytest.mark.parametrize("name", ["wv", "WV", "iqtar", "npz"])
+    def test_it_writes_the_bytes_of_a_single_save(self, tmp_path, name):
+        suffix = {"wv": ".wv", "WV": ".wv", "iqtar": ".iq.tar", "npz": ".npz"}[name]
+        waveform = _waveform()
+        staged = tmp_path / f"w{suffix}"
+
+        _io.encode_staged(waveform, staged, name)
+
+        assert _bytes(staged) == _single_save(waveform, staged)
+        assert _names(tmp_path) == ["reference", f"w{suffix}"]
+
+    def test_it_refuses_an_object_that_is_not_a_model_object(self, tmp_path):
+        with pytest.raises(TypeError, match="got ndarray"):
+            LOOSE_IO.encode_staged(_samples(), tmp_path / "w.wv", "wv")
+
+        assert _names(tmp_path) == []
+
+    def test_it_refuses_a_type_the_format_cannot_hold(self, tmp_path):
+        with pytest.raises(TypeError, match="wv"):
+            _io.encode_staged(_channels(), tmp_path / "w.wv", "wv")
+
+        assert _names(tmp_path) == []
+
+    def test_it_refuses_an_option_the_format_does_not_know(self, tmp_path):
+        with pytest.raises(TypeError, match="npz"):
+            _io.encode_staged(_waveform(), tmp_path / "w.npz", "npz", bogus=1)
+
+        assert _names(tmp_path) == []
+
+    def test_it_refuses_an_unknown_format(self, tmp_path):
+        with pytest.raises(ValueError, match="unknown"):
+            _io.encode_staged(_waveform(), tmp_path / "w.wv", "nope")
+
+        assert _names(tmp_path) == []
 
 
 def test_the_item_union_names_the_model_types():
