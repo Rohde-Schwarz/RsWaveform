@@ -37,7 +37,7 @@ from ._types import PathOrStream
 from ._window import checked_window
 from .conversion import detect_format
 from .errors import RsWaveformError, WaveformFileError
-from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from .model.multi import MultiChannelWaveform, MultiSegmentWaveform, _merge_meta
 from .model.waveform import Waveform
 from .utility.file_handling import replace_with_staged
 from .utility.stacklevel import transparent
@@ -106,9 +106,14 @@ def load(
     and an iq.tar file with one channel give a ``Waveform``. A wv file with several
     segments gives a ``MultiSegmentWaveform``, and an iq.tar file with several channels
     gives a ``MultiChannelWaveform``. An iqw file always gives a ``Waveform``. An npz
-    file holds no sign of segments or channels: one entry gives a ``Waveform`` and
-    several entries give a ``MultiSegmentWaveform``; ask for ``MultiChannelWaveform``
-    with ``as_type`` if the entries are channels.
+    file written by ``save`` from a collection says whether its entries are segments or
+    channels, so it loads as that collection, also with one entry, and with its file
+    metadata. An npz file without that sign (written before it existed, or by the
+    legacy ``Save``) gives a ``Waveform`` for one entry and a ``MultiSegmentWaveform``
+    for several; ask for ``MultiChannelWaveform`` with ``as_type`` if the entries are
+    channels. An npz file whose sign this version does not know gives a
+    ``UserWarning`` and loads like a file without one. A member of that kind that is
+    not an array makes the call raise ``WaveformFileError``.
 
     With ``as_type`` the result has that type, or the call raises. The classmethods
     ``Waveform.load``, ``MultiSegmentWaveform.load`` and ``MultiChannelWaveform.load``
@@ -117,11 +122,17 @@ def load(
     - A file with one part loads as a collection too: the part becomes its only
       segment or channel. The format decides where its metadata goes, as for a file
       with several parts: wv keeps ``comment``, ``rms`` and ``peak`` on the part and
-      the other keys on the collection, npz keeps all of it on the part, and iq.tar
-      keeps all of it on the collection. The sample rate is the field ``clock`` of
-      each part, not a ``clock`` key of its ``meta``.
+      the other keys on the collection, npz keeps all of it on the part (an npz file
+      that was saved from a collection keeps the file metadata on the collection),
+      and iq.tar keeps all of it on the collection. The sample rate is the field
+      ``clock`` of each part, not a ``clock`` key of its ``meta``.
     - A file with several parts does not load as a ``Waveform``: it raises
-      ``RsWaveformError`` with a hint to the collection to use.
+      ``RsWaveformError`` with a hint to the collection to use. An npz file of a
+      collection with one entry loads as a ``Waveform`` with the file metadata merged
+      into its metadata, and a key of the entry wins.
+    - ``as_type`` wins over the sign of an npz file: ``MultiSegmentWaveform`` reads
+      channels as segments, and ``MultiChannelWaveform`` reads segments as channels if
+      they have the same length and clock.
     - A format can hold only some types: wv holds ``Waveform`` and
       ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and ``MultiChannelWaveform``,
       iqw holds ``Waveform`` and npz holds all three. Any other type raises
@@ -270,6 +281,11 @@ def save(
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and ``MultiChannelWaveform``,
     iqw holds ``Waveform`` and npz holds all three. Any other type raises
     ``TypeError`` and writes nothing.
+
+    An npz file of a collection records whether its parts are segments or channels
+    and holds the file metadata of the collection, so ``load`` returns the same type
+    with the same metadata. Readers of earlier versions ignore both and see the parts
+    without the file metadata; the samples and the clocks are the same.
 
     Args:
         waveform: The object to write.
@@ -594,6 +610,13 @@ def _as_type(decoded: Any, wanted: type[Any]) -> Any:
 
 def _as_waveform(decoded: Any, wanted: type[Waveform]) -> Waveform:
     """Return the single waveform that the file holds as ``wanted``."""
+    if not isinstance(decoded, Waveform) and len(decoded) == 1:
+        # A collection of one part (an npz file with a layout): the part, with the
+        # file metadata merged in as ``split()`` does, except for a ``clock`` key:
+        # the clock is the field of the waveform and never a key of its metadata.
+        part = decoded.parts[0]
+        shared = {key: value for key, value in decoded.meta.items() if key != "clock"}
+        decoded = Waveform(part.iq, part.clock, _merge_meta(shared, part.meta))
     if not isinstance(decoded, Waveform):
         kind, name = (
             ("channels", "MultiChannelWaveform")

@@ -1231,7 +1231,7 @@ def test_encode_multi_segment_equals_the_legacy_saver_with_merged_meta():
             (second, {**file_meta, "clock": 2e6}),
         )
     )
-    _same_file_content(_adapter_npz(segments), expected)
+    _same_file_content(_adapter_npz(segments, _without_layout=True), expected)
 
 
 def test_encode_multi_channel_equals_the_legacy_saver():
@@ -1246,7 +1246,7 @@ def test_encode_multi_channel_equals_the_legacy_saver():
             (iq * 2, {"comment": "two channels", "clock": 1e6}),
         )
     )
-    _same_file_content(_adapter_npz(channels), expected)
+    _same_file_content(_adapter_npz(channels, _without_layout=True), expected)
     with np.load(io.BytesIO(_adapter_npz(channels))) as content:
         assert int(content["count"]) == 2
 
@@ -1274,10 +1274,16 @@ def test_encode_waveform_subclass_and_collection_subclasses_are_accepted():
     base = _adapter_npz(Waveform(iq, 1e6, {"clock": 1e6}))
     _same_file_content(_adapter_npz(Single(iq, 1e6, {"clock": 1e6})), base)
     _same_file_content(
-        _adapter_npz(Segments.join([Waveform(iq, 1e6, {"clock": 1e6})])), base
+        _adapter_npz(
+            Segments.join([Waveform(iq, 1e6, {"clock": 1e6})]), _without_layout=True
+        ),
+        base,
     )
     _same_file_content(
-        _adapter_npz(Channels.join([Waveform(iq, 1e6, {"clock": 1e6})])), base
+        _adapter_npz(
+            Channels.join([Waveform(iq, 1e6, {"clock": 1e6})]), _without_layout=True
+        ),
+        base,
     )
 
 
@@ -1574,7 +1580,7 @@ def test_multi_channel_round_trips_when_decoded_as_channels(tmp_path):
     path = str(tmp_path / "ch.npz")
     encode(path, channels)
     assert decode(path, as_type=MultiChannelWaveform) == channels
-    assert type(decode(path)) is MultiSegmentWaveform
+    assert decode(path) == channels
 
 
 def test_every_dtype_option_round_trips_through_the_legacy_loader(tmp_path):

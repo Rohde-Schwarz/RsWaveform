@@ -47,6 +47,10 @@ class Save(SaveInterface, NpzInterface):
         The meta data of a storage is written as it is, with no key added or
         renamed. A storage without a ``clock`` key gives an entry without one.
 
+        The file has no ``layout`` and no ``file_meta`` member, which only the typed
+        ``RsWaveform.save`` writes for a collection, so the file is the same as in
+        earlier versions.
+
         npz stores neither gain nor scale. A ``scale`` or ``gain`` other than 1
         emits a ``UserWarning`` and the samples are written unchanged.
         """
@@ -57,4 +61,4 @@ class Save(SaveInterface, NpzInterface):
         # caller of this method.
         warn_gain_and_scale_ignored("npz", scale, gain)
         segments = _legacy_raw.unchecked_segments(datas.storages)
-        _model.encode(file, segments, dtype=self.dtype)
+        _model.encode(file, segments, dtype=self.dtype, _without_layout=True)

@@ -32,6 +32,7 @@ from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.protocol import WaveformLike
 from RsWaveform.model.waveform import Waveform
+from RsWaveform.npz import _model as npz_model
 
 DATA = Path(__file__).parent / "data"
 SINGLE_WV = DATA / "dummy.wv"
@@ -148,7 +149,8 @@ class TestLoadReturnsWhatTheFileHolds:
 
     def test_npz_with_several_entries_is_a_multi_segment_waveform(self, tmp_path):
         parts = [_waveform(8, 1), _waveform(8, 2)]
-        path = _npz_file(tmp_path / "two.npz", MultiChannelWaveform(parts))
+        path = tmp_path / "two.npz"
+        npz_model.encode(path, MultiChannelWaveform(parts), _without_layout=True)
 
         loaded = RsWaveform.load(path)
 
@@ -298,9 +300,18 @@ class TestWaveformLoad:
             Waveform.load(MULTI_IQTAR)
 
     def test_multi_entry_npz_raises_with_a_hint(self, tmp_path):
-        path = _npz_file(tmp_path / "two.npz", MultiChannelWaveform([_waveform()] * 2))
+        path = tmp_path / "two.npz"
+        npz_model.encode(
+            path, MultiSegmentWaveform([_waveform()] * 2), _without_layout=True
+        )
 
         with pytest.raises(RsWaveformError, match="MultiSegmentWaveform.load"):
+            Waveform.load(path)
+
+    def test_multi_entry_npz_of_channels_raises_with_a_hint(self, tmp_path):
+        path = _npz_file(tmp_path / "two.npz", MultiChannelWaveform([_waveform()] * 2))
+
+        with pytest.raises(RsWaveformError, match="MultiChannelWaveform.load"):
             Waveform.load(path)
 
     def test_loads_iqw_with_a_clock(self):

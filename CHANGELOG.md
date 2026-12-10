@@ -2,6 +2,19 @@
 
 ### Unreleased
 
+#### Breaking changes and behavior changes
+
+- npz files saved from a `MultiSegmentWaveform` or `MultiChannelWaveform` keep the file
+  metadata in the new member `file_meta` and no longer merge it into every entry. The
+  legacy readers of this version (`npz.Load`, `convert`, `read_many` and the
+  `RsWaveform` class) merge it back into every entry when the file has a known
+  `layout`, the keys of the entry on top and without a `clock` key of the file, so they
+  see the metadata that a file of an earlier version held. Readers of 0.6.x ignore the
+  new members: they read the same samples and clocks, but see only the metadata of each
+  part, for example not the `comment` or the `center_frequency` of a collection that
+  came from an iq.tar file. Files without `layout` and the files of the legacy writers
+  are unchanged.
+
 #### Added
 
 - Typed metadata model in `RsWaveform.model`; the metadata types are not exported from
@@ -176,8 +189,32 @@
   (with the filter `error` no file is created or replaced), and a format that cannot
   hold its type raises `TypeError` before the first file is written. Files written
   from legacy items keep their bytes, and so do the error and warning behavior of both
-  functions; the only change is that the `ValueError` for an invalid item now names the model types
-  too. `target_format` stays case-sensitive, unlike `format` of `load` and `save`.
+  functions; the only change is that the `ValueError` for an invalid item now names the
+  model types too. A model object goes through the typed `save`, so a
+  `MultiSegmentWaveform` or `MultiChannelWaveform` written to npz by `write_many` has
+  the `layout` and `file_meta` members, and `read_many(..., as_type="auto")` returns
+  the same collection type for it; a `Waveform` and every legacy item are written as
+  plain entries, so one mixed call can write npz files with and without the members.
+  `target_format` stays case-sensitive, unlike `format` of `load` and `save`.
+- npz files record what a collection is. `save` writes two optional members for a
+  `MultiSegmentWaveform` or `MultiChannelWaveform`: `layout` (`segments` or `channels`)
+  and `file_meta` (the file metadata, as JSON text like the entry metadata). `load`
+  without `as_type` then returns the same collection type, also for a file with one
+  entry, with its file metadata on the collection and only the metadata of its own
+  part on each entry. An explicit `as_type` still wins and is checked (channels need
+  equal lengths and clocks); `Waveform.load` of a collection with one entry merges the
+  file metadata into the waveform, without a `clock` key of the file (the clock is the
+  field of the waveform). A `clock` key of the file metadata is never the clock of a
+  part, also not for a part with the default clock, so the typed and the legacy readers
+  give each part the same clock. A file without `layout` loads as before, and an
+  unknown `layout` value gives a `UserWarning` and loads like a file without one. A
+  member `layout` or `file_meta` that is not an array, and a `file_meta` that is not one
+  text value of at most 64 Mi characters, makes `load` raise `WaveformFileError`.
+  A `Waveform` is saved as before. The legacy writers (`npz.Save`, `convert`, and
+  `write_many` for legacy items such as `WaveformItem`, `RsWaveform` and
+  `ParentStorage`) do not write the members, so their files are byte for byte what
+  they were. Only the typed `save` writes them, and `write_many` uses it for model
+  objects.
 
 #### Changed
 
