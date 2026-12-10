@@ -171,10 +171,12 @@
   or `ValueError` before the first file is read. Without `as_type` the legacy loaders
   and the result are unchanged. `write_many` accepts `Waveform`, `MultiSegmentWaveform`
   and `MultiChannelWaveform` items next to the legacy items, also in one mixed list; a
-  model object is written by the public `save`, and a format that cannot hold its type
-  raises `TypeError` before the first file is written. Files written from legacy items
-  keep their bytes, and so do the error and warning behavior of both functions; the
-  only change is that the `ValueError` for an invalid item now names the model types
+  model object has the bytes of a single `save` and is staged with the other files, so a
+  clipping or clock warning is emitted once for the call before any target is touched
+  (with the filter `error` no file is created or replaced), and a format that cannot
+  hold its type raises `TypeError` before the first file is written. Files written
+  from legacy items keep their bytes, and so do the error and warning behavior of both
+  functions; the only change is that the `ValueError` for an invalid item now names the model types
   too. `target_format` stays case-sensitive, unlike `format` of `load` and `save`.
 
 #### Changed
