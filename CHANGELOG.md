@@ -292,9 +292,10 @@
 - A wv save that clips samples now emits a `ClippingWarning` (a `UserWarning`, new in
   `RsWaveform.errors`, and in `RsWaveform.__all__`). Before, `np.clip` hid it. The
   warning names the number of clipped values (I and Q counted separately), the largest
-  magnitude in times full scale (rounded up, at two decimals, so scaling the waveform
-  down by that factor is enough), and the remedy (a gain below 1, or scaling the
-  waveform down). It is emitted once per call of the public `RsWaveform.save` and
+  magnitude in times full scale (up to six significant digits, never with an
+  exponent), and the remedy: a gain below 1, or scaling the waveform down by at
+  least a factor that is rounded up to two decimals, so that factor is always enough.
+  It is emitted once per call of the public `RsWaveform.save` and
   `Waveform.save` / `MultiSegmentWaveform.save`, `wv.Save.save`, the `save` and
   `tobytes` methods of the legacy classes, the wv adapter `encode`,
   `formats.encode_int16_iq`, `write_many` and `convert`, and once per `WvWriter` when
