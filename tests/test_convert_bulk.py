@@ -11,6 +11,7 @@ import pytest
 import RsWaveform
 from RsWaveform import WaveformItem
 from RsWaveform import conversion as convert_module
+from RsWaveform.errors import ClockNotStoredWarning
 
 from ._wvhelp import payload_codes
 
@@ -43,7 +44,8 @@ def test_iqw_to_iqtar_to_wv_chain(tmp_path):
     np.testing.assert_allclose(back_wv.data[0], iq, atol=2**-15)
     assert back_wv.meta[0]["clock"] == 1e6
 
-    convert_module.wv2iqw(tmp_path / "a.wv", tmp_path / "b.iqw")
+    with pytest.warns(ClockNotStoredWarning, match="1000000 Hz"):
+        convert_module.wv2iqw(tmp_path / "a.wv", tmp_path / "b.iqw")
     again = RsWaveform.Iqw(file=str(tmp_path / "b.iqw"))
     np.testing.assert_allclose(again.data[0], iq, atol=2**-15)
 

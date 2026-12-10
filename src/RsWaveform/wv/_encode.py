@@ -21,6 +21,8 @@ import numpy as np
 from ..codecs import get_codec
 from ..formats.int16_iq import (
     FULL_SCALE,
+    ClipSummary,
+    collect_clipping,
     encode_int16_iq,
 )
 from ..legacy.meta.defaults import META_WV_DEFAULTS as META_DEFAULTS
@@ -30,6 +32,7 @@ from ..utility.clock import require_clock, warn_default_clock
 from ..utility.dsp import calculate_peak, calculate_rms
 from ..utility.file_handling import write_file_handle
 from ..utility.samples import require_one_dimensional
+from ..utility.save_notices import report_clipping
 from ._validate import logical_stacklevel, transparent
 from .utility.array_to_bytes import pack_bool_array_to_bytes
 
@@ -157,7 +160,9 @@ def write_single(
     """
     storage = data.storages[0]
     require_one_dimensional(storage.data)
-    payload, encrypted = saver._prepare(storage, scale, rounding)
+    clipped = ClipSummary()
+    with collect_clipping(clipped):
+        payload, encrypted = saver._prepare(storage, scale, rounding)
     view = _payload_view(payload)
     with io.BytesIO() as header:
         saver._write_common_header(header, data, storage, level_shift_db=level_shift_db)
@@ -167,6 +172,7 @@ def write_single(
     warn_default_clock(
         [storage.meta.get("clock")], stacklevel=logical_stacklevel(3, skip=1)
     )
+    report_clipping(clipped, logical_stacklevel(4, skip=1))
     with write_file_handle(file) as fp:
         fp.write(head)
         saver._write_empty_tag(fp, len(head), len(view), encrypted)
@@ -194,7 +200,9 @@ def write_multi(
     # first storage used as reference
     tmp_storage.meta.update(datas.storages[0].meta)
     tmp_storage.meta["type"] = "SMU-MWV"
-    payload, encrypted = saver._prepare(tmp_storage, scale, rounding)
+    clipped = ClipSummary()
+    with collect_clipping(clipped):
+        payload, encrypted = saver._prepare(tmp_storage, scale, rounding)
     view = _payload_view(payload)
     with io.BytesIO() as header:
         saver._write_type(header, tmp_storage)
@@ -223,6 +231,7 @@ def write_multi(
         (segment.meta.get("clock") for segment in datas.storages),
         stacklevel=logical_stacklevel(3, skip=1),
     )
+    report_clipping(clipped, logical_stacklevel(4, skip=1))
     with write_file_handle(file) as fp:
         fp.write(head)
         saver._write_empty_tag(fp, len(head), len(view), encrypted)
@@ -234,8 +243,17 @@ def stock_prepare_data(
     scale: float = FULL_SCALE,
     rounding: str = "half_away",
 ) -> np.ndarray:
-    """Quantize the samples to interleaved little-endian int16."""
-    return encode_int16_iq(data.data, scale, rounding)  # ty: ignore[invalid-argument-type]
+    """Quantize the samples to interleaved little-endian int16.
+
+    A save that collects the clipping reports it once. Called on its own, the warning
+    points at the caller of ``Save._prepare_data``.
+    """
+    return encode_int16_iq(
+        data.data,
+        scale,
+        rounding,  # ty: ignore[invalid-argument-type]
+        stacklevel=4,
+    )
 
 
 def _write_type(file: typing.IO, data: Storage):

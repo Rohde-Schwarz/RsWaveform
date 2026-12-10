@@ -18,6 +18,8 @@ from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface, warn_gain_and_scale_ignored
 from ..legacy.storage import Storage
 from ..utility.file_handling import write_file_handle
+from ..utility.save_notices import report_iqw_clock
+from ..utility.stacklevel import logical_stacklevel
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -40,6 +42,17 @@ def check_single_segment(datas: ParentStorage) -> None:
         )
 
 
+def _clock_of(datas: ParentStorage) -> typing.Any:
+    """Return the ``clock`` entry of the first storage, or None if there is none.
+
+    iqw saves the samples only, so a storage may have no meta data at all; that is
+    a waveform without a clock.
+    """
+    meta = getattr(datas.storages[0], "meta", None) if datas.storages else None
+    getter = getattr(meta, "get", None)
+    return getter("clock") if callable(getter) else None
+
+
 class Save(SaveInterface):
     """Save class for iqw."""
 
@@ -59,6 +72,18 @@ class Save(SaveInterface):
         ``save`` calls them as it always did. Without such an override the adapter
         writes the file, and a failing write leaves no file behind.
 
+        iqw stores no clock, and a file that is loaded again has the default clock
+        of 1 GHz. A save whose clock is a finite number other than that default emits
+        one :class:`~RsWaveform.errors.ClockNotStoredWarning` (a ``UserWarning``)
+        before anything is written. It names the clock and points at the caller of
+        ``save``. Any value that ``float`` converts to a finite number counts, such as
+        a numpy scalar, a ``Fraction`` or a ``Decimal``. A storage without a ``clock``
+        key, one with the default clock, the save of a loaded file, a NaN or infinite
+        clock (other validation owns it), a ``bool``, a string and any value that
+        ``float`` cannot convert are silent. Save to iq.tar or npz to keep the clock,
+        or silence the warning with
+        ``warnings.filterwarnings("ignore", category=ClockNotStoredWarning)``.
+
         Args:
             file: Path or binary stream.
             datas: Storage to write. It must hold exactly one segment.
@@ -73,6 +98,8 @@ class Save(SaveInterface):
         # The warning is raised here, not by the adapter, so that it points at the
         # caller of this method.
         warn_gain_and_scale_ignored("iqw", scale, gain)
+
+        report_iqw_clock(_clock_of(datas), logical_stacklevel(3, skip=1))
         if self._overrides_write():
             self._write(file, datas)
             return

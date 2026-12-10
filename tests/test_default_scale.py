@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import RsWaveform, iqtar, iqw
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 
 IQ = np.array([0.5 + 0.25j, -0.75 + 0.1j], dtype=np.complex64)
 
@@ -21,7 +22,7 @@ def test_base_save_without_scale_keeps_float_samples(tmp_path, load, save, name)
     path = tmp_path / name
     wf = RsWaveform(load=load, save=save)
     wf.data[0] = IQ
-    wf.meta[0]["clock"] = 1e6
+    wf.meta[0]["clock"] = DEFAULT_CLOCK_HZ
     wf.save(str(path))
 
     back = RsWaveform(load=load, file=str(path))

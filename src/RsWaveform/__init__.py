@@ -32,8 +32,10 @@ from . import (  # noqa: F401
 from ._io import load, save
 from .bulk import WaveformItem, read_many, write_many
 from .conversion import convert
-from .errors import (
+from .errors import (  # noqa: F401
     BulkError,
+    ClippingWarning,
+    ClockNotStoredWarning,
     CodecError,
     CodecNotFoundError,
     EncryptionNotSupportedError,
@@ -137,6 +139,8 @@ __all__ = [
     "MultiChannelWaveform",
     "WaveformLike",
     "WaveformFileError",
+    "ClippingWarning",
+    "ClockNotStoredWarning",
 ]
 
 # The legacy classes read these names from their own module now. In 0.6.0 they read

@@ -7,7 +7,9 @@ from pathlib import Path
 
 from . import iqtar, iqw, npz, wv
 from .legacy.parent_storage import ParentStorage
-from .utility.file_handling import replace_with_staged
+from .utility.file_handling import StagedFile
+from .utility.save_notices import deferred_notices
+from .utility.stacklevel import logical_stacklevel, transparent
 
 _FORMATS = {
     "wv": (wv.Load, wv.Save),
@@ -53,6 +55,17 @@ def convert(
         save_options: Keyword options for the saver (for example ``gain`` for wv;
             the deprecated ``scale`` is still accepted).
         **meta: Metadata to set on all channels, overriding file contents.
+
+    Warns:
+        ClippingWarning: A wv target got samples beyond full scale, which were
+            clipped.
+        ClockNotStoredWarning: An iqw target got a clock other than 1 GHz, which iqw
+            cannot store. Both warnings point at the caller of ``convert`` and change
+            no byte of the target. They are emitted before the target is replaced, so
+            with the filter ``error`` the call raises and the target keeps its old
+            content, or does not exist. When the call is interrupted
+            (``KeyboardInterrupt`` or any other exception), the staging directory is
+            removed before the exception leaves the call.
     """
     src_name = source_format or detect_format(source)
     dst_name = target_format or detect_format(target)
@@ -76,10 +89,20 @@ def convert(
         else:
             saver.save(str(staged), storage, *args, **options)
 
-    replace_with_staged(Path(target), write)
+    with deferred_notices() as notices:
+        staged = StagedFile(Path(target), write)
+    # The saver only noted what it clipped or dropped; the warnings point at the
+    # caller of ``convert`` (or of its shortcut). They come before the target is
+    # touched, so a filter that turns a warning into an error leaves it unchanged.
+    try:
+        notices.emit(logical_stacklevel(3, skip=1))
+        staged.commit()
+    finally:
+        staged.discard()
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:
+    @transparent
     def convert_files(
         source: str | Path,
         target: str | Path,

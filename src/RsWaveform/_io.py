@@ -40,6 +40,7 @@ from .errors import RsWaveformError, WaveformFileError
 from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from .model.waveform import Waveform
 from .utility.file_handling import replace_with_staged
+from .utility.stacklevel import transparent
 
 __all__ = ["load", "save"]
 
@@ -220,6 +221,7 @@ def load(
     return decoded if wanted is None else _as_type(decoded, wanted)
 
 
+@transparent
 def save(
     waveform: _AnyModel,
     target: PathOrStream,
@@ -262,7 +264,7 @@ def save(
     multiplies the samples before they are stored, so the loaded samples are about
     ``gain`` times the originals; ``scale`` is deprecated for wv. An iqw file stores
     no clock, so a loaded iqw waveform has the default clock of 1 GHz unless ``load``
-    is given ``clock``.
+    is given ``clock`` (a save with another clock warns, see below).
 
     A format can hold only some types: wv holds ``Waveform`` and
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and ``MultiChannelWaveform``,
@@ -284,6 +286,18 @@ def save(
             option that the format does not know, and every hook or other internal
             parameter of an adapter, raises ``TypeError``, and the message names the
             format and lists the options above.
+
+    Warns:
+        ClippingWarning: A wv save clipped samples beyond full scale (the real or
+            imaginary part, after ``gain``, rounds outside the int16 range). The
+            warning names the number of clipped values, the peak in times full scale
+            and a remedy; a multi-segment save warns once for all segments. The bytes
+            of the file do not change.
+        ClockNotStoredWarning: An iqw save got a clock other than 1 GHz, which iqw
+            cannot store, so a load gives the default clock back. Both warnings point
+            at the line that calls ``save``, not at a line inside the package. Silence
+            one with ``warnings.filterwarnings("ignore", category=ClippingWarning)``;
+            with the filter ``error`` the save raises and a path target gets no file.
 
     Raises:
         TypeError: If ``waveform`` is not a model object, if ``target`` is not a path
@@ -330,6 +344,7 @@ def save(
 load.__module__ = save.__module__ = "RsWaveform"
 
 
+@transparent
 def _replace_file(
     location: str, adapter: FormatAdapter, waveform: object, options: dict[str, Any]
 ) -> None:
@@ -340,12 +355,9 @@ def _replace_file(
     """
     path = Path(os.path.realpath(location))
 
+    @transparent
     def write(staged: Path) -> None:
-        if adapter.name in _STREAM_WRITE_FORMATS:
-            with open(staged, "wb") as stream:
-                adapter.encode(stream, waveform, **options)
-        else:
-            adapter.encode(str(staged), waveform, **options)
+        _encode_path(adapter, staged, waveform, options)
 
     try:
         replace_with_staged(path, write)
@@ -353,6 +365,52 @@ def _replace_file(
         if exc.errno is None or not _names_staged_file(exc):
             raise
         raise type(exc)(exc.errno, exc.strerror, location) from None
+
+
+@transparent
+def _encode_path(
+    adapter: FormatAdapter, path: Path, waveform: object, options: dict[str, Any]
+) -> None:
+    """Encode ``waveform`` to the file ``path``, a path that is written in place."""
+    if adapter.name in _STREAM_WRITE_FORMATS:
+        with open(path, "wb") as stream:
+            adapter.encode(stream, waveform, **options)
+    else:
+        adapter.encode(str(path), waveform, **options)
+
+
+@transparent
+def encode_staged(
+    waveform: _AnyModel, staged: Path, format: str, **options: Any
+) -> None:
+    """Encode ``waveform`` to ``staged``, a path in a staging directory of the caller.
+
+    This is the encoding half of :func:`save` for a caller that stages and moves the
+    files itself, such as ``write_many``: it checks the type and the options as
+    ``save`` does, then writes to ``staged`` in place. It makes no staging directory
+    of its own and never touches another path. A warning of the encoder goes to the
+    notices scope the caller has opened, or is emitted if there is none.
+
+    Args:
+        waveform: The object to write.
+        staged: The path to write; its directory exists.
+        format: The format name, in any letter case.
+        **options: The options of ``save`` for the format.
+
+    Raises:
+        TypeError: If ``waveform`` is not a model object, the format cannot hold its
+            type, or an option is unknown to the format.
+        ValueError: If the format is unknown or the waveform or an option is invalid.
+    """
+    if not isinstance(waveform, _MODEL_TYPES):
+        raise TypeError(
+            "waveform must be a Waveform, MultiSegmentWaveform or "
+            f"MultiChannelWaveform, got {type(waveform).__name__}"
+        )
+    adapter = _adapter(_format_name(str(staged), format))
+    adapter.check_accepts(waveform)
+    _check_options(adapter, "save", options)
+    _encode_path(adapter, staged, waveform, options)
 
 
 def _names_staged_file(exc: OSError) -> bool:

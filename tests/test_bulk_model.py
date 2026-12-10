@@ -25,6 +25,7 @@ from RsWaveform.legacy import ParentStorage
 from RsWaveform.legacy.storage import Storage
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
+from RsWaveform.utility.file_handling import StagedFile
 
 FIXED_DATE = datetime(2026, 3, 4, 5, 6, 7)
 DATA = Path(__file__).parent / "data"
@@ -505,23 +506,28 @@ class TestWriteManyWritesModelObjects:
 
         assert _bytes(written) == _single_save(_waveform(), written, format="wv")
 
-    def test_the_objects_are_written_by_the_public_save(self, tmp_path, monkeypatch):
-        calls: list[tuple[Any, Any, dict[str, Any]]] = []
-        original = _io.save
+    def test_the_objects_are_encoded_by_the_encoder_of_the_public_save(
+        self, tmp_path, monkeypatch
+    ):
+        calls: list[tuple[Any, Path, str, dict[str, Any]]] = []
+        original = _io.encode_staged
 
-        def spy(waveform: Any, target: Any, /, **kwargs: Any) -> None:
-            calls.append((waveform, target, kwargs))
-            original(waveform, target, **kwargs)
+        def spy(waveform: Any, staged: Path, format: str, **kwargs: Any) -> None:
+            calls.append((waveform, staged, format, kwargs))
+            original(waveform, staged, format, **kwargs)
 
-        monkeypatch.setattr(_io, "save", spy)
+        monkeypatch.setattr(_io, "encode_staged", spy)
         waveform = _waveform()
 
         RsWaveform.write_many([(tmp_path / "w.wv", waveform)])
 
-        ((saved, target, kwargs),) = calls
+        ((saved, staged, name, _),) = calls
         assert saved is waveform
-        assert Path(target) == tmp_path / "w.wv"
-        assert kwargs["format"] == "wv"
+        assert name == "wv"
+        assert staged.name == "w.wv"
+        assert staged.parent.parent == tmp_path  # the staging directory of the batch
+        assert staged.parent.name.startswith(".rswaveform-")
+        assert not staged.parent.exists()  # removed after the move
 
     def test_threads_give_the_same_files_as_one_thread(self, tmp_path):
         names = ["a.wv", "b.iqw", "c.iq.tar", "d.npz", "e.npz", "f.wv"]
@@ -848,10 +854,11 @@ class TestWriteManyOptionsForModelObjects:
     def test_other_deprecation_warnings_of_a_save_are_not_hidden(
         self, tmp_path, monkeypatch
     ):
-        def noisy(waveform: Any, target: Any, /, **kwargs: Any) -> None:
+        def noisy(waveform: Any, staged: Any, format: str, **kwargs: Any) -> None:
             warnings.warn("another deprecation", DeprecationWarning, stacklevel=1)
+            Path(staged).write_bytes(b"x")
 
-        monkeypatch.setattr(_io, "save", noisy)
+        monkeypatch.setattr(_io, "encode_staged", noisy)
 
         with pytest.warns(DeprecationWarning, match="another deprecation"):
             RsWaveform.write_many([(tmp_path / "w.wv", _waveform())], scale=0.5)
@@ -923,6 +930,271 @@ class TestWriteManyKeepsTheWriteGuarantees:
 
         assert [index for index, _, _ in info.value.errors] == [0]
         assert (tmp_path / "ok.npz").exists()
+
+
+LOUD = np.array([1.5 + 0.0j, 0.2 + 2.0j, -0.1 - 0.1j], dtype=np.complex64)
+
+
+class _Interrupt(BaseException):
+    """Stands for ``KeyboardInterrupt``, which pytest would take as its own."""
+
+
+def _loud(clock: float = 1e6) -> Waveform:
+    """A waveform that a wv save clips."""
+    return Waveform(LOUD, clock, {"date": FIXED_DATE})
+
+
+def _names(folder: Path) -> list[str]:
+    """The names in ``folder``, hidden staging directories included."""
+    return sorted(path.name for path in folder.iterdir())
+
+
+@pytest.fixture
+def as_error():
+    """Return a function that turns one warning category into an error."""
+    contexts: list[Any] = []
+
+    def make(category: type[Warning]) -> None:
+        context = warnings.catch_warnings()
+        context.__enter__()
+        contexts.append(context)
+        warnings.simplefilter("ignore")
+        warnings.simplefilter("error", category)
+
+    yield make
+    for context in reversed(contexts):
+        context.__exit__(None, None, None)
+
+
+class TestWriteManyStagesModelObjects:
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_an_error_filter_for_clipping_writes_no_wv_file(
+        self, tmp_path, as_error, workers
+    ):
+        pairs = [(tmp_path / f"{index}.wv", _loud()) for index in range(4)]
+        pairs.append((tmp_path / "quiet.wv", _waveform()))
+        as_error(RsWaveform.ClippingWarning)
+
+        with pytest.raises(RsWaveform.ClippingWarning):
+            RsWaveform.write_many(pairs, workers=workers)
+
+        assert _names(tmp_path) == []
+
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_an_error_filter_for_the_clock_writes_no_iqw_file(
+        self, tmp_path, as_error, workers
+    ):
+        pairs = [
+            (tmp_path / f"{index}.iqw", _waveform(clock=2e6)) for index in range(3)
+        ]
+        as_error(RsWaveform.ClockNotStoredWarning)
+
+        with pytest.raises(RsWaveform.ClockNotStoredWarning):
+            RsWaveform.write_many(pairs, workers=workers)
+
+        assert _names(tmp_path) == []
+
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_an_error_filter_writes_no_file_of_a_mixed_list(
+        self, tmp_path, as_error, workers
+    ):
+        legacy: WaveformItem = {"data": _samples(), "meta": {"clock": 1e6}}
+        pairs = [
+            (tmp_path / "legacy.wv", legacy),
+            (tmp_path / "quiet.wv", _waveform()),
+            (tmp_path / "model.npz", _waveform()),
+            (tmp_path / "channels.iq.tar", _channels()),
+            (tmp_path / "loud.wv", _loud()),
+        ]
+        as_error(RsWaveform.ClippingWarning)
+
+        with pytest.raises(RsWaveform.ClippingWarning):
+            RsWaveform.write_many(pairs, workers=workers)
+
+        assert _names(tmp_path) == []
+
+    def test_a_clipping_legacy_item_stops_a_mixed_list_too(self, tmp_path, as_error):
+        loud: WaveformItem = {"data": LOUD, "meta": {"clock": 1e6}}
+        pairs = [(tmp_path / "a.wv", _waveform()), (tmp_path / "b.wv", loud)]
+        as_error(RsWaveform.ClippingWarning)
+
+        with pytest.raises(RsWaveform.ClippingWarning):
+            RsWaveform.write_many(pairs)
+
+        assert _names(tmp_path) == []
+
+    @pytest.mark.parametrize(
+        ("suffix", "category", "waveform"),
+        [
+            (".wv", RsWaveform.ClippingWarning, _loud()),
+            (".iqw", RsWaveform.ClockNotStoredWarning, _waveform(clock=2e6)),
+        ],
+    )
+    def test_an_error_filter_keeps_the_content_of_existing_targets(
+        self, tmp_path, as_error, suffix, category, waveform
+    ):
+        old = tmp_path / f"old{suffix}"
+        other = tmp_path / "other.npz"
+        RsWaveform.save(_waveform(), old)
+        RsWaveform.save(_waveform(), other)
+        before = (old.read_bytes(), other.read_bytes())
+        as_error(category)
+
+        with pytest.raises(category):
+            RsWaveform.write_many([(other, _waveform(8)), (old, waveform)])
+
+        assert (old.read_bytes(), other.read_bytes()) == before
+        assert _names(tmp_path) == sorted([old.name, other.name])
+
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_the_clipping_warning_comes_once_from_the_calling_thread(
+        self, tmp_path, workers
+    ):
+        pairs = [(tmp_path / f"{index}.wv", _loud()) for index in range(4)]
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            RsWaveform.write_many(pairs, workers=workers)
+
+        clipped = [w for w in caught if w.category is RsWaveform.ClippingWarning]
+        assert len(clipped) == 1
+        assert clipped[0].filename == __file__
+        assert "4 files" in str(clipped[0].message)
+
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_the_clock_warning_comes_once_per_clock_from_the_calling_thread(
+        self, tmp_path, workers
+    ):
+        pairs = [
+            (tmp_path / f"{index}.iqw", _waveform(clock=2e6)) for index in range(4)
+        ]
+        pairs.append((tmp_path / "other.iqw", _waveform(clock=3e6)))
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            RsWaveform.write_many(pairs, workers=workers)
+
+        dropped = [w for w in caught if w.category is RsWaveform.ClockNotStoredWarning]
+        assert len(dropped) == 2
+        assert {w.filename for w in dropped} == {__file__}
+
+    def test_the_warnings_come_before_any_target_is_moved(self, tmp_path, monkeypatch):
+        pairs = [(tmp_path / f"{index}.wv", _loud()) for index in range(3)]
+        pairs.append((tmp_path / "x.iqw", _waveform(clock=2e6)))
+        seen: list[int] = []
+        real = StagedFile.commit
+
+        def commit(self: StagedFile) -> None:
+            seen.append(len(caught))
+            real(self)
+
+        monkeypatch.setattr(StagedFile, "commit", commit)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            RsWaveform.write_many(pairs, workers=2)
+
+        assert len(seen) == 4
+        assert (
+            min(seen) == 2
+        )  # the clipping and the clock warning, before the first move
+
+    @pytest.mark.parametrize("suffix", [".wv", ".iqw"])
+    def test_a_file_has_the_bytes_of_a_single_save_when_it_warns(
+        self, tmp_path, suffix
+    ):
+        waveform = _loud(2e6)
+        target = tmp_path / f"w{suffix}"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            expected = _single_save(waveform, target)
+            RsWaveform.write_many([(target, waveform)])
+
+        assert _bytes(target) == expected
+
+    def test_a_batch_uses_no_staging_directory_inside_another(
+        self, tmp_path, monkeypatch
+    ):
+        folders: list[list[Path]] = []
+        original = _io.encode_staged
+
+        def spy(waveform: Any, staged: Path, format: str, **kwargs: Any) -> None:
+            folders.append([p for p in tmp_path.rglob("*") if p.is_dir()])
+            original(waveform, staged, format, **kwargs)
+
+        monkeypatch.setattr(_io, "encode_staged", spy)
+        pairs = [(tmp_path / f"{index}.wv", _waveform(8, index)) for index in range(3)]
+
+        RsWaveform.write_many(pairs, workers=2)
+
+        assert folders
+        for listing in folders:
+            assert listing
+            assert all(p.parent == tmp_path for p in listing)
+            assert all(p.name.startswith(".rswaveform-") for p in listing)
+        assert _names(tmp_path) == ["0.wv", "1.wv", "2.wv"]
+
+    @pytest.mark.parametrize("workers", [1, 3])
+    def test_an_interrupt_while_a_model_object_is_written_leaves_no_staging(
+        self, tmp_path, monkeypatch, workers
+    ):
+        original = _io.encode_staged
+        calls: list[Path] = []
+
+        def interrupting(
+            waveform: Any, staged: Path, format: str, **kwargs: Any
+        ) -> None:
+            calls.append(staged)
+            if len(calls) == 3:
+                raise _Interrupt
+            original(waveform, staged, format, **kwargs)
+
+        monkeypatch.setattr(_io, "encode_staged", interrupting)
+        pairs = [(tmp_path / f"{index}.wv", _waveform(8, index)) for index in range(5)]
+
+        with pytest.raises(_Interrupt) as raised:
+            RsWaveform.write_many(pairs, workers=workers)
+
+        assert raised.value.__traceback__ is not None
+        assert _names(tmp_path) == []
+
+    def test_an_interrupt_keeps_the_content_of_an_existing_target(
+        self, tmp_path, monkeypatch
+    ):
+        target = tmp_path / "old.wv"
+        target.write_bytes(b"old content")
+
+        def interrupting(*args: Any, **kwargs: Any) -> None:
+            raise _Interrupt
+
+        monkeypatch.setattr(_io, "encode_staged", interrupting)
+
+        with pytest.raises(_Interrupt):
+            RsWaveform.write_many([(target, _waveform())])
+
+        assert _names(tmp_path) == ["old.wv"]
+        assert target.read_bytes() == b"old content"
+
+    def test_a_batch_of_iqtar_and_npz_objects_moves_each_file_at_once(
+        self, tmp_path, monkeypatch
+    ):
+        calls: list[int] = []
+
+        real = _io.encode_staged
+
+        def spy(waveform: Any, staged: Path, format: str, **kwargs: Any) -> None:
+            calls.append(len([n for n in _names(tmp_path) if not n.startswith(".")]))
+            real(waveform, staged, format, **kwargs)
+
+        monkeypatch.setattr(_io, "encode_staged", spy)
+        pairs = [
+            (tmp_path / "a.npz", _waveform()),
+            (tmp_path / "b.iq.tar", _channels()),
+            (tmp_path / "c.npz", _waveform()),
+        ]
+
+        RsWaveform.write_many(pairs)
+
+        assert calls == [0, 1, 2]  # each file was moved before the next was written
 
 
 def test_the_item_union_names_the_model_types():

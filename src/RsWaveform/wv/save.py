@@ -48,6 +48,16 @@ class Save(SaveInterface):
     ) -> None:
         """Save waveform data to file.
 
+        A value of I or Q whose code, after the gain and the rounding, lies beyond
+        the int16 range is clipped to the limit of that range, so the waveform is
+        distorted. A code that is the limit itself is not clipped. The save then emits
+        one :class:`~RsWaveform.errors.ClippingWarning` (a ``UserWarning``) before
+        anything is written. It counts the clipped values (I and Q separately), gives
+        the largest magnitude in times full scale and names a gain below 1 as the
+        remedy. The warning points at the caller of ``save``, and the bytes are the
+        same with or without it. To silence it, use
+        ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
+
         Args:
             file: Path or binary stream.
             datas: Storages to write.
@@ -63,6 +73,9 @@ class Save(SaveInterface):
         Raises:
             ValueError: If ``gain`` is given and outside (0, 1], or ``scale`` and
                 ``gain`` are both given.
+
+        Warns:
+            ClippingWarning: If samples were clipped.
         """
         _adapter().save_parent(
             file, datas, scale=scale, gain=gain, rounding=rounding, saver=self

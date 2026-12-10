@@ -28,8 +28,10 @@ from .legacy.save_interface import warn_gain_and_scale_ignored, warn_gain_ignore
 from .legacy.storage import Storage
 from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from .model.waveform import Waveform
-from .utility.file_handling import replace_with_staged
+from .utility.file_handling import StagedBatch
 from .utility.samples import require_one_dimensional
+from .utility.save_notices import SaveNotices, deferred_notices
+from .utility.stacklevel import logical_stacklevel
 
 if typing.TYPE_CHECKING:
     from .legacy import RsWaveform
@@ -55,6 +57,9 @@ _LEGACY_RESULT = _LegacyResult()
 # The start of the message of the deprecated wv ``scale`` warning, see
 # ``resolve_wv_scale``; a test pins that a call emits it once.
 _SCALE_WARNING = "the scale argument is deprecated"
+
+# The formats whose save can warn: wv about clipping and iqw about the lost clock.
+_WARNING_FORMATS = frozenset({"wv", "iqw"})
 
 
 class _WaveformItemData(typing.TypedDict):
@@ -114,10 +119,12 @@ def write_many(
     a ``DATE`` tag it holds is kept. A :class:`WaveformItem` without a ``date`` gets
     the start time of the call, so all such files of one call share one DATE tag.
 
-    A model object is written by :func:`RsWaveform.save`, so a file has the bytes
-    that a single ``save`` of the object writes. The start time of the call is not
-    added to it: wv and iq.tar write the time of the save when the object holds no
-    ``date``, as ``save`` does, so each such file gets its own time.
+    A model object is encoded by the encoder that :func:`RsWaveform.save` uses, so a
+    file has the bytes that a single ``save`` of the object writes. Its warnings (a
+    clipped wv file, a clock that iqw drops) are held and emitted once for the call,
+    as for the other items. The start time of the call is not added to it: wv and
+    iq.tar write the time of the save when the object holds no ``date``, as ``save``
+    does, so each such file gets its own time.
 
     A format can hold only some of the model types: wv holds ``Waveform`` and
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
@@ -144,6 +151,33 @@ def write_many(
 
     Returns:
         The written paths in input order.
+
+    Warns:
+        ClippingWarning: Samples of wv files were beyond full scale and clipped. The
+            call warns once for all files, with the count and the peak of all of
+            them, and names the number of files if more than one clipped.
+        ClockNotStoredWarning: An iqw file got a clock other than 1 GHz, which iqw
+            cannot store. The call warns once for each such clock. Both warnings
+            point at the caller of ``write_many`` and change no byte of a file. All
+            files are written to staging directories first. The warnings are emitted
+            from the calling thread, also with ``workers`` above 1, after that and
+            before any file is moved to its target. With the filter ``error`` the
+            call raises and no target is touched. Silence one with
+            ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
+
+    Note:
+        Disk use. When any target is a wv or an iqw file, the call stages every file
+        before it moves the first one, so it needs room for a second copy of all
+        files until the call ends, on the file system of each target (an overwritten
+        target is kept until its replacement is moved). A batch of iq.tar and npz
+        targets only moves each file as soon as it is written and needs no extra
+        room for the other files.
+
+        Interruption. When the call is stopped (``KeyboardInterrupt`` or any other
+        exception), every staging directory is removed before the exception leaves
+        the call, so no staged file stays behind. A file that was already moved to its
+        target stays written; a file that was not yet moved is not written, and its
+        target keeps the content it had. The moves are not atomic as a group.
 
     Raises:
         TypeError: An unknown keyword argument is given, or the format of a target
@@ -174,16 +208,47 @@ def write_many(
     _check_iqw_segments(targets, names, sources)
     _check_model_types(targets, names, sources)
 
-    def one(index: int) -> Path:
-        _save_target(names[index], targets[index], sources[index], options)
-        return targets[index]
+    notices = [SaveNotices() for _ in pairs]
+    # Only a wv or an iqw save can warn. Without such a target, each file can be moved
+    # as soon as it is written, so the call needs no room for all staged files.
+    hold = any(name in _WARNING_FORMATS for name in names)
 
-    with _scale_warning_once(options, names, sources):
-        values, failures = _run_many(range(len(pairs)), one, workers)
+    with StagedBatch(len(pairs)) as batch:
+
+        def one(index: int) -> Path:
+            with deferred_notices(notices[index]):
+                batch.stage(
+                    index,
+                    targets[index],
+                    _writer_of(names[index], sources[index], options),
+                    hold=hold,
+                )
+            return targets[index]
+
+        with _scale_warning_once(options, names, sources):
+            _, failures = _run_many(range(len(pairs)), one, workers)
+        _emit_notices(notices, {index for index, _ in failures})
+        failures = sorted(failures + batch.commit())
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
-    return typing.cast(list[Path], values)
+    return targets
+
+
+def _emit_notices(notices: list[SaveNotices], failed: set[int]) -> None:
+    """Warn once for the files of a ``write_many`` call that were written.
+
+    The worker threads only note what they clipped or dropped. The warnings come
+    from the calling thread, so they point at the caller of ``write_many``, with one
+    message for the clipping of all files and one for each dropped clock.
+    """
+    total = SaveNotices()
+    for index, held in enumerate(notices):
+        if index not in failed:
+            total.merge(held)
+    # The level counts this function and ``write_many`` between the warning and the
+    # caller; the alias in the wv package is transparent.
+    total.emit(logical_stacklevel(4, skip=1))
 
 
 @typing.overload
@@ -389,25 +454,6 @@ def _write_options(
     return _WriteOptions(code, full_scale, gain, rounding, scale)
 
 
-def _save_target(
-    name: str, target: Path, source: ParentStorage | ModelObject, options: _WriteOptions
-) -> None:
-    """Write one file of a legacy storage or of a model object.
-
-    A storage goes through a staged copy that is then moved into place, see
-    :func:`~RsWaveform.utility.file_handling.replace_with_staged`. A model object is
-    written by the public ``save``, which stages the file the same way.
-    """
-    if isinstance(source, ParentStorage):
-        replace_with_staged(
-            target, lambda staged: _save_staged(name, staged, source, options)
-        )
-    else:
-        _public_io().save(
-            source, str(target), format=name, **_model_options(name, options)
-        )
-
-
 @contextlib.contextmanager
 def _scale_warning_once(
     options: _WriteOptions, names: list[str], sources: list[ParentStorage | ModelObject]
@@ -451,6 +497,27 @@ def _model_options(name: str, options: _WriteOptions) -> dict[str, typing.Any]:
     if name == "wv":
         found["rounding"] = options.rounding
     return found
+
+
+def _writer_of(
+    name: str, source: ParentStorage | ModelObject, options: _WriteOptions
+) -> typing.Callable[[Path], None]:
+    """Return the function that writes ``source`` to a staged path as ``name``.
+
+    A legacy storage is written by the legacy saver of the format. A model object is
+    encoded by the adapter of the format (see ``encode_staged`` of the public
+    ``save`` module), into the staged path of the batch and without a staging of its
+    own, so a warning of the save is noted for the batch like one of a legacy save.
+    """
+    if isinstance(source, ParentStorage):
+        return lambda staged: _save_staged(name, staged, source, options)
+
+    def write_model(staged: Path) -> None:
+        _public_io().encode_staged(
+            source, staged, name, **_model_options(name, options)
+        )
+
+    return write_model
 
 
 def _save_staged(

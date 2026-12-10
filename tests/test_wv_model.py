@@ -22,6 +22,7 @@ import pytest
 
 from RsWaveform import codecs, wv
 from RsWaveform.errors import (
+    ClippingWarning,
     CodecNotFoundError,
     EncryptionNotSupportedError,
     WvParseError,
@@ -1210,7 +1211,8 @@ def test_prepare_data_hook_shares_the_samples_and_nested_values_with_the_model()
         del data.meta["comment"]
         return wv.Save._prepare_data(data, scale)
 
-    adapter_bytes(waveform, prepare_data=hook)
+    with pytest.warns(ClippingWarning):  # the hook doubles the samples
+        adapter_bytes(waveform, prepare_data=hook)
     np.testing.assert_array_equal(waveform.iq, 2 * before)
     assert waveform.meta["marker"] == {"list": [1, 2, 3]}
     assert waveform.meta["comment"] == "s"

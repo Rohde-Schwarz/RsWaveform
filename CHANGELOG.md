@@ -301,6 +301,58 @@
     file behind.
     The module helpers `iqw.load._skip`, `npz.load._as_dtype`, `_combine` and
     `_complex_entry`, and `npz.save._complex_samples`, are removed as well.
+- A wv save that clips samples now emits a `ClippingWarning` (a `UserWarning`, new in
+  `RsWaveform.errors`, and in `RsWaveform.__all__`). Before, `np.clip` hid it. The
+  warning names the number of clipped values (I and Q counted separately), the largest
+  magnitude in times full scale (up to six significant digits, never with an
+  exponent), and the remedy: a gain below 1, or scaling the waveform down by at
+  least a factor that is rounded up to two decimals, so that factor is always enough.
+  It is emitted once per call of the public `RsWaveform.save` and
+  `Waveform.save` / `MultiSegmentWaveform.save`, `wv.Save.save`, the `save` and
+  `tobytes` methods of the legacy classes, the wv adapter `encode`,
+  `formats.encode_int16_iq`, `write_many` and `convert`, and once per `WvWriter` when
+  it closes. It points at the line that calls the public function or method, not at a
+  line inside the package; a `WvWriter` in a `with` block points at the `with` line.
+  A value is clipped when its code, after the gain and the rounding, lies beyond the
+  int16 range, so a value that maps to 32767 or -32768 does not warn. The bytes of
+  the file are unchanged. To silence it:
+  `warnings.filterwarnings("ignore", category=ClippingWarning)`.
+- A save to iqw whose clock is not 1 GHz, the clock that a loaded iqw file has, now
+  emits a `ClockNotStoredWarning` (a `UserWarning`, new in `RsWaveform.errors`, and in
+  `RsWaveform.__all__`), because iqw stores no clock. The message names the clock and
+  suggests iq.tar or npz. It is emitted by the same entry points as above that write
+  iqw, once per call and clock, and a lossless round trip stays silent. Any clock that
+  `float()` converts to a finite number counts (numpy scalars, `Fraction`, `Decimal`,
+  ints). A NaN or infinite clock, a `bool` or numpy bool (also as a 0-d array), a
+  string, a complex number, an array, and any value whose `float()` fails with any
+  exception stay silent, and a complex clock raises no `ComplexWarning`. The bytes are
+  unchanged. To silence it:
+  `warnings.filterwarnings("ignore", category=ClockNotStoredWarning)`. Both warning
+  classes import from the root: `from RsWaveform import ClippingWarning,
+  ClockNotStoredWarning`.
+- The root `__all__` now ends with `ClippingWarning` and `ClockNotStoredWarning`. The
+  contract test of the root names (`tests/test_legacy_root_compat.py`) pinned the
+  list of 0.6.0 plus the public model names; it now expects these two names after
+  them, and the order of the earlier names is unchanged. The classes are also in the
+  API documentation.
+- `write_many` and `convert` now write each file to a staging directory first and move
+  the files to their targets after the save warnings are emitted. With a warning
+  filter set to `error`, the call raises and no target is created or replaced, as for
+  a single save. Before, the files were moved one by one as they were written. A file
+  that cannot be written or moved is still reported in `WriteManyError`, and the
+  others are written.
+  - `write_many` stages the files only when a target is a wv or an iqw file, the only
+    formats that can warn. A batch of iq.tar and npz targets moves each file as soon as
+    it is written, as before. A batch with a wv or iqw target needs room for a second
+    copy of all files until the call ends, on the file system of each target, and an
+    overwritten target is kept until its replacement is moved.
+  - When the call is stopped by `KeyboardInterrupt` or any other exception, all
+    staging directories are removed before the exception leaves the call, and no
+    `ResourceWarning` is emitted. A file that was already moved stays written; a file
+    that was not yet moved is not written. Before, an interrupt could leave
+    `.rswaveform-*` staging directories next to the targets.
+- `RsWaveform.legacy.meta.defaults.DEFAULT_CLOCK_HZ` names the default clock of 1 GHz
+  that was a private constant and a literal before. The npz adapter uses it too.
 
 #### Deprecated
 
