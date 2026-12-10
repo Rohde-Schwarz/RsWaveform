@@ -126,6 +126,15 @@ def write_many(
     iq.tar write the time of the save when the object holds no ``date``, as ``save``
     does, so each such file gets its own time.
 
+    npz files differ by kind of item. A legacy item (a :class:`WaveformItem`, an
+    :class:`RsWaveform` or a :class:`ParentStorage`) is written by the legacy saver as
+    plain entries, byte for byte as before, with no ``layout`` and no ``file_meta``
+    member. A model object is written by the typed ``save``: a
+    ``MultiSegmentWaveform`` or ``MultiChannelWaveform`` gets both members, so
+    ``read_many(..., as_type="auto")`` returns the same collection type, and a
+    ``Waveform`` is written as plain entries. One mixed call can therefore write npz
+    files with and without the members.
+
     A format can hold only some of the model types: wv holds ``Waveform`` and
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
     ``MultiChannelWaveform``, iqw holds ``Waveform`` and npz holds all three. For a
@@ -311,7 +320,13 @@ def read_many(
             exactly that class, as ``load(path, as_type=...)`` does. ``"auto"`` or
             ``None``: every file gives what it holds, one of the three model types,
             as ``load(path)`` does. Passing ``None`` explicitly is not the same as
-            leaving ``as_type`` out. The argument is keyword-only.
+            leaving ``as_type`` out. For an npz file, ``"auto"`` and ``None`` follow
+            its ``layout`` member (written by the typed ``save`` and by ``write_many``
+            for a model object): ``segments`` gives a ``MultiSegmentWaveform`` and
+            ``channels`` a ``MultiChannelWaveform``; a file without one gives a
+            ``Waveform`` for one entry and a ``MultiSegmentWaveform`` for several.
+            A model type always wins over ``layout`` and is checked (channels need
+            equal lengths and clocks). The argument is keyword-only.
         **load_options: Keyword options forwarded to every loader, for example
             ``dtype=np.complex128``. Loaders take different options, so pass only
             options that all files of the call accept. With ``as_type`` they are the
