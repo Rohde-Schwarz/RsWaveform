@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import sys
 from pathlib import Path
 
@@ -26,8 +27,9 @@ def merge(results: list[dict], label: str) -> dict:
         label: The label of the merged result.
 
     Returns:
-        The first result with the best timing of each scenario and a ``rounds``
-        count.
+        The first result with the best timing of each scenario (``seconds``) and a
+        ``rounds`` count. If every input holds ``median_seconds`` and ``worst_seconds``,
+        the result holds the median of the round medians and the worst time too.
 
     Raises:
         ValueError: If ``results`` is empty, or the files differ in build, machine,
@@ -46,7 +48,23 @@ def merge(results: list[dict], label: str) -> dict:
         name: min(result["seconds"][name] for result in results)
         for name in first["seconds"]
     }
-    return {**first, "label": label, "rounds": len(results), "seconds": seconds}
+    merged = {**first, "label": label, "rounds": len(results), "seconds": seconds}
+    merged.pop("median_seconds", None)
+    merged.pop("worst_seconds", None)
+    if all("median_seconds" in result for result in results):
+        # The median over the rounds of the median of each round, and the worst
+        # single call of any round: they show how noisy the best times are.
+        merged["median_seconds"] = {
+            name: statistics.median(
+                result["median_seconds"][name] for result in results
+            )
+            for name in seconds
+        }
+        merged["worst_seconds"] = {
+            name: max(result["worst_seconds"][name] for result in results)
+            for name in seconds
+        }
+    return merged
 
 
 def main() -> int:

@@ -193,3 +193,58 @@ def test_the_typed_scenarios_run_without_warnings(scenarios, tmp_path):
             run()
 
     assert {"wv_load", "npz_save", "model_iqw_save", "model_npz_load"} <= set(built)
+
+
+def _with_spread(median: dict, worst: dict, **seconds: float) -> dict:
+    return {**_result(**seconds), "median_seconds": median, "worst_seconds": worst}
+
+
+def test_merge_keeps_the_median_of_the_medians_and_the_worst_time(merge_script):
+    merged = merge_script.merge(
+        [
+            _with_spread({"a": 3.0}, {"a": 9.0}, a=1.0),
+            _with_spread({"a": 5.0}, {"a": 4.0}, a=2.0),
+            _with_spread({"a": 4.0}, {"a": 6.0}, a=3.0),
+        ],
+        "m",
+    )
+
+    assert merged["seconds"] == {"a": 1.0}
+    assert merged["median_seconds"] == {"a": 4.0}
+    assert merged["worst_seconds"] == {"a": 9.0}
+
+
+def test_merge_leaves_out_the_spread_if_one_input_lacks_it(merge_script):
+    merged = merge_script.merge(
+        [_with_spread({"a": 3.0}, {"a": 9.0}, a=1.0), _result(a=2.0)], "m"
+    )
+
+    assert "median_seconds" not in merged and "worst_seconds" not in merged
+
+
+def test_compare_reports_the_change_of_the_medians(compare_script):
+    base = _with_spread({"a": 2.0, "b": 1.0}, {}, a=1.0, b=1.0)
+    new = _with_spread({"a": 2.2, "b": 0.5}, {}, a=1.0, b=1.0)
+
+    rows = compare_script.compare(base, new)
+    table = compare_script.format_table(rows, 5.0)
+
+    assert rows[0].median_change_percent == pytest.approx(10.0)
+    assert rows[1].median_change_percent == pytest.approx(-50.0)
+    assert "median change" in table.splitlines()[0]
+
+
+def test_compare_has_no_median_change_without_medians(compare_script):
+    rows = compare_script.compare(_result(a=1.0), _result(a=1.0))
+
+    assert rows[0].median_change_percent is None
+    assert "median" not in compare_script.format_table(rows, 5.0)
+
+
+def test_timings_returns_one_duration_for_each_call(scenarios, monkeypatch):
+    # Start and stop reading of three calls: durations 3, 1 and 2 seconds.
+    clock = iter([0.0, 3.0, 10.0, 11.0, 20.0, 22.0] * 2)
+    monkeypatch.setattr(scenarios.time, "perf_counter", lambda: next(clock))
+
+    assert scenarios.timings(lambda: None, repeat=3) == [3.0, 1.0, 2.0]
+    assert scenarios.timeit(lambda: None, repeat=3) == 1.0

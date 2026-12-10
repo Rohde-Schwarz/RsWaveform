@@ -2,6 +2,10 @@
 
 Usage: python benchmarks/run.py --label before [--samples 1000000]
        [--repeat 3] [--force]
+
+The result holds the best time of each scenario (``seconds``), and its median and
+its worst time over the repeats (``median_seconds``, ``worst_seconds``) to make the
+noise of the run visible.
 """
 
 from __future__ import annotations
@@ -9,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import statistics
 import sys
 from pathlib import Path
 
@@ -54,16 +59,21 @@ def main() -> None:
     except FileExistsError as error:
         parser.error(str(error))
     with scenarios.workspace() as work:
-        results = {
-            name: scenarios.timeit(fn, args.repeat)
+        durations = {
+            name: scenarios.timings(fn, args.repeat)
             for name, fn in scenarios.build(args.samples, work).items()
         }
+    results = {name: min(values) for name, values in durations.items()}
     out = {
         "label": args.label,
         "samples": args.samples,
         "repeat": args.repeat,
         **environment(),
         "seconds": results,
+        "median_seconds": {
+            name: statistics.median(values) for name, values in durations.items()
+        },
+        "worst_seconds": {name: max(values) for name, values in durations.items()},
     }
     path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     for name, sec in results.items():

@@ -188,10 +188,16 @@ def _model_scenarios(
     }
 
 
-def timeit(fn: Callable[[], object], repeat: int = 3) -> float:
-    best = float("inf")
+def timings(fn: Callable[[], object], repeat: int = 3) -> list[float]:
+    """Return the duration in seconds of ``repeat`` calls of ``fn``."""
+    durations = []
     for _ in range(repeat):
         t0 = time.perf_counter()
         fn()
-        best = min(best, time.perf_counter() - t0)
-    return best
+        durations.append(time.perf_counter() - t0)
+    return durations
+
+
+def timeit(fn: Callable[[], object], repeat: int = 3) -> float:
+    """Return the best duration in seconds of ``repeat`` calls of ``fn``."""
+    return min(timings(fn, repeat))

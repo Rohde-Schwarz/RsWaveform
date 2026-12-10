@@ -24,11 +24,20 @@ class Row:
     name: str
     base_seconds: float
     new_seconds: float
+    base_median: float | None = None
+    new_median: float | None = None
 
     @property
     def change_percent(self) -> float:
         """Return how much slower the new timing is; negative means faster."""
         return (self.new_seconds / self.base_seconds - 1.0) * 100.0
+
+    @property
+    def median_change_percent(self) -> float | None:
+        """Return the same change for the medians, or None if a file has none."""
+        if self.base_median is None or self.new_median is None:
+            return None
+        return (self.new_median / self.base_median - 1.0) * 100.0
 
 
 def compare(base: dict, new: dict) -> list[Row]:
@@ -42,8 +51,16 @@ def compare(base: dict, new: dict) -> list[Row]:
         The rows in the order of the baseline.
     """
     base_seconds, new_seconds = base["seconds"], new["seconds"]
+    base_median = base.get("median_seconds", {})
+    new_median = new.get("median_seconds", {})
     return [
-        Row(name, seconds, new_seconds[name])
+        Row(
+            name,
+            seconds,
+            new_seconds[name],
+            base_median.get(name),
+            new_median.get(name),
+        )
         for name, seconds in base_seconds.items()
         if name in new_seconds
     ]
@@ -56,13 +73,19 @@ def slower_than(rows: list[Row], limit_percent: float) -> list[Row]:
 
 def format_table(rows: list[Row], limit_percent: float) -> str:
     """Return the rows as a text table with a verdict for each scenario."""
-    lines = [f"{'scenario':16s} {'base ms':>10s} {'new ms':>10s} {'change':>8s}"]
+    medians = any(row.median_change_percent is not None for row in rows)
+    head = f"{'scenario':16s} {'base ms':>10s} {'new ms':>10s} {'change':>8s}"
+    lines = [head + (f" {'median change':>14s}" if medians else "") + "  verdict"]
     for row in rows:
         verdict = "SLOWER" if row.change_percent > limit_percent else "ok"
-        lines.append(
+        text = (
             f"{row.name:16s} {row.base_seconds * 1000:10.2f} "
-            f"{row.new_seconds * 1000:10.2f} {row.change_percent:+7.1f}% {verdict}"
+            f"{row.new_seconds * 1000:10.2f} {row.change_percent:+7.1f}%"
         )
+        if medians:
+            median = row.median_change_percent
+            text += f" {median:+13.1f}%" if median is not None else f" {'n/a':>14s}"
+        lines.append(f"{text}  {verdict}")
     return "\n".join(lines)
 
 

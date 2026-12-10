@@ -8,8 +8,10 @@ Run `uv run python benchmarks/run.py --label <name> --repeat 7` to time the scen
 |------|-----------|------|
 | `before_full.json` | all nine | 0.5.0 baseline. Source of the 0.5.0 columns in the README and CHANGELOG tables. |
 | `after.json` | all nine | 0.6.0 numbers for the same tables. |
-| `0.6.json` | eleven (legacy classes) | Best of 7 alternating rounds of RsWaveform 0.6.0, measured in the same session as `0.7.json`. See [Comparing builds](#comparing-builds). |
+| `0.6.json` | eleven (legacy classes) | RsWaveform 0.6.0: best of 15 alternating rounds of 31 repeats, measured in the same session as `0.7.json`. See [Comparing builds](#comparing-builds). |
 | `0.7.json` | eleven plus six `model_*` | The same measurement of the current build. |
+
+Besides `seconds` (the best time of each scenario), the two files hold `median_seconds` (the median over the rounds of each round
 | `before.json` | five (wv and iqw only) | Earlier 0.5.0 run without the iq.tar scenarios. Kept for reference; not used for any comparison. Its timings differ from `before_full.json` (for example `wv_load` 2.03 s versus 2.33 s). |
 
 `before_full.json` and `before.json` were recorded on RsWaveform 0.5.0 (commit `4e94abc` on `main`). Use `before_full.json` when comparing against 0.6.0.
@@ -29,3 +31,9 @@ Run `uv run python benchmarks/run.py --label <name> --repeat 7` to time the scen
 3. `uv run python benchmarks/compare.py benchmarks/results/0.6.json benchmarks/results/0.7.json` prints the change of every scenario and exits with 1 if one is slower by more than `--limit` percent (default 5).
 
 The scenarios named `model_*` exercise the typed API (`load`, `Waveform.save`). They do not exist in 0.6.0, so `compare.py` skips them. The scenarios without that prefix run the legacy classes on both builds, and `npz_load` and `npz_save` were added to the set with this comparison. Delete the single-run files after merging.
+
+### Conditions of `0.6.json` and `0.7.json`
+
+The machine was not idle: other jobs kept 14 of its 16 logical processors at about 99 percent (83 percent total load, 59 to 88 percent before the rounds). Every run was pinned to one of the two idle logical processors (`start /affinity 4000`) at above-normal priority, so the CPU time was not shared, but memory bandwidth and caches were. That core is slower than the earlier unpinned runs: all timings are about twice as long. Fifteen rounds ran alternately (0.6.0 first in odd rounds, the current build first in even rounds). Three further rounds, whose run of the current build failed to produce a file, were repeated as extra rounds before the merge.
+
+With that noise the best times of the scenarios that take less than a millisecond (`wv_meta`) move by 10 percent or more between rounds. A focused rerun of `wv_save` and `wv_meta` (8 alternating runs of each build) gave `wv_save` 99.7 ms against 100.2 ms (+0.5 percent) and `wv_meta` 0.220 ms against 0.240 ms (+9 percent, about 20 microseconds).
