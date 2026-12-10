@@ -102,6 +102,7 @@ LAYOUT_SEGMENTS = "segments"
 LAYOUT_CHANNELS = "channels"
 LAYOUTS = (LAYOUT_SEGMENTS, LAYOUT_CHANNELS)
 _MAX_LAYOUT_ITEMSIZE = 64  # bytes of a text array: 16 unicode characters
+_MAX_FILE_META_ITEMSIZE = 256 * 2**20  # bytes of the text array: 64 Mi characters
 
 # The logger of the legacy loader, so that existing log filters keep working.
 LOGGER = logging.getLogger("RsWaveform.npz.load")
@@ -628,11 +629,29 @@ def _file_meta_of(content: typing.Any, source: Source) -> dict[str, typing.Any] 
     if not _has_member(content, FILE_META_KEY, source):
         return None
     try:
+        _check_file_meta_header(content)
         return meta_json.loads(str(_read_member(content, FILE_META_KEY)))
     except ValueError as exc:
         raise ValueError(
             f"File {source} holds {FILE_META_KEY} that cannot be read: {exc}"
         ) from exc
+
+
+def _check_file_meta_header(content: typing.Any) -> None:
+    """Raise ``ValueError`` unless ``file_meta`` is one text value of a bounded size.
+
+    Only the header is read. A forged shape or dtype would otherwise make numpy
+    allocate what the header claims before it finds that the data is not there. An
+    object array passes: reading it raises the error about pickle.
+    """
+    shape, dtype = _array_header(content, FILE_META_KEY)
+    if dtype.hasobject:
+        return
+    if shape != () or dtype.kind != "U" or dtype.itemsize > _MAX_FILE_META_ITEMSIZE:
+        raise ValueError(
+            f"it is not one text value of at most {_MAX_FILE_META_ITEMSIZE // 4} "
+            f"characters (shape {shape}, dtype {dtype})"
+        )
 
 
 def _read_member(content: typing.Any, key: str) -> np.ndarray:
