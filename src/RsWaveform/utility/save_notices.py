@@ -119,15 +119,28 @@ def iqw_clock_message(clock: float) -> str:
     )
 
 
+# Types that ``float`` converts or warns about, but that are no clock: a bool, text,
+# and a complex number, for which numpy warns that the imaginary part is dropped.
+_NOT_A_CLOCK = (
+    bool,
+    np.bool_,
+    str,
+    bytes,
+    bytearray,
+    complex,
+    np.complexfloating,
+)
+
+
 def _hertz_of(clock: typing.Any) -> float | None:
     """Return ``float(clock)`` if it is a finite number, else ``None``."""
-    if clock is None or isinstance(clock, (bool, np.bool_, str, bytes, bytearray)):
+    if clock is None or isinstance(clock, _NOT_A_CLOCK):
         return None
-    if isinstance(clock, np.ndarray) and clock.ndim:
+    if isinstance(clock, np.ndarray) and (clock.ndim or clock.dtype.kind not in "iuf"):
         return None
     try:
         hertz = float(clock)
-    except (TypeError, ValueError, OverflowError):
+    except Exception:  # the save must not fail on a strange clock
         return None
     return hertz if math.isfinite(hertz) else None
 
@@ -140,7 +153,8 @@ def report_iqw_clock(clock: typing.Any, stacklevel: int) -> None:
     floats, numpy scalars and 0-d arrays, ``Fraction`` and ``Decimal``. Nothing is
     reported for a missing clock, the default clock, a NaN or infinite clock (the
     validation of the clock owns those), a ``bool``, a string or bytes (a clock is
-    a number), an array with dimensions, and any other value that ``float`` cannot
+    a number), a complex number, an array with dimensions or with another dtype than
+    an integer or a float, and any other value that ``float`` cannot
     convert, such as an int beyond the float range. ``stacklevel`` counts from this
     function: 1 is this function, 2 its caller.
     """

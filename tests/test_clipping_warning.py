@@ -22,7 +22,7 @@ from RsWaveform import WaveformItem, errors, wv
 from RsWaveform.conversion import convert, iqtar2wv, iqw2wv
 from RsWaveform.errors import ClippingWarning
 from RsWaveform.formats import encode_int16_iq
-from RsWaveform.formats.int16_iq import Rounding
+from RsWaveform.formats.int16_iq import ClipSummary, Rounding
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.wv import _model
 
@@ -164,8 +164,51 @@ def test_the_message_names_the_count_the_peak_and_the_remedy():
     assert "clipped 4 values" in text  # 1.5, 2.0, 3.0 and 3.0
     assert "I and Q counted separately" in text
     assert "3 times full scale" in text
+    assert "at least a factor of 3.00 before saving" in text
     assert "gain" in text
     assert "scale the waveform" in text
+
+
+def test_the_peak_is_taken_over_the_clipped_values_only():
+    # With ``half_up`` the code -32768.4 rounds to -32768, which is not clipped, and
+    # 32767.6 rounds to 32768, which is. The peak must not come from the first.
+    samples = np.array([-32768.4 + 32767.6j])
+    (warning,) = clipping_from(lambda: encode_int16_iq(samples, 1.0, "half_up"))
+    text = str(warning.message)
+    assert "clipped 1 value " in text
+    assert "1.00002 times full scale" in text
+
+
+@pytest.mark.parametrize(
+    ("peak", "factor"),
+    [
+        (1.0000153, "1.01"),
+        (1.001, "1.01"),
+        (1.5, "1.50"),
+        (2.0, "2.00"),
+        (2.001, "2.01"),
+        (123.456, "123.46"),
+        (1234.5, "1234.50"),
+        (98765.4321, "98765.44"),
+        (1.15, "1.15"),
+    ],
+)
+def test_the_factor_is_rounded_up_and_never_printed_with_an_exponent(peak, factor):
+    summary = ClipSummary()
+    summary.add(1, peak)
+    text = summary.message()
+    assert f"at least a factor of {factor} before saving" in text
+    assert float(factor) >= peak
+    assert "e+" not in text
+    assert "e-" not in text
+
+
+def test_a_huge_peak_is_printed_without_an_exponent():
+    summary = ClipSummary()
+    summary.add(1, 3.5e9)
+    text = summary.message()
+    assert "3500000000 times full scale" in text
+    assert "e+" not in text
 
 
 def test_the_count_is_of_values_not_of_samples():
@@ -345,6 +388,20 @@ def test_the_writer_warns_once_for_all_chunks_when_it_closes(tmp_path):
     assert "clipped 8 values" in str(warning.message)
     assert where(warning) == THIS_FILE
     assert path.exists()
+
+
+def test_the_writer_warns_at_the_with_line_not_at_the_last_line_of_the_body(tmp_path):
+    lines: list[int] = []
+
+    def call():
+        lines.append(sys._getframe().f_lineno + 1)  # noqa: SLF001
+        with wv.WvWriter(str(tmp_path / "w.wv"), clock=1e6) as writer:
+            writer.write(LOUD.astype(np.complex64))
+            writer.write(QUIET.astype(np.complex64))
+
+    (warning,) = clipping_from(call)
+    assert where(warning) == THIS_FILE
+    assert warning.lineno == lines[0]
 
 
 def test_the_writer_warns_at_the_close_call(tmp_path):

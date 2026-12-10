@@ -231,6 +231,12 @@ def test_a_clock_that_is_not_finite_is_silent(clock):
         np.array([1e6, 2e6]),
         np.array([1e6]),
         complex(1e6, 0),
+        np.complex128(1e6),
+        np.complex64(2e6),
+        np.array(1e6 + 0j),
+        np.array(True),
+        np.array(5e6, dtype=object),
+        np.array("5e6"),
         object(),
         [1e6],
     ],
@@ -245,6 +251,12 @@ def test_a_clock_that_is_not_finite_is_silent(clock):
         "array of two",
         "array of one",
         "complex",
+        "numpy complex128",
+        "numpy complex64",
+        "0-d complex array",
+        "0-d bool array",
+        "0-d object array",
+        "0-d string array",
         "object",
         "list",
     ],
@@ -254,12 +266,32 @@ def test_a_value_that_is_no_clock_is_silent_and_the_save_still_works(clock):
     assert silent(lambda: save_legacy(parent_with(clock))) == expected
 
 
-def test_a_clock_that_raises_in_float_is_silent():
+@pytest.mark.parametrize(
+    "error",
+    [ValueError, TypeError, OverflowError, RuntimeError, KeyError, ZeroDivisionError],
+)
+def test_a_clock_that_raises_anything_in_float_is_silent(error):
     class Broken:
         def __float__(self):
-            raise ValueError("no float")
+            raise error("no float")
 
     silent(lambda: save_legacy(parent_with(Broken())))
+
+
+def test_a_clock_whose_float_warns_does_not_leak_the_warning():
+    class Noisy:
+        def __float__(self):
+            return 7e6
+
+    (warning,) = clock_warnings_from(lambda: save_legacy(parent_with(Noisy())))
+    assert "7000000 Hz" in str(warning.message)
+
+
+def test_a_complex_clock_does_not_emit_a_complex_warning():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        save_legacy(parent_with(np.complex128(1e6)))
+    assert caught == []
 
 
 def test_a_finite_clock_next_to_a_non_finite_one_is_named_alone(tmp_path):

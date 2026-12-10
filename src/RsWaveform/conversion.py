@@ -9,7 +9,7 @@ from . import iqtar, iqw, npz, wv
 from .legacy.parent_storage import ParentStorage
 from .utility.file_handling import StagedFile
 from .utility.save_notices import deferred_notices
-from .wv._validate import logical_stacklevel, transparent
+from .utility.stacklevel import logical_stacklevel, transparent
 
 _FORMATS = {
     "wv": (wv.Load, wv.Save),
@@ -63,7 +63,9 @@ def convert(
             cannot store. Both warnings point at the caller of ``convert`` and change
             no byte of the target. They are emitted before the target is replaced, so
             with the filter ``error`` the call raises and the target keeps its old
-            content, or does not exist.
+            content, or does not exist. When the call is interrupted
+            (``KeyboardInterrupt`` or any other exception), the staging directory is
+            removed before the exception leaves the call.
     """
     src_name = source_format or detect_format(source)
     dst_name = target_format or detect_format(target)
@@ -94,10 +96,9 @@ def convert(
     # touched, so a filter that turns a warning into an error leaves it unchanged.
     try:
         notices.emit(logical_stacklevel(3, skip=1))
-    except BaseException:
+        staged.commit()
+    finally:
         staged.discard()
-        raise
-    staged.commit()
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:

@@ -32,9 +32,6 @@ from . import (  # noqa: F401
 from ._io import load, save
 from .bulk import WaveformItem, read_many, write_many
 from .conversion import convert
-
-# The new warnings are importable from the root, but not in ``__all__``: the list
-# stays the one of 0.6.0.
 from .errors import (  # noqa: F401
     BulkError,
     ClippingWarning,
@@ -142,6 +139,8 @@ __all__ = [
     "MultiChannelWaveform",
     "WaveformLike",
     "WaveformFileError",
+    "ClippingWarning",
+    "ClockNotStoredWarning",
 ]
 
 # The legacy classes read these names from their own module now. In 0.6.0 they read

@@ -53,17 +53,29 @@ class ClipSummary:
         self.files += 1
 
     def message(self) -> str:
-        """Return the text of the warning for what was clipped."""
-        factor = math.ceil(self.peak * 100 - 1e-9) / 100
+        """Return the text of the warning for what was clipped.
+
+        The peak is shown with up to six significant digits and the factor to scale
+        down by is rounded up to two decimals, so that a waveform that is scaled
+        down by the factor shown is never clipped. Neither is printed with an
+        exponent.
+        """
+        factor = math.ceil(self.peak * 100) / 100
         count = f"{self.values} value{'' if self.values == 1 else 's'}"
         where = f" in {self.files} files" if self.files > 1 else ""
         return (
             f"wv encoding clipped {count}{where} (I and Q counted separately); the "
-            f"largest was {self.peak:.6g} times full scale. The file holds the "
+            f"largest was {_plain(self.peak)} times full scale. The file holds the "
             "limit of the int16 range instead of these values, so the waveform is "
             "distorted. To avoid it, pass a gain below 1 or scale the waveform down "
-            f"by at least a factor of {factor:.3g} before saving."
+            f"by at least a factor of {factor:.2f} before saving."
         )
+
+
+def _plain(value: float) -> str:
+    """Return ``value`` with up to six significant digits and no exponent."""
+    text = f"{value:.6g}"
+    return f"{value:.0f}" if "e" in text else text
 
 
 _sink: contextvars.ContextVar[ClipSummary | None] = contextvars.ContextVar(

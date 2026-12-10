@@ -19,6 +19,7 @@ from ..legacy.save_interface import SaveInterface, warn_gain_and_scale_ignored
 from ..legacy.storage import Storage
 from ..utility.file_handling import write_file_handle
 from ..utility.save_notices import report_iqw_clock
+from ..utility.stacklevel import logical_stacklevel
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -97,7 +98,6 @@ class Save(SaveInterface):
         # The warning is raised here, not by the adapter, so that it points at the
         # caller of this method.
         warn_gain_and_scale_ignored("iqw", scale, gain)
-        from ..wv._validate import logical_stacklevel  # lazy: wv imports this module
 
         report_iqw_clock(_clock_of(datas), logical_stacklevel(3, skip=1))
         if self._overrides_write():

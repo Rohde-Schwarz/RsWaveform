@@ -19,6 +19,7 @@ from RsWaveform import _io, _registry, iqtar, iqw, wv
 from RsWaveform._window import checked_complex_dtype
 from RsWaveform.errors import WaveformFileError, WvParseError
 from RsWaveform.iqw import _model as iqw_model
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 from RsWaveform.model.waveform import Waveform
 
 DATA = Path(__file__).parent / "data"
@@ -56,15 +57,17 @@ INTERNAL_SAVE = {
 }
 
 
-def _waveform(count: int = 16) -> Waveform:
+def _waveform(count: int = 16, clock: float = 2e6) -> Waveform:
     rng = np.random.default_rng(5)
     values = rng.uniform(-0.5, 0.5, count) + 1j * rng.uniform(-0.5, 0.5, count)
-    return Waveform(values.astype(np.complex64), 2e6)
+    return Waveform(values.astype(np.complex64), clock)
 
 
 def _saved(format_: str) -> bytes:
+    """Return a file of ``format_``; an iqw file has the clock that it loads with."""
     buffer = io.BytesIO()
-    _waveform().save(buffer, format=format_)
+    clock = DEFAULT_CLOCK_HZ if format_ == "iqw" else 2e6
+    _waveform(clock=clock).save(buffer, format=format_)
     return buffer.getvalue()
 
 

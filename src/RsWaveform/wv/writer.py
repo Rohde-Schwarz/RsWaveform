@@ -55,7 +55,8 @@ class WvWriter:
     Samples beyond full scale (+-1.0 times the gain) are clipped. The writer warns
     with a :class:`~RsWaveform.errors.ClippingWarning` once, when it finishes, and
     not for each chunk: the message holds the count and the peak of all chunks. The
-    warning points at the ``close()`` call or at the end of the ``with`` block. It
+    warning points at the ``close()`` call or, in a ``with`` block, at the line of
+    the ``with`` statement (not at the last line of its body). It
     changes no byte of the file. With the filter ``error`` it stops the writer like
     any other error, so no file is published. Silence it with
     ``warnings.filterwarnings("ignore", category=ClippingWarning)``.

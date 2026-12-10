@@ -158,6 +158,8 @@ def test_all_keeps_the_names_of_060_in_order_and_adds_only_the_public_model_api(
         "MultiChannelWaveform",
         "WaveformLike",
         "WaveformFileError",
+        "ClippingWarning",
+        "ClockNotStoredWarning",
     ]
 
 

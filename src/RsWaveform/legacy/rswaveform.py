@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import iqtar, iqw, wv
-from ..wv._validate import transparent
+from ..utility.stacklevel import transparent
 from .indexed_access import IndexedAccessor
 from .load_interface import LoadInterface
 from .meta import Meta

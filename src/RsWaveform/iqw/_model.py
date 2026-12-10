@@ -30,7 +30,7 @@ from ..legacy.save_interface import warn_gain_and_scale_ignored
 from ..model.waveform import Waveform
 from ..utility.file_handling import open_buffer, read_file_handle, write_file_handle
 from ..utility.save_notices import report_iqw_clock
-from ..wv._validate import logical_stacklevel
+from ..utility.stacklevel import logical_stacklevel
 
 _BYTES_PER_SAMPLE = 8  # two little-endian float32
 _SKIP_BLOCK = 1 << 20
