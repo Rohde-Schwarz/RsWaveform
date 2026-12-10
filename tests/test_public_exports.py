@@ -15,6 +15,8 @@ PUBLIC_ERRORS = [
     "WvSpecWarning",
     "IqTarSpecWarning",
     "WriteManyError",
+    "ClippingWarning",
+    "ClockNotStoredWarning",
 ]
 
 

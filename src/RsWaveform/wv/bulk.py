@@ -10,8 +10,10 @@ from pathlib import Path
 
 from ..bulk import WriteItems
 from ..bulk import write_many as _write_many
+from ._validate import transparent
 
 
+@transparent
 def write_many(
     items: WriteItems,
     *,
@@ -26,6 +28,9 @@ def write_many(
     of :func:`RsWaveform.write_many`; ``gain`` and ``rounding`` apply to the wv files.
     A keyword that the global function takes for another format, such as
     ``target_format``, is an unknown keyword here and raises ``TypeError``.
+
+    A save that clips samples emits one ``ClippingWarning`` for the call, at the
+    caller of this function; see :func:`RsWaveform.write_many`.
     """
     return _write_many(
         items,

@@ -25,10 +25,12 @@ import numpy.typing as npt
 from .._registry import FormatAdapter
 from .._window import checked_complex_dtype, checked_window
 from ..formats.float32_iq import decode_float_iq, encode_float_iq
-from ..legacy.meta.defaults import DefaultClock
+from ..legacy.meta.defaults import DEFAULT_CLOCK_HZ, DefaultClock
 from ..legacy.save_interface import warn_gain_and_scale_ignored
 from ..model.waveform import Waveform
 from ..utility.file_handling import open_buffer, read_file_handle, write_file_handle
+from ..utility.save_notices import report_iqw_clock
+from ..utility.stacklevel import logical_stacklevel
 
 _BYTES_PER_SAMPLE = 8  # two little-endian float32
 _SKIP_BLOCK = 1 << 20
@@ -99,7 +101,7 @@ def decode(
     else:
         content = _read_window(source, offset, count)
         iq = decode_float_iq(content, dtype=_complex_dtype(dtype))[0]
-    return Waveform(iq, DefaultClock(1e9) if clock is None else clock, {})
+    return Waveform(iq, DefaultClock(DEFAULT_CLOCK_HZ) if clock is None else clock, {})
 
 
 def encode(
@@ -115,6 +117,11 @@ def encode(
     The file holds the samples as interleaved little-endian float32 values. The clock
     and the metadata are not written. The samples are rounded to float32 and are
     otherwise unchanged.
+
+    A file that is loaded again has the default clock of 1 GHz. A waveform with
+    another clock emits one :class:`~RsWaveform.errors.ClockNotStoredWarning` (a
+    ``UserWarning``) that names the clock and suggests iq.tar or npz. It points at the
+    caller of ``encode``. A waveform with the default clock is silent.
 
     Args:
         target: A path or a binary stream. A stream is written at its current
@@ -137,6 +144,7 @@ def encode(
     if prepare_data is not None and not callable(prepare_data):
         raise TypeError("prepare_data must be callable")
     warn_gain_and_scale_ignored("iqw", scale, gain)
+    report_iqw_clock(waveform.clock, logical_stacklevel(3, skip=1))
     samples = np.asarray(waveform.iq)
     if prepare_data is None:
         encoded = encode_float_iq(samples, "<f4")  # fast path, no float64 copy

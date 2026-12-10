@@ -8,6 +8,9 @@ from ..legacy.meta import defaults as _target
 if typing.TYPE_CHECKING:
     # Static checkers see exactly the public names, so a typo is an error.
     from ..legacy.meta.defaults import (
+        DEFAULT_CLOCK_HZ as DEFAULT_CLOCK_HZ,
+    )
+    from ..legacy.meta.defaults import (
         META_IQTAR_DEFAULTS as META_IQTAR_DEFAULTS,
     )
     from ..legacy.meta.defaults import (

@@ -278,7 +278,10 @@ def encode(
     those in place can.
 
     A clock that is the ``DefaultClock`` of the legacy defaults is written as 1 GHz
-    with a ``UserWarning``, as ``wv.Save`` does.
+    with a ``UserWarning``, as ``wv.Save`` does. Samples beyond full scale are written
+    as the limit of the int16 range; the save emits one
+    :class:`~RsWaveform.errors.ClippingWarning` that points at the caller of
+    ``encode``, as ``wv.Save.save`` does.
 
     Args:
         target: A path or a binary stream. A failing save leaves no partial file.

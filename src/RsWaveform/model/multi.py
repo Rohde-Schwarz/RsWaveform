@@ -17,6 +17,7 @@ from typing import Any, Final, SupportsIndex, cast
 from typing_extensions import Self
 
 from .._types import PathOrStream
+from ..utility.stacklevel import transparent
 from ._equality import _same_clock, _same_meta
 from .meta_types import IqTarMeta, WvsMeta
 from .waveform import Waveform
@@ -204,6 +205,7 @@ class _WaveformCollection:
             **options,
         )
 
+    @transparent
     def save(
         self, target: PathOrStream, /, *, format: str | None = None, **options: Any
     ) -> None:
@@ -225,6 +227,11 @@ class _WaveformCollection:
 
         Raises:
             TypeError: If the format cannot hold this type.
+
+        Warns:
+            ClippingWarning: A wv save clipped samples beyond full scale.
+            ClockNotStoredWarning: An iqw save got a clock other than 1 GHz, which iqw
+                cannot store. Both warnings point at the line that calls ``save``.
 
         See ``RsWaveform.save`` for the other errors and for the options.
         """

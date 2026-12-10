@@ -9,6 +9,7 @@ for the samples of the reference files.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import warnings
@@ -21,7 +22,13 @@ import pytest
 
 import RsWaveform
 from RsWaveform import _registry, iqtar, iqw, wv
-from RsWaveform.errors import RsWaveformError, WvParseError
+from RsWaveform.errors import (
+    ClippingWarning,
+    ClockNotStoredWarning,
+    RsWaveformError,
+    WvParseError,
+)
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.protocol import WaveformLike
 from RsWaveform.model.waveform import Waveform
@@ -53,6 +60,18 @@ def _samples(count: int = 16, seed: int = 5, dtype: Any = np.complex64) -> np.nd
 
 def _waveform(count: int = 16, seed: int = 5, clock: float = 2e6) -> Waveform:
     return Waveform(_samples(count, seed), clock, {"date": FIXED_DATE})
+
+
+def _storable(format_: str) -> float:
+    """Return a clock that a save to ``format_`` keeps: iqw stores none."""
+    return DEFAULT_CLOCK_HZ if format_ == "iqw" else 2e6
+
+
+def _warns_if_clock_is_lost(format_: str):
+    """Expect the clock warning for iqw, which stores no clock, and none for others."""
+    if format_ == "iqw":
+        return pytest.warns(ClockNotStoredWarning, match="2000000 Hz")
+    return contextlib.nullcontext()
 
 
 def _legacy_samples(loader: Any, path: Path, **options: Any) -> list[np.ndarray]:
@@ -535,7 +554,7 @@ class TestSavePathsAndStreams:
         [("a.wv", "wv"), ("a.iqw", "iqw"), ("a.iq.tar", "iqtar"), ("a.npz", "npz")],
     )
     def test_path_str_and_stream_write_the_same_bytes(self, name, format_, tmp_path):
-        waveform = _waveform()
+        waveform = _waveform(clock=_storable(format_))
         as_path = tmp_path / "path" / name
         as_str = tmp_path / "str" / name
         as_path.parent.mkdir()
@@ -566,7 +585,7 @@ class TestSavePathsAndStreams:
         stream = io.BytesIO(b"head")
         stream.seek(0, io.SEEK_END)
 
-        _waveform().save(stream, format="iqw")
+        _waveform(clock=DEFAULT_CLOCK_HZ).save(stream, format="iqw")
 
         assert not stream.closed
         assert stream.getvalue().startswith(b"head")
@@ -579,9 +598,11 @@ class TestSavePathsAndStreams:
     def test_format_overrides_the_suffix(self, tmp_path):
         target = tmp_path / "samples.bin"
 
-        _waveform().save(target, format="iqw")
+        waveform = _waveform(clock=DEFAULT_CLOCK_HZ)
 
-        assert target.read_bytes() == _saved_bytes(_waveform(), "iqw")
+        waveform.save(target, format="iqw")
+
+        assert target.read_bytes() == _saved_bytes(waveform, "iqw")
 
     def test_a_path_without_a_suffix_needs_a_format(self, tmp_path):
         with pytest.raises(ValueError, match="format="):
@@ -620,7 +641,7 @@ class TestSavePathsAndStreams:
         target = tmp_path / "a.iqw"
         target.write_bytes(b"old content that is longer than the new one" * 20)
 
-        _waveform(2).save(target)
+        _waveform(2, clock=DEFAULT_CLOCK_HZ).save(target)
 
         assert target.stat().st_size == 16
 
@@ -776,7 +797,8 @@ class TestRoundTrips:
         original = _waveform()
         path = tmp_path / "a.iqw"
 
-        original.save(path)
+        with pytest.warns(ClockNotStoredWarning, match="2000000 Hz"):
+            original.save(path)
         loaded = Waveform.load(path, clock=original.clock)
 
         np.testing.assert_array_equal(loaded.iq, original.iq)
@@ -1031,7 +1053,8 @@ class TestStreamDocumentation:
         original = _waveform()
         buffer = io.BytesIO()
 
-        original.save(buffer, format=format_)
+        with _warns_if_clock_is_lost(format_):
+            original.save(buffer, format=format_)
         buffer.seek(0)
         loaded = (
             Waveform.load(buffer, format=format_, clock=original.clock)
@@ -1044,7 +1067,7 @@ class TestStreamDocumentation:
 
     @pytest.mark.parametrize("format_", STREAM_FORMATS)
     def test_files_opened_in_binary_mode_work(self, format_, tmp_path):
-        original = _waveform()
+        original = _waveform(clock=_storable(format_))
         path = tmp_path / "stream.bin"
 
         with open(path, "wb") as handle:
@@ -1057,7 +1080,7 @@ class TestStreamDocumentation:
 
     @pytest.mark.parametrize("format_", ["wv", "iqw"])
     def test_wv_and_iqw_read_a_stream_that_cannot_seek(self, format_):
-        content = _saved(_waveform(), format_)
+        content = _saved(_waveform(clock=_storable(format_)), format_)
 
         pipe = io.BufferedReader(_NonSeekable(content))
         from_stream = Waveform.load(pipe, format=format_)
@@ -1098,10 +1121,11 @@ class TestStreamDocumentation:
     @pytest.mark.parametrize("format_", ["wv", "iqw", "npz"])
     def test_stream_and_path_write_the_same_bytes(self, format_, tmp_path):
         path = tmp_path / f"same.{format_}"
+        waveform = _waveform(clock=_storable(format_))
 
-        _waveform().save(path)
+        waveform.save(path)
 
-        assert path.read_bytes() == _saved(_waveform(), format_)
+        assert path.read_bytes() == _saved(waveform, format_)
 
     def test_iqtar_stream_and_path_differ_only_in_the_member_names(self, tmp_path):
         import tarfile
@@ -1129,7 +1153,8 @@ class TestStreamDocumentation:
         assert buffer.tell() == len(buffer.getvalue())
 
     def test_iqw_stores_no_clock_and_loads_the_default(self):
-        content = _saved(_waveform(), "iqw")
+        with pytest.warns(ClockNotStoredWarning, match="iqw stores no clock"):
+            content = _saved(_waveform(), "iqw")
 
         loaded = Waveform.load(io.BytesIO(content), format="iqw")
 
@@ -1148,7 +1173,9 @@ class TestStreamDocumentation:
     def test_wv_clips_each_part_to_full_scale(self):
         big = Waveform(np.array([1.5 + 0j, -2 + 0.25j], dtype=np.complex64), 1e6)
 
-        loaded = Waveform.load(io.BytesIO(_saved(big, "wv")), format="wv")
+        with pytest.warns(ClippingWarning, match="clipped 2 values"):
+            content = _saved(big, "wv")
+        loaded = Waveform.load(io.BytesIO(content), format="wv")
 
         assert np.max(np.abs(loaded.iq.real)) <= 1 + 1e-4
         assert np.max(np.abs(loaded.iq.imag)) <= 1 + 1e-4
@@ -1436,14 +1463,13 @@ class TestSeekableTargets:
     def test_these_formats_write_to_a_stream_that_cannot_seek(self, format_):
         target = _NonSeekableWriter()
         buffered = io.BufferedWriter(target)
+        waveform = _waveform(clock=_storable(format_))
 
-        _waveform().save(buffered, format=format_)
+        waveform.save(buffered, format=format_)
         buffered.flush()
 
         written = Waveform.load(io.BytesIO(bytes(target.content)), format=format_)
-        expected = Waveform.load(
-            io.BytesIO(_saved(_waveform(), format_)), format=format_
-        )
+        expected = Waveform.load(io.BytesIO(_saved(waveform, format_)), format=format_)
         assert written == expected
 
     def test_iqtar_needs_a_stream_that_can_seek(self):

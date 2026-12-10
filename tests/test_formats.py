@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from RsWaveform.errors import ClippingWarning
 from RsWaveform.formats import (
     FULL_SCALE,
     decode_float_iq,
@@ -50,7 +51,8 @@ def test_rounding_modes_on_ties():
 
 
 def test_clipping_and_validation():
-    out = encode_int16_iq(np.array([2.0 - 2.0j]))
+    with pytest.warns(ClippingWarning, match="clipped 2 values"):
+        out = encode_int16_iq(np.array([2.0 - 2.0j]))
     assert out.tolist() == [32767, -32768]
     with pytest.raises(ValueError):
         encode_int16_iq(np.array([np.nan + 0j]))

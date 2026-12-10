@@ -40,6 +40,7 @@ from .errors import RsWaveformError, WaveformFileError
 from .model.multi import MultiChannelWaveform, MultiSegmentWaveform, _merge_meta
 from .model.waveform import Waveform
 from .utility.file_handling import replace_with_staged
+from .utility.stacklevel import transparent
 
 __all__ = ["load", "save"]
 
@@ -231,6 +232,7 @@ def load(
     return decoded if wanted is None else _as_type(decoded, wanted)
 
 
+@transparent
 def save(
     waveform: _AnyModel,
     target: PathOrStream,
@@ -273,7 +275,7 @@ def save(
     multiplies the samples before they are stored, so the loaded samples are about
     ``gain`` times the originals; ``scale`` is deprecated for wv. An iqw file stores
     no clock, so a loaded iqw waveform has the default clock of 1 GHz unless ``load``
-    is given ``clock``.
+    is given ``clock`` (a save with another clock warns, see below).
 
     A format can hold only some types: wv holds ``Waveform`` and
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and ``MultiChannelWaveform``,
@@ -300,6 +302,18 @@ def save(
             option that the format does not know, and every hook or other internal
             parameter of an adapter, raises ``TypeError``, and the message names the
             format and lists the options above.
+
+    Warns:
+        ClippingWarning: A wv save clipped samples beyond full scale (the real or
+            imaginary part, after ``gain``, rounds outside the int16 range). The
+            warning names the number of clipped values, the peak in times full scale
+            and a remedy; a multi-segment save warns once for all segments. The bytes
+            of the file do not change.
+        ClockNotStoredWarning: An iqw save got a clock other than 1 GHz, which iqw
+            cannot store, so a load gives the default clock back. Both warnings point
+            at the line that calls ``save``, not at a line inside the package. Silence
+            one with ``warnings.filterwarnings("ignore", category=ClippingWarning)``;
+            with the filter ``error`` the save raises and a path target gets no file.
 
     Raises:
         TypeError: If ``waveform`` is not a model object, if ``target`` is not a path
@@ -346,6 +360,7 @@ def save(
 load.__module__ = save.__module__ = "RsWaveform"
 
 
+@transparent
 def _replace_file(
     location: str, adapter: FormatAdapter, waveform: object, options: dict[str, Any]
 ) -> None:
@@ -356,6 +371,7 @@ def _replace_file(
     """
     path = Path(os.path.realpath(location))
 
+    @transparent
     def write(staged: Path) -> None:
         if adapter.name in _STREAM_WRITE_FORMATS:
             with open(staged, "wb") as stream:

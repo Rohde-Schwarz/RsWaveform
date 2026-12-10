@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import warnings
 from datetime import datetime
 
@@ -10,7 +11,7 @@ import pytest
 
 import RsWaveform
 from RsWaveform import WaveformItem, bulk, iqtar, iqw, npz, wv
-from RsWaveform.errors import WriteManyError
+from RsWaveform.errors import ClockNotStoredWarning, WriteManyError
 
 from ._wvhelp import payload_codes
 
@@ -21,6 +22,13 @@ LOADERS: dict = {
     ".npz": npz.Load,
 }
 FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)
+
+
+def losing_the_clock():
+    """Expect the warning of a save to iqw with the clock of the items."""
+    return pytest.warns(ClockNotStoredWarning, match="iqw stores no clock")
+
+
 HALF_GAIN_CODES = [[16384, 0], [-16384, 0], [8192, -8192], [0, 0]]
 
 
@@ -55,7 +63,9 @@ def _assert_round_trip(path, expected):
 def test_write_many_writes_each_registered_format(tmp_path, suffix):
     path = tmp_path / f"a{suffix}"
     data = _iq()
-    [written] = RsWaveform.write_many([(path, _item(data, date=FIXED_DATE))])
+    lost = losing_the_clock() if suffix == ".iqw" else contextlib.nullcontext()
+    with lost:
+        [written] = RsWaveform.write_many([(path, _item(data, date=FIXED_DATE))])
     assert written == path and path.exists()
     _assert_round_trip(path, data)
 
@@ -76,7 +86,8 @@ def test_npz_target_keeps_the_requested_name(tmp_path):
 def test_mixed_formats_in_one_call_keep_input_order(tmp_path):
     names = ["m.wv", "m.iqw", "m.iq.tar", "m.npz"]
     items = [(tmp_path / name, _item(_iq(i))) for i, name in enumerate(names)]
-    written = RsWaveform.write_many(items, workers=3)
+    with losing_the_clock():
+        written = RsWaveform.write_many(items, workers=3)
     assert [p.name for p in written] == names
     for i, name in enumerate(names):
         _assert_round_trip(tmp_path / name, _iq(i))
@@ -116,7 +127,7 @@ def test_duplicate_targets_are_rejected_for_every_format(tmp_path, name):
 def test_failed_iqtar_item_is_collected_and_the_others_are_written(tmp_path):
     ok, bad = tmp_path / "ok.iqw", tmp_path / "bad.iq.tar"
     items: list = [(ok, _item(_iq())), (bad, _item(_iq(), clock=0.0))]
-    with pytest.raises(WriteManyError) as info:
+    with losing_the_clock(), pytest.raises(WriteManyError) as info:
         RsWaveform.write_many(items)
     [(index, target, _)] = info.value.errors
     assert (index, target) == (1, bad)
@@ -153,7 +164,7 @@ def test_failed_iqtar_write_keeps_the_old_target(tmp_path, monkeypatch):
 
 def test_iqw_ignores_gain_with_a_warning(tmp_path):
     path = tmp_path / "a.iqw"
-    with pytest.warns(UserWarning, match="stores no gain"):
+    with losing_the_clock(), pytest.warns(UserWarning, match="stores no gain"):
         RsWaveform.write_many([(path, _item(_iq()))], gain=0.5)
     np.testing.assert_array_equal(_load(path).data, _iq())
 
@@ -176,7 +187,8 @@ def test_threaded_and_serial_results_match_for_every_format(tmp_path):
             (folder / f"f{i}{s}", _item(_iq(i), date=FIXED_DATE))
             for i, s in enumerate(LOADERS)
         ]
-        return RsWaveform.write_many(items, workers=workers)
+        with losing_the_clock():
+            return RsWaveform.write_many(items, workers=workers)
 
     serial = run(tmp_path / "serial", 1)
     threaded = run(tmp_path / "threaded", 4)

@@ -7,6 +7,7 @@ import pytest
 
 from RsWaveform import Iqw
 from RsWaveform.iqw.save import Save
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 from RsWaveform.parent_storage import ParentStorage
 from RsWaveform.storage import Storage
 
@@ -20,7 +21,7 @@ def _iq(seed: int = 1, count: int = 32) -> np.ndarray:
 def _segment(seed: int) -> Storage:
     storage = Storage()
     storage.data = _iq(seed)
-    storage.meta.update({"clock": 1e6})
+    storage.meta.update({"clock": DEFAULT_CLOCK_HZ})
     return storage
 
 

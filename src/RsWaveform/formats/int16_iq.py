@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import dataclasses
 import math
 import typing
 import warnings
 
 import numpy as np
+
+from ..errors import ClippingWarning
 
 FULL_SCALE = 32767
 """Code that represents +1.0 (and -32767 represents -1.0)."""
@@ -16,6 +21,81 @@ _INT16_MAX = np.iinfo(np.int16).max
 _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64}
 
 Rounding = typing.Literal["half_away", "half_up", "half_even"]
+
+
+@dataclasses.dataclass
+class ClipSummary:
+    """What an encoder clipped: how many values, and how far out the worst one was.
+
+    A value is clipped when its code, after the scale and the rounding, lies outside
+    the int16 range. The I and the Q value of a sample are counted separately.
+
+    Attributes:
+        values: Number of clipped values.
+        peak: Largest magnitude of a clipped value, before the rounding, in units of
+            :data:`FULL_SCALE` (1.0 is full scale after the scale was applied).
+        files: Number of summaries merged into this one (the saves that clipped).
+    """
+
+    values: int = 0
+    peak: float = 0.0
+    files: int = 0
+
+    def add(self, values: int, peak: float) -> None:
+        """Count ``values`` more clipped values whose worst magnitude is ``peak``."""
+        self.values += values
+        self.peak = max(self.peak, peak)
+
+    def merge(self, other: ClipSummary) -> None:
+        """Add the summary of another save to this one."""
+        self.values += other.values
+        self.peak = max(self.peak, other.peak)
+        self.files += 1
+
+    def message(self) -> str:
+        """Return the text of the warning for what was clipped.
+
+        The peak is shown with up to six significant digits and the factor to scale
+        down by is rounded up to two decimals, so that a waveform that is scaled
+        down by the factor shown is never clipped. Neither is printed with an
+        exponent.
+        """
+        factor = math.ceil(self.peak * 100) / 100
+        count = f"{self.values} value{'' if self.values == 1 else 's'}"
+        where = f" in {self.files} files" if self.files > 1 else ""
+        return (
+            f"wv encoding clipped {count}{where} (I and Q counted separately); the "
+            f"largest was {_plain(self.peak)} times full scale. The file holds the "
+            "limit of the int16 range instead of these values, so the waveform is "
+            "distorted. To avoid it, pass a gain below 1 or scale the waveform down "
+            f"by at least a factor of {factor:.2f} before saving."
+        )
+
+
+def _plain(value: float) -> str:
+    """Return ``value`` with up to six significant digits and no exponent."""
+    text = f"{value:.6g}"
+    return f"{value:.0f}" if "e" in text else text
+
+
+_sink: contextvars.ContextVar[ClipSummary | None] = contextvars.ContextVar(
+    "RsWaveform_clip_sink", default=None
+)
+
+
+@contextlib.contextmanager
+def collect_clipping(summary: ClipSummary) -> typing.Generator[ClipSummary, None, None]:
+    """Collect the clipping of every :func:`encode_int16_iq` call in the block.
+
+    The calls add to ``summary`` and do not warn; the owner of the summary decides
+    when to warn, so that one save of several encoder calls warns once. The scope
+    belongs to the current thread or task.
+    """
+    token = _sink.set(summary)
+    try:
+        yield summary
+    finally:
+        _sink.reset(token)
 
 
 def resolve_wv_scale(
@@ -103,8 +183,17 @@ def encode_int16_iq(
     data: np.ndarray,
     scale: float = FULL_SCALE,
     rounding: Rounding = "half_away",
+    *,
+    stacklevel: int = 2,
 ) -> np.ndarray:
     """Encode complex (or real) samples to interleaved little-endian int16.
+
+    A value whose code, after the scale and the rounding, lies outside -32768 to
+    32767 is clipped to that range, and the call emits one
+    :class:`~RsWaveform.errors.ClippingWarning` for all values of the call. A code at
+    the limit is not clipped, so a sample of exactly +-1.0 with the default scale does
+    not warn. The warning changes no byte of the result. A caller that encodes in
+    several calls can collect them with :func:`collect_clipping` and warn once.
 
     Args:
         data: Samples; full scale is +-1.0.
@@ -112,6 +201,8 @@ def encode_int16_iq(
             reproduces the 0.5.x output.
         rounding: Tie handling: ``half_away`` (default), ``half_up`` or
             ``half_even``.
+        stacklevel: Where the warning points, as in :func:`warnings.warn`; the default
+            is the caller of this function.
 
     Raises:
         ValueError: On non-finite samples or an unknown rounding mode.
@@ -127,6 +218,12 @@ def encode_int16_iq(
     scaled = flat.astype(np.float64) * float(scale)
     if not np.isfinite(scaled).all():
         raise ValueError("samples must be finite")
+    # Only a value beyond the limits can be clipped by the rounding; keep the
+    # unrounded values then, for the peak of the report.
+    beyond = scaled.size > 0 and (
+        np.max(scaled) > _INT16_MAX or np.min(scaled) < _INT16_MIN
+    )
+    unrounded = scaled.copy() if beyond else None
     if rounding == "half_even":
         np.rint(scaled, out=scaled)
     elif rounding == "half_up":
@@ -138,5 +235,29 @@ def encode_int16_iq(
         scaled = base + np.copysign(up, scaled)
     else:
         raise ValueError(f"unknown rounding mode {rounding!r}")
+    if unrounded is not None:
+        _report_clipping(scaled, unrounded, stacklevel + 1)
     np.clip(scaled, _INT16_MIN, _INT16_MAX, out=scaled)
     return scaled.astype("<i2")
+
+
+def _report_clipping(
+    rounded: np.ndarray, unrounded: np.ndarray, stacklevel: int
+) -> None:
+    """Hand the clipped values to the collector, or warn if there is none.
+
+    ``rounded`` holds the codes before the clip and ``unrounded`` the same values
+    before the rounding. ``stacklevel`` counts from this function.
+    """
+    outside = (rounded > _INT16_MAX) | (rounded < _INT16_MIN)
+    values = int(np.count_nonzero(outside))
+    if not values:
+        return
+    peak = float(np.abs(unrounded[outside]).max()) / FULL_SCALE
+    sink = _sink.get()
+    if sink is not None:
+        sink.add(values, peak)
+        return
+    summary = ClipSummary()
+    summary.add(values, peak)
+    warnings.warn(summary.message(), ClippingWarning, stacklevel=stacklevel)

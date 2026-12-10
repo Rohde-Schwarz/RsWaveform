@@ -76,7 +76,7 @@ import numpy.typing as npt
 
 from .._registry import FormatAdapter
 from .._window import checked_window
-from ..legacy.meta.defaults import DefaultClock
+from ..legacy.meta.defaults import DEFAULT_CLOCK_HZ, DefaultClock
 from ..legacy.save_interface import warn_gain_and_scale_ignored
 from ..model.meta_types import WaveformMeta
 from ..model.multi import (
@@ -750,7 +750,7 @@ def _entry(
     kept = _window(_stored_samples(found, dtype), offset, count, index, source)
     meta = dict(obj.get("meta", {}))
     stored = StoredEntry(kept, copy.deepcopy(meta))
-    clock = meta["clock"] if "clock" in meta else DefaultClock(1e9)
+    clock = meta["clock"] if "clock" in meta else DefaultClock(DEFAULT_CLOCK_HZ)
     try:
         iq = np.asarray(kept)
         if iq.dtype.kind != "c":

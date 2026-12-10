@@ -8,6 +8,7 @@ import pytest
 import RsWaveform
 from RsWaveform import WaveformItem, bulk, iqtar
 from RsWaveform.errors import WriteManyError
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 
 
 def _iq(seed: int = 5) -> np.ndarray:
@@ -18,7 +19,7 @@ def _iq(seed: int = 5) -> np.ndarray:
 
 
 def _item(samples: np.ndarray) -> WaveformItem:
-    return {"data": samples, "meta": {"clock": 1e6}}
+    return {"data": samples, "meta": {"clock": DEFAULT_CLOCK_HZ}}
 
 
 def _leftover_staging_dirs(folder) -> list:
