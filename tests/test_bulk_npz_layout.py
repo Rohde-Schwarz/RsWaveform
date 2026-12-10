@@ -29,6 +29,10 @@ FILE_META: Any = {"comment": "shared by the file", "center_frequency": 2.4e9}
 MEMBERS = ("layout", "file_meta")
 
 
+def _file_meta() -> Any:
+    return dict(FILE_META)
+
+
 def _samples(count: int, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
     values = rng.uniform(-0.5, 0.5, count) + 1j * rng.uniform(-0.5, 0.5, count)
@@ -41,12 +45,12 @@ def _part(count: int, seed: int, clock: float) -> Waveform:
 
 def _segments() -> MultiSegmentWaveform:
     parts = [_part(8 + index, index, 1e6 * (index + 1)) for index in range(3)]
-    return MultiSegmentWaveform(parts, dict(FILE_META))
+    return MultiSegmentWaveform(parts, _file_meta())
 
 
 def _channels() -> MultiChannelWaveform:
     parts = [_part(8, index, 2e6) for index in range(3)]
-    return MultiChannelWaveform(parts, dict(FILE_META))
+    return MultiChannelWaveform(parts, _file_meta())
 
 
 def _item() -> WaveformItem:
@@ -98,7 +102,7 @@ class TestACollectionKeepsItsTypeThroughBulkCalls:
         )
 
     def test_a_collection_of_one_part_keeps_its_type(self, tmp_path):
-        original = MultiChannelWaveform([_part(8, 1, 3e6)], dict(FILE_META))
+        original = MultiChannelWaveform([_part(8, 1, 3e6)], _file_meta())
 
         paths = RsWaveform.write_many([(tmp_path / "one.npz", original)])
         (loaded,) = RsWaveform.read_many(paths, as_type="auto")
@@ -249,7 +253,7 @@ class TestAnExplicitTypeStillWinsAndIsChecked:
     ):
         parts = [_part(8, index, 2e6) for index in range(2)]
         paths = RsWaveform.write_many(
-            [(tmp_path / "s.npz", MultiSegmentWaveform(parts, dict(FILE_META)))]
+            [(tmp_path / "s.npz", MultiSegmentWaveform(parts, _file_meta()))]
         )
 
         (loaded,) = RsWaveform.read_many(paths, as_type=MultiChannelWaveform)
@@ -289,7 +293,7 @@ class TestAnExplicitTypeStillWinsAndIsChecked:
     def test_a_waveform_type_for_a_collection_of_one_part_merges_the_file_meta(
         self, tmp_path
     ):
-        original = MultiSegmentWaveform([_part(8, 1, 3e6)], dict(FILE_META))
+        original = MultiSegmentWaveform([_part(8, 1, 3e6)], _file_meta())
         paths = RsWaveform.write_many([(tmp_path / "one.npz", original)])
 
         (loaded,) = RsWaveform.read_many(paths, as_type=Waveform)
