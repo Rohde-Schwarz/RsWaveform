@@ -16,4 +16,5 @@ if typing.TYPE_CHECKING:
     )
 else:
     # At run time every name of the legacy module resolves, as it did before.
-    __getattr__ = forward_to(__name__, _target)
+    # This path was never released, so reading it does not warn.
+    __getattr__ = forward_to(__name__, _target, warn=False)

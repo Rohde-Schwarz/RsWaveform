@@ -1,8 +1,9 @@
-"""The legacy classes live in ``RsWaveform.legacy``; the old paths are silent aliases.
+"""The legacy classes live in ``RsWaveform.legacy``; the old paths are aliases.
 
-Covers the silent move: identity across the old and the new import paths, no
-warnings from the aliases, forwarding of attribute writes, and 0.6.0 pickles (which
-name the old module paths) that still load.
+Covers the move: identity across the old and the new import paths, no warnings from
+importing the aliases or from reads through a function, forwarding of attribute
+writes, and 0.6.0 pickles (which name the old module paths) that still load. The
+warning of a read in source code is covered by ``test_legacy_shims.py``.
 """
 
 from __future__ import annotations
@@ -202,23 +203,23 @@ def test_alias_module_emits_no_warning(old, new, names):
         dir(module)
 
 
-def test_root_names_emit_no_warning():
+def test_root_names_read_through_a_function_emit_no_warning():
+    # Reading the old names in source code warns, see test_legacy_shims.py.
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         for name in MOVED_CLASSES:
             getattr(RsWaveform, name)
-        from RsWaveform import Storage  # noqa: F401
 
 
 @pytest.mark.parametrize(
     "code",
     [
-        "import RsWaveform; RsWaveform.Storage; RsWaveform.RsWaveform; "
-        "RsWaveform.ParentStorage; RsWaveform.Meta",
+        "import RsWaveform; "
+        "[getattr(RsWaveform, n) for n in ('Storage', 'RsWaveform', 'Meta')]",
         "import RsWaveform.legacy",
         "import RsWaveform.storage, RsWaveform.parent_storage",
         "import RsWaveform.meta.defaults",
-        "from RsWaveform.meta.meta_wv import MetaWv; "
+        "import RsWaveform.meta.meta_wv; "
         "from RsWaveform.utility.indexed_access import IndexedAccessor",
         # Importing a format package or the legacy modules first must not break the
         # import cycle between the legacy classes and the format packages.

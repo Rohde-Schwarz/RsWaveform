@@ -61,3 +61,16 @@ def reference_iqtar_file_name_iso_time() -> str:
 def reference_npz_file_name() -> str:
     dirname = os.path.dirname(__file__)
     return os.path.join(os.path.realpath(dirname), "data", "dummy.npz")
+
+
+@pytest.fixture(autouse=True)
+def _forget_deprecated_names():
+    """Let every test see the once-per-process warning of an old name as new.
+
+    Without it the first test that reads an old name would use up the warning, and
+    which test that is would depend on the order of the tests.
+    """
+    from RsWaveform import _shim_warning
+
+    _shim_warning.reset_record()
+    yield

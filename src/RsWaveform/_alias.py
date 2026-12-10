@@ -1,9 +1,10 @@
 """Alias modules for the old import paths of the classes in ``RsWaveform.legacy``.
 
 An old module such as ``RsWaveform.storage`` keeps no code. It resolves every name
-to the module in ``RsWaveform.legacy``, so both paths give the same objects. The
-aliases are silent: they emit no warning, and unpickling 0.6.0 data (which names the
-old paths) relies on them.
+to the module in ``RsWaveform.legacy``, so both paths give the same objects. Reading
+a name through an alias warns once, see ``RsWaveform._shim_warning``. Importing an
+alias module is silent, and so is unpickling 0.6.0 data (which names the old paths)
+that relies on the aliases.
 
 Writes to an alias reach the module that holds the code, because code that patched
 ``RsWaveform.parent_storage.datetime`` in 0.6.0 changed what ``ParentStorage`` did.
@@ -18,6 +19,8 @@ import sys
 import threading
 import types
 import typing
+
+from ._shim_warning import warn_old_name
 
 
 class _AliasModule(types.ModuleType):
@@ -56,17 +59,19 @@ class _AliasModule(types.ModuleType):
     takes about 3 to 4 us (roughly 70 to 130 times). The old paths are meant for
     compatibility, not for hot loops; library code uses ``RsWaveform.legacy``.
 
-    Note for the step that deprecates the old paths: the module-level
+    Reading a name of the target through the alias is deprecated: it warns once per
+    name and process, see ``RsWaveform._shim_warning``. The module-level
     ``__getattr__`` that ``forward_to`` installs is never reached, because
-    ``__getattribute__`` resolves every name first. The deprecation step must issue
-    the per-name ``DeprecationWarning`` in ``_AliasModule.__getattribute__``, skip
-    the callers that are the import machinery, and decide whether ``vars()`` warns
-    or stays silent.
+    ``__getattribute__`` resolves every name first, so the warning is issued there.
+    Only a read by an attribute instruction of the caller warns. ``vars()``, ``dir()``,
+    ``getattr``, ``hasattr`` and ``from X import *`` stay silent, and so does
+    unpickling.
     """
 
     _alias_target: types.ModuleType
     _alias_lock: threading.RLock
     _alias_namespace: _AliasNamespace
+    _alias_warns: bool
 
     def __getattribute__(self, name: str) -> typing.Any:
         """Read own submodules and dunders locally, the rest from the target."""
@@ -79,10 +84,16 @@ class _AliasModule(types.ModuleType):
         local = get(self, "__dict__").get(name)
         if _is_own_submodule(self, name, local):
             return local
+        cls = type(self)
         try:
-            return getattr(type(self)._alias_target, name)
+            value = getattr(cls._alias_target, name)
         except AttributeError:
             return get(self, name)
+        if cls._alias_warns and not isinstance(value, types.ModuleType):
+            warn_old_name(
+                get(self, "__name__"), name, value, cls._alias_target.__name__
+            )
+        return value
 
     def __setattr__(self, name: str, value: typing.Any) -> None:
         """Write to the target, except for dunders and own submodules."""
@@ -285,11 +296,13 @@ def _refresh(alias: _AliasModule) -> None:
 
 
 def forward_to(
-    alias_name: str, target: types.ModuleType
+    alias_name: str, target: types.ModuleType, *, warn: bool = True
 ) -> typing.Callable[[str], typing.Any]:
     """Turn the module ``alias_name`` into an alias of ``target``.
 
     Call it in the alias module as ``__getattr__ = forward_to(__name__, target)``.
+    Reading a name through the alias warns once, unless ``warn`` is false (for a path
+    that no release has shipped).
     It removes the helper names of the alias module (``typing``, ``forward_to``,
     ``_target``), so that reads and writes agree: the alias keeps only dunders and
     submodules. It also sets ``__all__`` to the public names of ``target``, which is
@@ -315,7 +328,11 @@ def forward_to(
         module.__class__ = cls = type(
             "_AliasModule",
             (_AliasModule,),
-            {"_alias_target": target, "_alias_lock": threading.RLock()},
+            {
+                "_alias_target": target,
+                "_alias_lock": threading.RLock(),
+                "_alias_warns": warn,
+            },
         )
         cls._alias_namespace = _AliasNamespace(typing.cast("_AliasModule", module))
     real = _real_namespace(module)
@@ -352,6 +369,48 @@ class _ForwardingModule(types.ModuleType):
             target = self._forward_target
             if name in target.__dict__:
                 delattr(target, name)
+
+
+class _WarningModule(types.ModuleType):
+    """Module type that warns once when some names are read as attributes."""
+
+    _warn_names: frozenset[str]
+    _warn_target_name: str
+
+    def __getattribute__(self, name: str) -> typing.Any:
+        """Read the name; warn once if it is a deprecated old name."""
+        value = types.ModuleType.__getattribute__(self, name)
+        cls = type(self)
+        if name in cls._warn_names:
+            warn_old_name(
+                types.ModuleType.__getattribute__(self, "__name__"),
+                name,
+                value,
+                cls._warn_target_name,
+            )
+        return value
+
+
+def warn_on_read(
+    module_name: str, names: typing.Iterable[str], target_name: str
+) -> None:
+    """Make reading one of ``names`` on ``module_name`` warn once.
+
+    The names stay in the namespace of the module, so writes, deletes, ``vars()`` and
+    ``dir()`` behave as before. Only a read as an attribute warns, see
+    ``RsWaveform._shim_warning``.
+
+    Args:
+        module_name: The module that holds the names, as it is in ``sys.modules``.
+        names: The old names.
+        target_name: The module of ``RsWaveform.legacy`` that the names come from.
+    """
+    module = sys.modules[module_name]
+    module.__class__ = type(
+        "_WarningModule",
+        (_WarningModule, type(module)),
+        {"_warn_names": frozenset(names), "_warn_target_name": target_name},
+    )
 
 
 def forward_writes(

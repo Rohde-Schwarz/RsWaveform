@@ -37,6 +37,10 @@ from RsWaveform.legacy import meta as legacy_meta
 from RsWaveform.legacy import rswaveform as legacy_module
 from RsWaveform.legacy.meta import defaults as legacy_defaults
 
+# The tests read and patch the old root names on purpose; the warning of the old path
+# is covered by test_legacy_shims.py.
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+
 DATETIME = "datetime"
 
 
@@ -255,14 +259,14 @@ def test_patching_root_save_interface_changes_the_saver_check(monkeypatch):
 
 def test_patching_root_known_meta_keys_changes_the_spelling_check(monkeypatch):
     with warnings.catch_warnings():
-        warnings.simplefilter("error")
+        warnings.simplefilter("error", UserWarning)
         RsWaveform.RsWaveform(clock=1e6)
     monkeypatch.setattr(RsWaveform, "_KNOWN_META_KEYS", frozenset({"comment"}))
     with pytest.warns(UserWarning, match="clock"):
         RsWaveform.RsWaveform(clock=1e6)
     monkeypatch.undo()
     with warnings.catch_warnings():
-        warnings.simplefilter("error")
+        warnings.simplefilter("error", UserWarning)
         RsWaveform.RsWaveform(clock=1e6)
 
 
