@@ -6,7 +6,7 @@ orphan: true
 
 - Status: Proposed
 - Date: 2026-12-02
-- Scope: RsWaveform 0.7.0, 0.8.0 and 1.0.0
+- Scope: RsWaveform 0.7.0 and 1.0.0
 
 ## Context and problem
 
@@ -322,7 +322,7 @@ Not part of the contract: the private `wv.Load` helpers in the 0.6.0 changelog. 
 removed in 1.0. `load_in_chunks` still calls an override of `_extract_iq_chunks`
 (`wv/load.py`), so until 1.0 it remains a de-facto hook.
 
-No warning for the hooks in 0.7 or 0.8. A deprecation warning may ship in a later 1.x
+No warning for the hooks in 0.7. A deprecation warning may ship in a later 1.x
 minor release, after downstream plugins have moved to the codec-only path, as a
 separate change.
 
@@ -340,11 +340,14 @@ to the same class object. The `wv`, `iqw`, `iqtar` and `npz` packages, `bulk`,
 
 Warnings by release:
 
-- **0.7:** `PendingDeprecationWarning`, once per name per process, with `stacklevel`
+- **0.7:** `DeprecationWarning`, once per name per process, with `stacklevel`
   pointing at the caller. The message names `RsWaveform.legacy.<name>` and the new API.
-  Importing `RsWaveform` stays silent. Library code imports only from
-  `RsWaveform.legacy`, so warnings-as-errors in the tests catch self-made warnings.
-- **0.8:** `DeprecationWarning`.
+  Importing `RsWaveform` and `RsWaveform.legacy` stays silent. Library code imports
+  only from `RsWaveform.legacy`, so warnings-as-errors in the tests catch self-made
+  warnings. Only a read by an attribute instruction of the caller warns
+  (`RsWaveform.Storage`, `from RsWaveform import Storage`). Unpickling, `getattr`,
+  `dir`, `vars` and `from X import *` stay silent. The warning window before 1.0 is
+  the 0.7.x line.
 - **1.0:** public alias imports are removed: the root names (`RsWaveform.Storage`, which
   raises `AttributeError` with a hint to `RsWaveform.legacy`) and the old module paths
   (`RsWaveform.storage`, and so on). The silent unpickling aliases stay (see the pickle
@@ -385,8 +388,10 @@ registry and the legacy view builder stay internal.
    place.
 7. **Remove the subclass hooks in 0.7.** Rejected. Third-party subclasses depend on
    them. Any deprecation comes after the codec-only path is proven.
-8. **`DeprecationWarning` from 0.7.** Rejected. Users would see warnings in the release
-   that introduces the new API. `PendingDeprecationWarning` gives one release cycle first.
+8. **`PendingDeprecationWarning` in 0.7, `DeprecationWarning` in 0.8.** Rejected. The
+   extra release only delays the notice, because the pending warning is hidden by
+   default. `DeprecationWarning` ships with the release that introduces the new API, and
+   the 0.7.x line is the warning window before 1.0.
 9. **One metadata `TypedDict` for all formats.** Rejected. Format-specific keys would
    mix, and type checkers could not tell which keys a format accepts.
 
@@ -404,8 +409,7 @@ Negative:
 - Adapters exist beside the legacy code until each reroute lands. The legacy classes and
   alias modules are maintained until 2.0, and the hook contract limits refactoring of
   the `wv` and `iqw` classes until then.
-- Pickles written by 0.7 do not load on 0.6. `PendingDeprecationWarning` is hidden by
-  default, so the migration notice reaches users from 0.8.
+- Pickles written by 0.7 do not load on 0.6.
 - `typing_extensions` (`>=4.13`) becomes a runtime dependency.
 
 ## Rollout order
@@ -418,15 +422,14 @@ Negative:
    Reroute each format in its own pull request. Move the legacy classes to
    `RsWaveform.legacy` silently.
 3. **0.7.0.** Add public `load` and `save`, root exports, bulk support for model types,
-   `PendingDeprecationWarning` shims, equivalence tests, a benchmark check against 0.6.0
+   `DeprecationWarning` shims, equivalence tests, a benchmark check against 0.6.0
    (within 5 percent) and the docs.
-4. **0.8.0.** Raise the shim warnings to `DeprecationWarning`.
-5. **1.0.0.** Remove the root names and the public alias imports (keep the silent
+4. **1.0.0.** Remove the root names and the public alias imports (keep the silent
    unpickling aliases), remove the items the 0.6.0 changelog marks for 1.0, add the public format registry,
    and freeze the API with a written deprecation policy.
-6. **A later 1.x minor release.** Warn on subclass hooks once downstream plugins run on
+5. **A later 1.x minor release.** Warn on subclass hooks once downstream plugins run on
    the codec-only path.
-7. **2.0.** Remove `RsWaveform.legacy`.
+6. **2.0.** Remove `RsWaveform.legacy`.
 
 Each pull request runs `tox -e format-check,check,types` and the test matrix
 (`tox -e test-py310` to `test-py315`).

@@ -263,10 +263,11 @@
   `IntegerIndexedProperty`) now live in the new package `RsWaveform.legacy`. The old
   import paths (`RsWaveform.storage`, `RsWaveform.parent_storage`, `RsWaveform.meta` and
   its submodules, `RsWaveform.load_interface`, `RsWaveform.save_interface` and
-  `RsWaveform.utility.integer_indexedproperty`) are aliases of the same objects and
-  emit no warning. `RsWaveform.utility.indexed_access` was added after 0.6.0 and never
-  released; it also resolves to `RsWaveform.legacy.IndexedAccessor`, only because
-  existing tests import it, and it is no part of the compatibility promise.
+  `RsWaveform.utility.integer_indexedproperty`) are aliases of the same objects; reading
+  a name through them is deprecated, see "Deprecated". `RsWaveform.utility.indexed_access`
+  was added after 0.6.0 and never released; it also resolves to
+  `RsWaveform.legacy.IndexedAccessor`, only because existing tests import it, it emits no
+  warning, and it is no part of the compatibility promise.
   `RsWaveform.Storage` is now available at the package root, as the other legacy names
   already were. Pickles written
   by 0.6.0 still load. Pickles written from now on name the `RsWaveform.legacy` module
@@ -395,6 +396,18 @@
 
 #### Deprecated
 
+- The old import paths of the legacy classes are deprecated and will be removed in 1.0.
+  Reading `RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`, `Meta`,
+  `LoadInterface`, `SaveInterface` or `IndexedAccessor` from the package root
+  (`RsWaveform.Iqw`, `from RsWaveform import Iqw`), or any name from the old modules
+  `RsWaveform.storage`, `RsWaveform.parent_storage`, `RsWaveform.meta` and its
+  submodules, `RsWaveform.load_interface` and `RsWaveform.save_interface`, emits a
+  `DeprecationWarning` once per name and process. The warning points at the line that
+  reads the name and names the replacement: `RsWaveform.legacy.<name>`, or
+  `RsWaveform.load` and `RsWaveform.save` with `Waveform`, `MultiSegmentWaveform` and
+  `MultiChannelWaveform` for new code. Importing `RsWaveform` and `RsWaveform.legacy` is
+  silent. Loading a pickle written by 0.6.0, `getattr`, `hasattr`, `dir`, `vars` and
+  `from X import *` do not warn, and the 1.0 release keeps the aliases for unpickling.
 - `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` is replaced by
   `IndexedAccessor`. Creating an `IntegerIndexedProperty`, or reading the name from the
   package root, emits a `DeprecationWarning`. The name is not in `__all__`. It is removed in
