@@ -2,6 +2,19 @@
 
 ### Unreleased
 
+#### Breaking changes and behavior changes
+
+- npz files saved from a `MultiSegmentWaveform` or `MultiChannelWaveform` keep the file
+  metadata in the new member `file_meta` and no longer merge it into every entry. The
+  legacy readers of this version (`npz.Load`, `convert`, `read_many` and the
+  `RsWaveform` class) merge it back into every entry when the file has a known
+  `layout`, the keys of the entry on top and without a `clock` key of the file, so they
+  see the metadata that a file of an earlier version held. Readers of 0.6.x ignore the
+  new members: they read the same samples and clocks, but see only the metadata of each
+  part, for example not the `comment` or the `center_frequency` of a collection that
+  came from an iq.tar file. Files without `layout` and the files of the legacy writers
+  are unchanged.
+
 #### Added
 
 - Typed metadata model in `RsWaveform.model`; the metadata types are not exported from
@@ -171,13 +184,14 @@
   entry, with its file metadata on the collection and only the metadata of its own
   part on each entry. An explicit `as_type` still wins and is checked (channels need
   equal lengths and clocks); `Waveform.load` of a collection with one entry merges the
-  file metadata into the waveform. A file without `layout` loads as before, and an
-  unknown `layout` value gives a `UserWarning` and loads like a file without one. A
-  `Waveform` is saved as before. Behavior change: the file metadata of a collection is
-  no longer merged into every entry of the saved file, so readers that ignore the new
-  members, such as `npz.Load` and 0.6.x, see the entries without it; they read the
-  same samples and clocks. `npz.Save`, `convert` and `write_many` do not write the
-  members, so their files are byte for byte what they were.
+  file metadata into the waveform, without a `clock` key of the file (the clock is the
+  field of the waveform). A file without `layout` loads as before, and an unknown
+  `layout` value gives a `UserWarning` and loads like a file without one. A member
+  `layout` or `file_meta` that is not an array makes `load` raise `WaveformFileError`.
+  A `Waveform` is saved as before. The legacy writers (`npz.Save`, `convert`, and
+  `write_many` for legacy items such as `WaveformItem`, `RsWaveform` and
+  `ParentStorage`) do not write the members, so their files are byte for byte what
+  they were. Model objects that `write_many` receives are saved with `save`.
 
 #### Changed
 
