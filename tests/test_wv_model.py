@@ -242,7 +242,7 @@ def test_decode_multi_segment_keeps_file_keys_on_the_container():
     result = _model.decode(DATA / "dummy_mwv.wv")
     assert isinstance(result, MultiSegmentWaveform)
     assert {"type", "copyright", "date", "reflevel", "samples"} <= set(result.meta)
-    for part in result.parts_:
+    for part in result.parts:
         assert set(part.meta) == {"comment", "rms", "peak"}
 
 
@@ -255,17 +255,17 @@ def test_decode_multi_segment_with_different_clocks_and_comments():
     )
     result = _model.decode(io.BytesIO(legacy_bytes(parent)))
     assert isinstance(result, MultiSegmentWaveform)
-    assert [part.clock for part in result.parts_] == [1e6, 2e6, 4e6]
-    assert [len(part.iq) for part in result.parts_] == [16, 8, 24]
-    assert [part.meta["comment"] for part in result.parts_] == [
+    assert [part.clock for part in result.parts] == [1e6, 2e6, 4e6]
+    assert [len(part.iq) for part in result.parts] == [16, 8, 24]
+    assert [part.meta["comment"] for part in result.parts] == [
         "segment 0",
         "segment 1",
         "segment 2",
     ]
     assert result.meta["copyright"] == "tester"
     assert result.meta["date"] == FILE_DATE
-    expected = np.concatenate([part.iq for part in model.parts_])
-    got = np.concatenate([part.iq for part in result.parts_])
+    expected = np.concatenate([part.iq for part in model.parts])
+    got = np.concatenate([part.iq for part in result.parts])
     # The file stores int16 codes: the samples agree to the code step.
     np.testing.assert_allclose(got, expected, atol=1 / 32767)
 
@@ -684,7 +684,7 @@ def test_encode_accepts_subclasses():
     tagged = Tagged(waveform.iq, waveform.clock, meta_of(waveform.meta))
     assert adapter_bytes(tagged) == adapter_bytes(waveform)
     segments, _ = multi_pair()
-    again = Segments(list(segments.parts_), meta_of(segments.meta))
+    again = Segments(list(segments.parts), meta_of(segments.meta))
     assert adapter_bytes(again) == adapter_bytes(segments)
 
 
@@ -1426,3 +1426,31 @@ def test_decode_invalid_segment_clock_names_the_segment():
     )
     with pytest.raises(WvParseError, match="segment 1.*clock"):
         decode_one(io.BytesIO(broken))
+
+
+@pytest.mark.parametrize("bad", [Waveform, MultiChannelWaveform, int, "x"])
+def test_decode_as_type_must_be_a_segment_collection(bad):
+    path = Path(__file__).parent / "data" / "dummy.wv"
+
+    with pytest.raises(TypeError, match="as_type must be MultiSegmentWaveform"):
+        _model.decode(path, as_type=bad)
+
+
+def test_decode_as_type_gives_that_class_for_a_file_with_one_segment():
+    class Tagged(MultiSegmentWaveform):
+        pass
+
+    path = Path(__file__).parent / "data" / "dummy.wv"
+
+    loaded = _model.decode(path, as_type=Tagged)
+
+    assert type(loaded) is Tagged
+    assert len(loaded) == 1
+    assert set(loaded.parts[0].meta) <= {"comment", "rms", "peak"}
+
+
+def test_decode_as_type_names_the_segment_of_an_invalid_clock():
+    raw = make_wv_from_codes(np.arange(8, dtype="<i2").reshape(-1, 2), clock=0)
+
+    with pytest.raises(WvParseError, match="segment 0"):
+        _model.decode(io.BytesIO(raw), as_type=MultiSegmentWaveform)

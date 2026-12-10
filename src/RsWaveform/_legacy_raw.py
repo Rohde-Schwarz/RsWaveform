@@ -90,7 +90,7 @@ class _UncheckedSegments(MultiSegmentWaveform):
 
     def split(self) -> list[Waveform]:
         """Return the parts themselves; a checked copy would refuse some of them."""
-        return list(self.parts_)
+        return list(self.parts)
 
 
 def unchecked_segments(storages: Sequence[Storage]) -> MultiSegmentWaveform:
@@ -101,6 +101,7 @@ def unchecked_segments(storages: Sequence[Storage]) -> MultiSegmentWaveform:
     storage holds the complete metadata of its segment.
     """
     segments = _UncheckedSegments.__new__(_UncheckedSegments)
-    segments.parts_ = [unchecked_waveform(storage) for storage in storages]
+    parts = tuple(unchecked_waveform(storage) for storage in storages)
+    object.__setattr__(segments, "parts", parts)
     segments.meta = {}
     return segments

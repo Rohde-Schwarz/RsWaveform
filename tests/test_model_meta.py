@@ -462,12 +462,12 @@ def test_model_and_meta_types_are_not_in_package_all():
 _IMPORT_ROOT_ONLY = (
     "import sys\n"
     "import RsWaveform\n"
-    "assert 'RsWaveform.model' not in sys.modules\n"
-    "assert getattr(RsWaveform, 'model', None) is None\n"
+    "assert 'RsWaveform.model' in sys.modules\n"
+    "assert RsWaveform.model.waveform.Waveform is RsWaveform.Waveform\n"
 )
 
 
-def test_importing_the_root_package_does_not_import_model():
+def test_importing_the_root_package_imports_the_model():
     # Checked in a fresh process: importing RsWaveform.model in this test module
     # would set the package attribute and hide a regression.
     result = subprocess.run(  # noqa: S603 - fixed code, interpreter of this run

@@ -4,7 +4,7 @@ The contract: a ``FormatAdapter`` bundles the three operations of one file forma
 (``decode``, ``encode`` and ``read_meta``) with the model types that the format can
 hold. The registry maps a format name to its adapter. Looking up a name that is not
 registered raises the same error as the format lookup of ``convert()``. The registry
-is private and the public API does not use it.
+is private; the public ``load`` and ``save`` look an adapter up in it first.
 """
 
 import contextlib

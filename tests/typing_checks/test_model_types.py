@@ -30,15 +30,15 @@ like_all: list[WaveformLike] = [part, segments, channels]
 
 def count_parts(waveform: WaveformLike) -> int:
     """Take any waveform-like object and read its parts."""
-    parts: Sequence[Waveform] = waveform.parts()
+    parts: Sequence[Waveform] = waveform.parts
     return len(parts)
 
 
 counted: int = count_parts(channels)
-assert_type(part.parts(), Sequence[Waveform])
-assert_type(segments.parts(), Sequence[Waveform])
-assert_type(channels.parts(), Sequence[Waveform])
-assert_type(like_waveform.parts(), Sequence[Waveform])
+assert_type(part.parts, Sequence[Waveform])
+assert_type(segments.parts, Sequence[Waveform])
+assert_type(channels.parts, Sequence[Waveform])
+assert_type(like_waveform.parts, Sequence[Waveform])
 
 # A collection built by ``join`` is revealed as the class that receives the call.
 joined_channels = MultiChannelWaveform.join([part, part])
@@ -57,14 +57,12 @@ assert_type(TaggedChannels.join([part]), TaggedChannels)
 if typing.TYPE_CHECKING:
 
     class NotWaveformLike:
-        """Has no ``parts()``."""
+        """Has no ``parts``."""
 
     class WrongParts:
-        """Has ``parts()`` with the wrong return type."""
+        """Has ``parts`` with the wrong type."""
 
-        def parts(self) -> list[int]:
-            """Return the wrong item type."""
-            return [1]
+        parts: list[int] = [1]
 
     wrong_array: WaveformLike = samples  # ty: ignore[invalid-assignment]
     wrong_class: WaveformLike = NotWaveformLike()  # ty: ignore[invalid-assignment]

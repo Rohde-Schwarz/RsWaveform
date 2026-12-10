@@ -77,7 +77,7 @@ class MultiChannelWaveform(_WaveformCollection): ...   # parallel channels
   float32 clock compares with the float64 value it stores, so `np.float32(1e6 + 0.1)`
   is not equal to `1e6 + 0.1`. Integers above 2**53 that round to the same float64,
   such as `10**17 + 1` and `1e17`, are equal.
-- `_WaveformCollection` holds the shared logic: `parts()`, `split()`, sequence access,
+- `_WaveformCollection` holds the shared logic: the `parts` field, `split()`, sequence access,
   the metadata merge and the `join()` classmethod.
 - Segments and channels are separate types because their rules differ. Segment lengths
   and clocks may differ. Channels must share length and clock. `join()` validates these
@@ -98,17 +98,17 @@ Saving a type that a format does not accept raises `TypeError`, naming the accep
 
 The constructor of each collection checks the parts and the metadata once, when the
 collection is built. `join()` builds through the same constructor. Later changes to
-`parts_` or to a part are not checked. The exceptions are:
+a part are not checked. The exceptions are:
 
-- `TypeError`: `parts_` is not a list; a part is not a `Waveform`; `meta` is not a
+- `TypeError`: `parts` is not a list or a tuple; a part is not a `Waveform`; `meta` is not a
   dict; the argument of `join()` is not iterable; an index is a `bool`, a slice or another
   non-integer. NumPy integers are accepted as indices.
-- `ValueError`: `parts_` is empty; a channel differs from the first channel in length
+- `ValueError`: `parts` is empty; a channel differs from the first channel in length
   or in clock. The message names the channel index.
 
 `split()` returns plain `Waveform` objects, also for a subclass part. The subclass is
-kept only by `parts()`. The merge in `split()` is shallow: nested values are shared
-with the collection and with the parts. `join(c.parts(), c.meta)` rebuilds a collection
+kept only by `parts`. The merge in `split()` is shallow: nested values are shared
+with the collection and with the parts. `join(c.parts, c.meta)` rebuilds a collection
 equal to `c`; `join(c.split(), c.meta)` does not, because the merged file keys stay on
 the parts.
 
@@ -137,9 +137,19 @@ parts, and the channel checks still run.
 
 ```python
 class WaveformLike(Protocol):
+    @property
     def parts(self) -> Sequence[Waveform]: ...   # Waveform returns (self,)
-    def save(self, target, **options) -> None: ...
+    def save(self, target, /, **options) -> None: ...
 ```
+
+`parts` is read-only on all three types. The dataclass field of a collection is named
+`parts`. The constructor accepts a list or a tuple and stores a tuple of the same part
+objects, and assigning to `parts` (or deleting it) raises `AttributeError`, so the
+collection cannot grow or shrink after the checks. There is no `parts_` keyword and no
+`parts()` method. To get another collection, call `join()` or
+`dataclasses.replace(collection, parts=...)`, which runs the checks again. `Waveform.parts`
+is a property that returns `(self,)`. A static checker reports an assignment to
+`parts` because the field is declared `Final`.
 
 `load` is not a protocol member. Each class declares its own classmethod, so the return
 type is the receiving class.
@@ -151,9 +161,43 @@ type is the receiving class.
   the return type.
 - `Waveform.load` on a multi-part file raises `RsWaveformError` with a hint to use
   `MultiSegmentWaveform.load`. `MultiSegmentWaveform.load` wraps a single-segment file.
-- `RsWaveform.load(path)` returns `WaveformLike` and returns what the file contains.
+- `RsWaveform.load(path)` returns what the file contains, typed as the closed union
+  `Waveform | MultiSegmentWaveform | MultiChannelWaveform`. The union can be passed to
+  `save`, narrows with `isinstance` or `match`, and each member satisfies
+  `WaveformLike`. `RsWaveform.load(path, as_type=cls)` is the function behind the
+  classmethods and returns `cls`. The implementation module is private (`_io`); the
+  functions report `RsWaveform` as their module.
+- A file with one part loads as a collection with that part as its only segment or
+  channel. The format decides how its metadata is split, so that the file looks like a
+  file with several parts of the same format: wv keeps `comment`, `rms` and `peak` on
+  the part and the other keys on the collection; npz keeps all metadata on the part
+  (an npz file has no metadata of its own); iq.tar keeps all metadata on the collection
+  (its channels have none of their own). An adapter does this in `decode(as_type=...)`;
+  an adapter without an `as_type` parameter gets the generic wrap, which puts all
+  metadata on the collection. A format that cannot hold the requested type raises
+  `TypeError` before the file is read.
+- The sample rate is the field `clock` of a waveform and never a `clock` key of `meta`
+  in a typed load (wv, iq.tar and npz alike); `read_meta` returns the key. A save writes
+  the field. The legacy view adds the clock back as the last key of a part when it maps
+  a model object to legacy storages, and the legacy iq.tar and npz loaders keep the
+  `clock` key of their `Meta` where the file has it, so legacy loads and saves are
+  unchanged.
+- The format comes from the suffix of a path, or from `format=`. A stream needs
+  `format=`, which is case-insensitive. A path is written atomically; a symbolic link
+  is resolved first.
+- A decoder that fails on the content raises `WaveformFileError` (a `RsWaveformError`
+  and a `ValueError`) naming the format and the path, with the original error chained.
 - `load` accepts `offset` and `count`. Metadata-only loading stays in the legacy API
   in 0.7.
+- The options of `load` and `save` are the documented options of each format. The
+  adapter functions also take internal parameters (hooks such as `extract_iq` and
+  `prepare_data`, and handles such as `_loader` and `_saver`) that only the legacy
+  classes pass. An adapter declares its hooks in `internal_options`; names that start
+  with an underscore are internal as well. The public functions reject them with the
+  same message as any unknown option and list only the public options. The values of
+  `offset`, `count` and `dtype` are checked before the file is opened (`check_load` of
+  the adapter), so a bad value keeps its `ValueError` or `TypeError` and is not wrapped
+  into `WaveformFileError`.
 - `.wv` keeps `gain` in (0, 1]. The file-level `full_scale_volts` maps to the iq.tar
   `ScalingFactor` only. `.wv` gets no volts mapping in 0.7.
 
@@ -173,7 +217,8 @@ type is the receiving class.
   - `IqwMeta` names only the common keys, because an iqw file has no metadata.
   - `NpzMeta` names `clock`, `samples`, `scalingfactor`, `rms` and `peak`. npz keeps
     these legacy keys as they are. `scalingfactor` holds the same value as
-    `IqTarMeta.full_scale_volts`.
+    `IqTarMeta.full_scale_volts`. The key `clock` of the three typed meta classes is
+    what `read_meta` returns; a typed load returns it as the field `clock` instead.
 - Legacy default keys leak across formats, because the loaders merge
   `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` into every `Meta`. Typed keys stay
   limited to what each format produces. A leaked key is not named and passes through
@@ -314,9 +359,12 @@ Warnings by release:
 
 ### Provisional status
 
-Until the public load and save change lands, the new modules are internal: not in the
-root `__all__`, not documented for users, and changeable without a deprecation cycle.
-From that change on, the names exported in 0.7.0 are public.
+Until the public load and save change, the new modules were internal: not in the root
+`__all__`, not documented for users, and changeable without a deprecation cycle. That
+change exports `load`, `save`, `Waveform`, `MultiSegmentWaveform`,
+`MultiChannelWaveform` and `WaveformLike` from the root package, and from then on the
+names exported in 0.7.0 are public. The metadata types, the format adapters, the
+registry and the legacy view builder stay internal.
 
 ## Considered alternatives
 

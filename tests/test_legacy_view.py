@@ -251,7 +251,8 @@ def test_the_collection_and_its_parts_are_left_unchanged():
 
     legacy_view(multi)
 
-    assert multi.parts_ is parts
+    assert multi.parts == tuple(parts)
+    assert all(a is b for a, b in zip(multi.parts, parts, strict=True))
     assert multi.meta == {"copyright": "file"}
     assert [part.meta for part in parts] == [{"comment": "a"}, {"comment": "b"}]
 

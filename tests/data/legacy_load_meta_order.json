@@ -1,0 +1,394 @@
+{
+ "iqtar/dummy.iq.tar": {
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "scalingfactor",
+     "datatype",
+     "format",
+     "name",
+     "center_frequency"
+    ],
+    "object_pickle": "eeffa19dc9083246e0ba307788c64f309db86215",
+    "pickle": "017553fa295c0ae20726e171e9e4c012e041c67b",
+    "repr": "4552fb674096166cb58db29a7ac33b5fb47c6631"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "datafilename",
+    "scalingfactor",
+    "datatype",
+    "format",
+    "name",
+    "center_frequency"
+   ],
+   "object_pickle": "575e0e7215521f5230d2199bb1413f82f8435ab5",
+   "pickle": "9bda84d1216434ff9788bf67617c20cb24cdc31e",
+   "repr": "46935bec592eafd0d38e8d978ed8abcbfe3106b2"
+  },
+  "resave": {
+   "data.complex.1ch.float32": "9f9f7f9efb541eeed5b5b3da42232d4a1547c710",
+   "data.xml": "91f6ff090227d280aa6394e2792be3ff050b4937"
+  }
+ },
+ "iqtar/dummy_huge.iq.tar": {
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "scalingfactor",
+     "datatype",
+     "format",
+     "name",
+     "center_frequency"
+    ],
+    "object_pickle": "e7927d489d14c62afab1f97cee036d249f3df37c",
+    "pickle": "b7555e2c13083e474546f5c09a0583ed03cad689",
+    "repr": "0b04471d950004cf3673bf3dcce6c60fe012778b"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "datafilename",
+    "scalingfactor",
+    "numberofchannels",
+    "datatype",
+    "format",
+    "name",
+    "center_frequency"
+   ],
+   "object_pickle": "bcb6836762407a64bfbb093ff0bcaac987dc4370",
+   "pickle": "1eaa04f2f22847f477694a6fabadd4cab1082d1e",
+   "repr": "053425e3bc81eda9dfd7bd4d6631bfba4dd9ec64"
+  },
+  "resave": {
+   "data.complex.1ch.float32": "9fc9045a6359d3d282278c59c3f38efdb49b2d01",
+   "data.xml": "808e6b7d911887f3708d1d1ba1197b1fcfc26461"
+  }
+ },
+ "iqtar/dummy_iso_time.iq.tar": {
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "scalingfactor",
+     "datatype",
+     "format",
+     "name",
+     "center_frequency"
+    ],
+    "object_pickle": "600970df37c0e11a1a8f7721547a9638eac17516",
+    "pickle": "91b3d1b62521581a5440b5becfe1b9a9c89379ac",
+    "repr": "f9d046c2d7c1c531d914fec9cf1b052e3f50ca2e"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "datafilename",
+    "scalingfactor",
+    "datatype",
+    "format",
+    "name",
+    "center_frequency"
+   ],
+   "object_pickle": "7926ec9a8e0e757b16c47aa364a06f8ae1bef315",
+   "pickle": "745f83650b19594507fa93fab96f8d166cc10a24",
+   "repr": "3002b488d6f952f6ca3d7ecb298616a9119ebeb1"
+  },
+  "resave": {
+   "data.complex.1ch.float32": "9f9f7f9efb541eeed5b5b3da42232d4a1547c710",
+   "data.xml": "0d9fd55f70af7fc7f29c6087b1e0f9e9e6187856"
+  }
+ },
+ "iqtar/dummy_multi_channel.iq.tar": {
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "scalingfactor",
+     "datatype",
+     "format",
+     "name",
+     "center_frequency"
+    ],
+    "object_pickle": "ad9b9d77ab8b96768f68c0629f1c8cce326b8a43",
+    "pickle": "883bae28a7e31baaf036caf34c061c185c75476e",
+    "repr": "1281d00bb43fc61a3a05ce5c2a04f2a1ed546fed"
+   },
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "samples",
+     "reflevel",
+     "date",
+     "scalingfactor",
+     "datatype",
+     "format",
+     "name",
+     "center_frequency"
+    ],
+    "object_pickle": "ad9b9d77ab8b96768f68c0629f1c8cce326b8a43",
+    "pickle": "883bae28a7e31baaf036caf34c061c185c75476e",
+    "repr": "1281d00bb43fc61a3a05ce5c2a04f2a1ed546fed"
+   }
+  ],
+  "load_meta": {
+   "keys": [
+    "type",
+    "copyright",
+    "comment",
+    "clock",
+    "marker",
+    "control_length",
+    "control_list",
+    "rms",
+    "peak",
+    "samples",
+    "reflevel",
+    "date",
+    "datafilename",
+    "scalingfactor",
+    "numberofchannels",
+    "datatype",
+    "format",
+    "name",
+    "center_frequency"
+   ],
+   "object_pickle": "713939ce5366dd92ce76f37e9d5b78a9b53f0969",
+   "pickle": "19fb968d1108048a637508b77aa35a270a1e25b3",
+   "repr": "b677b28002015a4b4ef9645bdd1696986b87ac0c"
+  },
+  "resave": {
+   "data.complex.2ch.float32": "6f080e41c9afd2eb1c1dc6c2dd7d2d4804ad2d47",
+   "data.xml": "05f9e60882f9dee783e004f2996ec2bbfe127996"
+  }
+ },
+ "npz/clock_first": {
+  "load": [
+   {
+    "keys": [
+     "clock",
+     "comment",
+     "samples"
+    ],
+    "object_pickle": "0752ff7a5da6f6139ee8ef1f2498622df6ba2ce5",
+    "pickle": "4c666c84090e25b6c1d50f95dd606729c27d3f43",
+    "repr": "e8866703dea5a48f1be9d0b0bfb384dcf8935ecf"
+   }
+  ],
+  "resave": [
+   "7001838c22423faa9a4f8a200ee992bdebfa2c5b"
+  ],
+  "written": [
+   "7001838c22423faa9a4f8a200ee992bdebfa2c5b"
+  ]
+ },
+ "npz/clock_last": {
+  "load": [
+   {
+    "keys": [
+     "comment",
+     "samples",
+     "clock"
+    ],
+    "object_pickle": "84f3ef1a8b4c4beef453e1f2d01b1ebaa4549127",
+    "pickle": "2fd56a5a6130d2ff13ba16417c451878ca8e57e3",
+    "repr": "cd3fa9cb9e06019189d1203985f3af2d05ffc630"
+   }
+  ],
+  "resave": [
+   "c62682d4b568b62f16c7c38b71afd49cb2097a6b"
+  ],
+  "written": [
+   "c62682d4b568b62f16c7c38b71afd49cb2097a6b"
+  ]
+ },
+ "npz/clock_middle": {
+  "load": [
+   {
+    "keys": [
+     "comment",
+     "clock",
+     "samples"
+    ],
+    "object_pickle": "2bddb522dab4aef48d503bf0c49e0237c03aeae5",
+    "pickle": "7ff7e0fd2b2efae08dc3b8608feea93f453c1b44",
+    "repr": "66d5b8beee34c8b139fe9bb16e81764c661aca05"
+   }
+  ],
+  "resave": [
+   "919f8bc34fd277f8281df29fef2b1ad23b8ec67d"
+  ],
+  "written": [
+   "919f8bc34fd277f8281df29fef2b1ad23b8ec67d"
+  ]
+ },
+ "npz/dummy.npz": {
+  "load": [
+   {
+    "keys": [
+     "type",
+     "copyright",
+     "comment",
+     "clock",
+     "marker",
+     "control_length",
+     "control_list",
+     "rms",
+     "peak",
+     "date",
+     "samples",
+     "reflevel",
+     "center_frequency",
+     "scalingfactor"
+    ],
+    "object_pickle": "5e34bd10c2b8a9d2bda9d1a4dff4531232602ec8",
+    "pickle": "1aa9802a6911250522e8218ce1a6ac896fa2874e",
+    "repr": "03aca2746f215fe393e9567031b3fe9ac64b6637"
+   }
+  ],
+  "resave": [
+   "c0e23a2cd06d062412fdc6225ce3cde9d59f66f1"
+  ]
+ },
+ "npz/no_clock": {
+  "load": [
+   {
+    "keys": [
+     "comment",
+     "samples"
+    ],
+    "object_pickle": "3a53eecc550d9e329a3a95cf5b18d31119063610",
+    "pickle": "b71b27b9aac511951954e46d46a9f3f24ce27661",
+    "repr": "1416e5bd964e9c6281079451e80c5da5e1bdbefd"
+   }
+  ],
+  "resave": [
+   "cad939c91d97879a20584af748d756cccc0593a0"
+  ],
+  "written": [
+   "cad939c91d97879a20584af748d756cccc0593a0"
+  ]
+ },
+ "npz/two_entries": {
+  "load": [
+   {
+    "keys": [
+     "clock",
+     "comment",
+     "samples"
+    ],
+    "object_pickle": "0752ff7a5da6f6139ee8ef1f2498622df6ba2ce5",
+    "pickle": "4c666c84090e25b6c1d50f95dd606729c27d3f43",
+    "repr": "e8866703dea5a48f1be9d0b0bfb384dcf8935ecf"
+   },
+   {
+    "keys": [
+     "comment",
+     "samples"
+    ],
+    "object_pickle": "a23d46c3ebbe003d6f66bc4bda3b408956e9b13a",
+    "pickle": "e630cfe504f703e50105458d48abda14c09f0aed",
+    "repr": "c48185790352b6523bdd64a4b4245d7d9c1eed90"
+   }
+  ],
+  "resave": [
+   "7001838c22423faa9a4f8a200ee992bdebfa2c5b",
+   "4b45f4b3525ce4e8e7b2fb27434f93d4f039e9c8"
+  ],
+  "written": [
+   "7001838c22423faa9a4f8a200ee992bdebfa2c5b",
+   "4b45f4b3525ce4e8e7b2fb27434f93d4f039e9c8"
+  ]
+ }
+}

@@ -23,7 +23,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .._registry import FormatAdapter
-from .._window import checked_window
+from .._window import checked_complex_dtype, checked_window
 from ..formats.float32_iq import decode_float_iq, encode_float_iq
 from ..legacy.meta.defaults import DEFAULT_CLOCK_HZ, DefaultClock
 from ..legacy.save_interface import warn_gain_and_scale_ignored
@@ -239,10 +239,26 @@ def _skip(handle: typing.IO[bytes], count: int) -> None:
         count -= len(block)
 
 
+def check_load_options(
+    *,
+    dtype: npt.DTypeLike | None = None,
+    offset: object = None,
+    count: object = None,
+    **_ignored: typing.Any,
+) -> None:
+    """Raise for a bad value of the load options, before the file is opened."""
+    start, length = checked_window(offset, count)
+    checked_complex_dtype(dtype, allow_none=True)
+    _check_fits("offset", start)
+    _check_fits("count", length)
+
+
 ADAPTER = FormatAdapter(
     name="iqw",
     accepted_types=(Waveform,),
     decode=decode,
     encode=encode,
     read_meta=read_meta,
+    internal_options=frozenset({"extract_iq", "prepare_data"}),
+    check_load=check_load_options,
 )

@@ -15,6 +15,16 @@ class IqTarParseError(RsWaveformError, ValueError):
     """The iq.tar archive is damaged and cannot be interpreted."""
 
 
+class WaveformFileError(RsWaveformError, ValueError):
+    """A file or stream could not be read as the format that was asked for.
+
+    ``RsWaveform.load`` raises it when the decoder of the format fails on the content:
+    an empty or damaged file, or a file of another format. The message names the
+    format and the path (or says "a stream"). The original exception is the
+    ``__cause__``. It is a ``ValueError``, so ``except ValueError`` keeps working.
+    """
+
+
 class BulkError(RsWaveformError, ValueError):
     """Some items of a bulk call (``write_many``, ``read_many``) failed.
 

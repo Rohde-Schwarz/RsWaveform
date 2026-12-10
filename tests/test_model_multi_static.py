@@ -34,19 +34,18 @@ last_part: Waveform = channels[-1]
 for each_part in channels:
     assert_type(each_part, Waveform)
 pieces: list[Waveform] = channels.split()
-parts_view: Sequence[Waveform] = channels.parts()
+parts_view: Sequence[Waveform] = channels.parts
 count: int = len(channels)
 segment_meta: WaveformMeta = segments.meta
 segments.meta = {"copyright": "x"}
-segments.parts_ = [part, part]
 
 if typing.TYPE_CHECKING:
     wrong_part_type = MultiSegmentWaveform([samples])  # ty: ignore[invalid-argument-type]
-    wrong_parts_container = MultiSegmentWaveform((part,))  # ty: ignore[invalid-argument-type]
+    wrong_parts_container = MultiSegmentWaveform(part)  # ty: ignore[invalid-argument-type]
     wrong_meta = MultiSegmentWaveform([part], [])  # ty: ignore[invalid-argument-type]
     wrong_join_items = MultiChannelWaveform.join([samples])  # ty: ignore[invalid-argument-type]
     wrong_index = segments["0"]  # ty: ignore[invalid-argument-type]
     wrong_float_index = segments[1.0]  # ty: ignore[invalid-argument-type]
-    segments.parts_ = (part,)  # ty: ignore[invalid-assignment]
+    segments.parts = (part,)  # ty: ignore[invalid-assignment]
     wrong_file_key_type: int = segments.meta["mwv_segment_clock_mode"]  # ty: ignore[invalid-assignment]
     wrong_join_result = assert_type(joined_segments, MultiChannelWaveform)  # ty: ignore[type-assertion-failure]

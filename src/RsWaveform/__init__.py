@@ -29,6 +29,7 @@ from . import (  # noqa: F401
     storage,
     wv,
 )
+from ._io import load, save
 from .bulk import WaveformItem, read_many, write_many
 from .conversion import convert
 
@@ -45,6 +46,7 @@ from .errors import (  # noqa: F401
     IqTarSpecWarning,
     ReadManyError,
     RsWaveformError,
+    WaveformFileError,
     WriteManyError,
     WvParseError,
     WvSpecWarning,
@@ -62,6 +64,9 @@ from .legacy import (  # noqa: F401
 )
 from .legacy.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS  # noqa: F401
 from .legacy.rswaveform import _KNOWN_META_KEYS  # noqa: F401
+from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
+from .model.protocol import WaveformLike
+from .model.waveform import Waveform
 from .utility.dsp import (
     calculate_par,
     calculate_peak,
@@ -130,6 +135,13 @@ __all__ = [
     "CodecNotFoundError",
     "WvSpecWarning",
     "IqTarSpecWarning",
+    "load",
+    "save",
+    "Waveform",
+    "MultiSegmentWaveform",
+    "MultiChannelWaveform",
+    "WaveformLike",
+    "WaveformFileError",
 ]
 
 # The legacy classes read these names from their own module now. In 0.6.0 they read
