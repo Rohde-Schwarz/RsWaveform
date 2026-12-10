@@ -1,0 +1,32 @@
+{
+  "label": "0.7",
+  "samples": 1000000,
+  "repeat": 41,
+  "rswaveform": "0.6.1.dev242+ga4ca03e6d",
+  "python": "3.13.3",
+  "numpy": "2.5.5",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 197 Stepping 2, GenuineIntel",
+  "seconds": {
+    "wv_load": 0.004859899985603988,
+    "wv_save": 0.06548489991109818,
+    "wv_meta": 8.979998528957367e-05,
+    "iqw_load": 0.0020528000313788652,
+    "iqw_save": 0.004677100107073784,
+    "iqtar_load": 0.009322799975052476,
+    "iqtar_save": 0.023190999985672534,
+    "iqtar_load_2ch": 0.020268899970687926,
+    "iqtar_save_2ch": 0.04516659991350025,
+    "npz_load": 0.0337021000450477,
+    "npz_save": 0.31664059998001903,
+    "model_wv_load": 0.004852700047194958,
+    "model_wv_save": 0.0637603000504896,
+    "model_iqw_load": 0.0020395000465214252,
+    "model_iqw_save": 0.004093899973668158,
+    "model_iqtar_load": 0.00781519990414381,
+    "model_iqtar_save": 0.02945269993506372,
+    "model_npz_load": 0.03205789998173714,
+    "model_npz_save": 0.31858189997728914
+  },
+  "rounds": 7
+}

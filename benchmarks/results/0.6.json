@@ -1,0 +1,24 @@
+{
+  "label": "0.6",
+  "samples": 1000000,
+  "repeat": 41,
+  "rswaveform": "0.6.0",
+  "python": "3.13.3",
+  "numpy": "2.5.5",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 197 Stepping 2, GenuineIntel",
+  "seconds": {
+    "wv_load": 0.004912100033834577,
+    "wv_save": 0.06333719997201115,
+    "wv_meta": 8.479994721710682e-05,
+    "iqw_load": 0.0022522000363096595,
+    "iqw_save": 0.004078199970535934,
+    "iqtar_load": 0.01141879998613149,
+    "iqtar_save": 0.02137049997691065,
+    "iqtar_load_2ch": 0.025119600002653897,
+    "iqtar_save_2ch": 0.0500519999768585,
+    "npz_load": 0.033278799965046346,
+    "npz_save": 0.30619690008461475
+  },
+  "rounds": 7
+}

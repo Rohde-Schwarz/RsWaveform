@@ -77,3 +77,119 @@ def test_environment_records_the_version_and_machine(run_script):
     env = run_script.environment()
 
     assert {"rswaveform", "python", "numpy", "platform", "processor"} <= set(env)
+
+
+@pytest.fixture
+def compare_script(monkeypatch):
+    monkeypatch.syspath_prepend(str(BENCHMARKS))
+    import compare
+
+    return compare
+
+
+@pytest.fixture
+def merge_script(monkeypatch):
+    monkeypatch.syspath_prepend(str(BENCHMARKS))
+    import merge
+
+    return merge
+
+
+def _result(**seconds: float) -> dict:
+    return {
+        "label": "x",
+        "samples": 10,
+        "repeat": 3,
+        "rswaveform": "1",
+        "python": "3",
+        "numpy": "2",
+        "platform": "p",
+        "seconds": seconds,
+    }
+
+
+def test_compare_reports_the_change_of_each_shared_scenario(compare_script):
+    base = _result(wv_load=1.0, wv_save=2.0, only_base=1.0)
+    new = _result(wv_load=1.04, wv_save=1.0, only_new=1.0)
+
+    rows = compare_script.compare(base, new)
+
+    assert [row.name for row in rows] == ["wv_load", "wv_save"]
+    assert rows[0].change_percent == pytest.approx(4.0)
+    assert rows[1].change_percent == pytest.approx(-50.0)
+
+
+def test_slower_than_keeps_only_scenarios_above_the_limit(compare_script):
+    rows = compare_script.compare(
+        _result(a=1.0, b=1.0, c=1.0), _result(a=1.04, b=1.06, c=0.5)
+    )
+
+    slow = compare_script.slower_than(rows, 5.0)
+
+    assert [row.name for row in slow] == ["b"]
+
+
+def test_format_table_marks_the_slower_scenarios(compare_script):
+    rows = compare_script.compare(_result(a=1.0, b=1.0), _result(a=1.2, b=0.9))
+
+    lines = compare_script.format_table(rows, 5.0).splitlines()
+
+    assert lines[1].endswith("SLOWER")
+    assert lines[2].endswith("ok")
+
+
+def test_compare_exit_status_follows_the_limit(compare_script, tmp_path, monkeypatch):
+    import json
+
+    base, new = tmp_path / "base.json", tmp_path / "new.json"
+    base.write_text(json.dumps(_result(a=1.0)), encoding="utf-8")
+    new.write_text(json.dumps(_result(a=1.10)), encoding="utf-8")
+
+    def run(limit: str) -> int:
+        monkeypatch.setattr(
+            "sys.argv", ["compare", str(base), str(new), "--limit", limit]
+        )
+        return compare_script.main()
+
+    assert run("5") == 1
+    assert run("15") == 0
+
+
+def test_merge_keeps_the_best_timing_of_each_scenario(merge_script):
+    merged = merge_script.merge(
+        [_result(a=3.0, b=1.0), _result(a=2.0, b=4.0), _result(a=5.0, b=2.0)], "m"
+    )
+
+    assert merged["seconds"] == {"a": 2.0, "b": 1.0}
+    assert merged["rounds"] == 3
+    assert merged["label"] == "m"
+
+
+def test_merge_refuses_results_of_different_builds(merge_script):
+    other = _result(a=1.0)
+    other["rswaveform"] = "2"
+
+    with pytest.raises(ValueError, match="rswaveform"):
+        merge_script.merge([_result(a=1.0), other], "m")
+
+
+def test_merge_refuses_results_with_different_scenarios(merge_script):
+    with pytest.raises(ValueError, match="scenarios"):
+        merge_script.merge([_result(a=1.0), _result(b=1.0)], "m")
+
+
+def test_merge_refuses_an_empty_list(merge_script):
+    with pytest.raises(ValueError, match="nothing"):
+        merge_script.merge([], "m")
+
+
+def test_the_typed_scenarios_run_without_warnings(scenarios, tmp_path):
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        built = scenarios.build(1_000, str(tmp_path))
+        for run in built.values():
+            run()
+
+    assert {"wv_load", "npz_save", "model_iqw_save", "model_npz_load"} <= set(built)

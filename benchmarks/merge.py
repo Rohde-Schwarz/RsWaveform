@@ -1,0 +1,69 @@
+"""Merge several result files of one build into one, keeping the best timings.
+
+Usage: python benchmarks/merge.py --label 0.7 --out results/0.7.json run1.json run2.json
+
+A single run is noisy on a busy machine. Running the two builds that are compared
+alternately for several rounds and keeping the fastest timing of each scenario over
+the rounds removes most of that noise. The inputs must come from the same build and
+hold the same scenarios.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+SAME_IN_ALL = ("samples", "repeat", "rswaveform", "python", "numpy", "platform")
+
+
+def merge(results: list[dict], label: str) -> dict:
+    """Return one result dict whose timings are the best of ``results``.
+
+    Args:
+        results: Parsed result files of one build.
+        label: The label of the merged result.
+
+    Returns:
+        The first result with the best timing of each scenario and a ``rounds``
+        count.
+
+    Raises:
+        ValueError: If ``results`` is empty, or the files differ in build, machine,
+            sample count or scenarios.
+    """
+    if not results:
+        raise ValueError("nothing to merge")
+    first = results[0]
+    for other in results[1:]:
+        for key in SAME_IN_ALL:
+            if other.get(key) != first.get(key):
+                raise ValueError(f"results differ in {key!r}")
+        if set(other["seconds"]) != set(first["seconds"]):
+            raise ValueError("results hold different scenarios")
+    seconds = {
+        name: min(result["seconds"][name] for result in results)
+        for name in first["seconds"]
+    }
+    return {**first, "label": label, "rounds": len(results), "seconds": seconds}
+
+
+def main() -> int:
+    """Merge the given result files and write the merged file."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--label", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("inputs", type=Path, nargs="+")
+    args = parser.parse_args()
+    results = [json.loads(path.read_text(encoding="utf-8")) for path in args.inputs]
+    try:
+        merged = merge(results, args.label)
+    except ValueError as error:
+        parser.error(str(error))
+    args.out.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
