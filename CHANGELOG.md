@@ -185,9 +185,12 @@
   part on each entry. An explicit `as_type` still wins and is checked (channels need
   equal lengths and clocks); `Waveform.load` of a collection with one entry merges the
   file metadata into the waveform, without a `clock` key of the file (the clock is the
-  field of the waveform). A file without `layout` loads as before, and an unknown
-  `layout` value gives a `UserWarning` and loads like a file without one. A member
-  `layout` or `file_meta` that is not an array makes `load` raise `WaveformFileError`.
+  field of the waveform). A `clock` key of the file metadata is never the clock of a
+  part, also not for a part with the default clock, so the typed and the legacy readers
+  give each part the same clock. A file without `layout` loads as before, and an
+  unknown `layout` value gives a `UserWarning` and loads like a file without one. A
+  member `layout` or `file_meta` that is not an array, and a `file_meta` that is not one
+  text value of at most 64 Mi characters, makes `load` raise `WaveformFileError`.
   A `Waveform` is saved as before. The legacy writers (`npz.Save`, `convert`, and
   `write_many` for legacy items such as `WaveformItem`, `RsWaveform` and
   `ParentStorage`) do not write the members, so their files are byte for byte what

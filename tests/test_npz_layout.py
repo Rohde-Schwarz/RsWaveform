@@ -902,6 +902,26 @@ class TestLegacyReadersKeepTheFileMetadata:
         assert typed.meta == {"clock": 5e6}
         assert typed.parts[0].clock == 1e9
 
+    @pytest.mark.parametrize("without_layout", [False, True], ids=["new", "legacy"])
+    def test_the_readers_agree_on_the_clock_of_a_default_clock_part(
+        self, tmp_path, without_layout
+    ):
+        """A ``clock`` key of the file is never the clock of a part, in any file."""
+        collection = MultiSegmentWaveform.join(
+            [Waveform(_samples(), DefaultClock(1e9)), Waveform(_samples(), 2e6)],
+            {"clock": 5e6, "run": 1},
+        )
+        path = tmp_path / "a.npz"
+        npz_model.encode(path, collection, _without_layout=without_layout)
+
+        typed = [float(part.clock) for part in RsWaveform.load(path).parts]
+        old = [
+            float(s.meta["clock"]) if "clock" in s.meta else 1e9
+            for s in LegacyLoad().load(path).storages
+        ]
+
+        assert typed == old == [1e9, 2e6]
+
     def test_the_entry_reader_merges_the_file_metadata(self, tmp_path):
         original = _segments()
         results = npz_model.decode_entries(_save(original, tmp_path))
@@ -1027,6 +1047,15 @@ def _npy(array: Any) -> bytes:
     return buffer.getvalue()
 
 
+def _forged_npy(shape: tuple[int, ...], descr: str) -> bytes:
+    """A member whose header claims ``shape`` and ``descr`` but that holds no data."""
+    buffer = io.BytesIO()
+    np.lib.format.write_array_header_1_0(
+        buffer, {"descr": descr, "fortran_order": False, "shape": shape}
+    )
+    return buffer.getvalue()
+
+
 def _entry_members(count: int = 1) -> dict[str, bytes]:
     members = {
         "format.npy": _npy(np.array("rswaveform-npz-3")),
@@ -1109,6 +1138,77 @@ class TestCraftedMembers:
 
         assert type(loaded) is MultiSegmentWaveform
         assert loaded.meta == {"f": 1}
+
+    @pytest.mark.parametrize(
+        ("shape", "descr"),
+        [
+            ((10**12,), "<U1"),
+            ((), "<U100000000"),
+            ((2, 2), "<U4"),
+            ((), "<i8"),
+        ],
+        ids=["many-elements", "huge-text", "array", "number"],
+    )
+    def test_a_file_meta_member_that_is_not_one_short_text_is_refused_unread(
+        self, tmp_path, shape, descr
+    ):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {
+                **_entry_members(),
+                "layout.npy": _npy("segments"),
+                "file_meta.npy": _forged_npy(shape, descr),
+            },
+        )
+
+        with pytest.raises(RsWaveform.errors.WaveformFileError, match="file_meta"):
+            RsWaveform.load(path)
+        with pytest.raises(ValueError, match="file_meta"):
+            npz_model.decode(path)
+        with pytest.raises(ValueError, match="file_meta"):
+            npz_model.read_meta(path)
+        with pytest.raises(ValueError, match="file_meta"):
+            LegacyLoad().load(path)
+
+    def test_the_file_meta_guard_holds_when_a_raw_member_exists_too(self, tmp_path):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {
+                **_entry_members(),
+                "layout.npy": _npy("segments"),
+                "file_meta.npy": _forged_npy((10**12,), "<U1"),
+                "file_meta": _npy(meta_json.dumps({"f": 1})),
+            },
+        )
+
+        with pytest.raises(ValueError, match="file_meta"):
+            npz_model.decode(path)
+
+    def test_a_large_file_meta_member_is_read(self, tmp_path):
+        text = meta_json.dumps({"note": "x" * 100_000})
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {
+                **_entry_members(),
+                "layout.npy": _npy("segments"),
+                "file_meta.npy": _npy(text),
+            },
+        )
+
+        assert len(RsWaveform.load(path).meta["note"]) == 100_000
+
+    def test_the_file_meta_of_an_unknown_layout_is_still_not_read(self, tmp_path):
+        path = _zip_with(
+            tmp_path / "a.npz",
+            {
+                **_entry_members(),
+                "layout.npy": _npy("tracks"),
+                "file_meta.npy": _forged_npy((10**12,), "<U1"),
+            },
+        )
+
+        with pytest.warns(UserWarning, match="unknown layout"):
+            assert type(RsWaveform.load(path)) is Waveform
 
 
 class TestClockKeyOfTheFileMetadata:
