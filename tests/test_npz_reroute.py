@@ -142,7 +142,7 @@ def test_save_encodes_through_the_adapter(monkeypatch):
     parts = args[1].split()
     assert parts[0].iq is SAMPLES and parts[1].iq is parent.storages[1].data
     assert len(parts) == 2
-    assert kwargs == {"dtype": np.dtype(np.complex128)}
+    assert kwargs == {"dtype": np.dtype(np.complex128), "_without_layout": True}
 
 
 # --- what a legacy caller of load sees ------------------------------------------------

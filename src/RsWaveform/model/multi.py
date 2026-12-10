@@ -161,9 +161,12 @@ class _WaveformCollection:
         loads as a collection with one part. The format decides where its metadata
         goes, as for a file with several parts: wv keeps ``comment``, ``rms`` and
         ``peak`` on the part and the other keys on the collection, npz keeps all of it
-        on the part, and iq.tar keeps all of it on the collection. A format that
-        cannot hold the type raises ``TypeError``: wv holds ``MultiSegmentWaveform``,
-        iq.tar holds ``MultiChannelWaveform``, npz holds both and iqw holds neither.
+        on the part (unless the file was saved from a collection: then the file
+        metadata is the metadata of the collection), and iq.tar keeps all of it on the
+        collection. An npz file loads as the collection that is called, whatever it
+        says about its parts. A format that cannot hold the type raises ``TypeError``:
+        wv holds ``MultiSegmentWaveform``, iq.tar holds ``MultiChannelWaveform``, npz
+        holds both and iqw holds neither.
 
         A binary file-like object (an ``io.BytesIO``, a file opened with ``"rb"``) works
         as ``source``. It has no file name, so pass ``format``. wv can read a stream

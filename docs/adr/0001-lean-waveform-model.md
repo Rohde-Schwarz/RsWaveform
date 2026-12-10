@@ -171,7 +171,9 @@ type is the receiving class.
   channel. The format decides how its metadata is split, so that the file looks like a
   file with several parts of the same format: wv keeps `comment`, `rms` and `peak` on
   the part and the other keys on the collection; npz keeps all metadata on the part
-  (an npz file has no metadata of its own); iq.tar keeps all metadata on the collection
+  unless the file was saved from a collection, which records its file metadata in the
+  member `file_meta` and loads with it on the collection; iq.tar keeps all metadata on
+  the collection
   (its channels have none of their own). An adapter does this in `decode(as_type=...)`;
   an adapter without an `as_type` parameter gets the generic wrap, which puts all
   metadata on the collection. A format that cannot hold the requested type raises
