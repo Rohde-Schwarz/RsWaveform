@@ -25,14 +25,19 @@ from .iqw.save import check_single_segment
 from .legacy.parent_storage import ParentStorage
 from .legacy.save_interface import warn_gain_and_scale_ignored
 from .legacy.storage import Storage
-from .utility.file_handling import replace_with_staged
+from .utility.file_handling import StagedBatch
 from .utility.samples import require_one_dimensional
+from .utility.save_notices import SaveNotices, deferred_notices
+from .utility.stacklevel import logical_stacklevel
 
 if typing.TYPE_CHECKING:
     from .legacy import RsWaveform
 
 Job = typing.TypeVar("Job")
 Failure = tuple[int, Exception]
+
+# The formats whose save can warn: wv about clipping and iqw about the lost clock.
+_WARNING_FORMATS = frozenset({"wv", "iqw"})
 
 
 class _WaveformItemData(typing.TypedDict):
@@ -99,6 +104,33 @@ def write_many(
     Returns:
         The written paths in input order.
 
+    Warns:
+        ClippingWarning: Samples of wv files were beyond full scale and clipped. The
+            call warns once for all files, with the count and the peak of all of
+            them, and names the number of files if more than one clipped.
+        ClockNotStoredWarning: An iqw file got a clock other than 1 GHz, which iqw
+            cannot store. The call warns once for each such clock. Both warnings
+            point at the caller of ``write_many`` and change no byte of a file. All
+            files are written to staging directories first. The warnings are emitted
+            from the calling thread, also with ``workers`` above 1, after that and
+            before any file is moved to its target. With the filter ``error`` the
+            call raises and no target is touched. Silence one with
+            ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
+
+    Note:
+        Disk use. When any target is a wv or an iqw file, the call stages every file
+        before it moves the first one, so it needs room for a second copy of all
+        files until the call ends, on the file system of each target (an overwritten
+        target is kept until its replacement is moved). A batch of iq.tar and npz
+        targets only moves each file as soon as it is written and needs no extra
+        room for the other files.
+
+        Interruption. When the call is stopped (``KeyboardInterrupt`` or any other
+        exception), every staging directory is removed before the exception leaves
+        the call, so no staged file stays behind. A file that was already moved to its
+        target stays written; a file that was not yet moved is not written, and its
+        target keeps the content it had. The moves are not atomic as a group.
+
     Raises:
         TypeError: An unknown keyword argument is given.
         ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
@@ -124,15 +156,46 @@ def write_many(
     parents = [_parent_of(item, batch_date) for _, item in pairs]
     _check_iqw_segments(targets, names, parents)
 
-    def one(index: int) -> Path:
-        _save_target(names[index], targets[index], parents[index], options)
-        return targets[index]
+    notices = [SaveNotices() for _ in pairs]
+    # Only a wv or an iqw save can warn. Without such a target, each file can be moved
+    # as soon as it is written, so the call needs no room for all staged files.
+    hold = any(name in _WARNING_FORMATS for name in names)
 
-    values, failures = _run_many(range(len(pairs)), one, workers)
+    with StagedBatch(len(pairs)) as batch:
+
+        def one(index: int) -> Path:
+            with deferred_notices(notices[index]):
+                batch.stage(
+                    index,
+                    targets[index],
+                    _writer_of(names[index], parents[index], options),
+                    hold=hold,
+                )
+            return targets[index]
+
+        _, failures = _run_many(range(len(pairs)), one, workers)
+        _emit_notices(notices, {index for index, _ in failures})
+        failures = sorted(failures + batch.commit())
     if failures:
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
-    return typing.cast(list[Path], values)
+    return targets
+
+
+def _emit_notices(notices: list[SaveNotices], failed: set[int]) -> None:
+    """Warn once for the files of a ``write_many`` call that were written.
+
+    The worker threads only note what they clipped or dropped. The warnings come
+    from the calling thread, so they point at the caller of ``write_many``, with one
+    message for the clipping of all files and one for each dropped clock.
+    """
+    total = SaveNotices()
+    for index, held in enumerate(notices):
+        if index not in failed:
+            total.merge(held)
+    # The level counts this function and ``write_many`` between the warning and the
+    # caller; the alias in the wv package is transparent.
+    total.emit(logical_stacklevel(4, skip=1))
 
 
 def read_many(
@@ -213,16 +276,11 @@ def _write_options(
     return _WriteOptions(code, full_scale, gain, rounding)
 
 
-def _save_target(
-    name: str, target: Path, parent: ParentStorage, options: _WriteOptions
-) -> None:
-    """Write one file through a staged copy, then move it into place.
-
-    See :func:`~RsWaveform.utility.file_handling.replace_with_staged`.
-    """
-    replace_with_staged(
-        target, lambda staged: _save_staged(name, staged, parent, options)
-    )
+def _writer_of(
+    name: str, parent: ParentStorage, options: _WriteOptions
+) -> typing.Callable[[Path], None]:
+    """Return the function that writes ``parent`` to a staged path as ``name``."""
+    return lambda staged: _save_staged(name, staged, parent, options)
 
 
 def _save_staged(

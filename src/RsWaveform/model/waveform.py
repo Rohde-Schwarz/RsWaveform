@@ -17,6 +17,7 @@ import numpy as np
 from typing_extensions import Self
 
 from .._types import PathOrStream
+from ..utility.stacklevel import transparent
 from ._equality import _same_array, _same_clock, _same_meta
 from .meta_types import WaveformMeta
 
@@ -161,6 +162,7 @@ class Waveform:
             source, as_type=cls, format=format, offset=offset, count=count, **options
         )
 
+    @transparent
     def save(
         self, target: PathOrStream, /, *, format: str | None = None, **options: Any
     ) -> None:
@@ -179,6 +181,11 @@ class Waveform:
                 from the suffix of a path. A stream needs it: without it the call
                 raises ``ValueError``.
             **options: Options of the format, such as ``gain`` (wv).
+
+        Warns:
+            ClippingWarning: A wv save clipped samples beyond full scale.
+            ClockNotStoredWarning: An iqw save got a clock other than 1 GHz, which iqw
+                cannot store. Both warnings point at the line that calls ``save``.
 
         See ``RsWaveform.save`` for the errors and for the options.
         """

@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import _registry
+from RsWaveform.errors import ClockNotStoredWarning
 from RsWaveform.iqw import Load as LegacyLoad
 from RsWaveform.iqw import Save as LegacySave
 from RsWaveform.iqw import _model as iqw_model
@@ -25,7 +26,7 @@ from RsWaveform.iqw._model import ADAPTER, read_meta
 from RsWaveform.iqw._model import decode as _typed_decode
 from RsWaveform.iqw._model import encode as _typed_encode
 from RsWaveform.legacy import ParentStorage, Storage
-from RsWaveform.legacy.meta.defaults import DefaultClock
+from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ, DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
 
@@ -68,7 +69,9 @@ def _legacy_bytes(samples: np.ndarray, saver: Any = None) -> bytes:
     return out.getvalue()
 
 
-def _adapter_bytes(samples: np.ndarray, clock: Any = 1e6, **options: Any) -> bytes:
+def _adapter_bytes(
+    samples: np.ndarray, clock: Any = DEFAULT_CLOCK_HZ, **options: Any
+) -> bytes:
     out = io.BytesIO()
     encode(out, Waveform(samples, clock), **options)
     return out.getvalue()
@@ -525,12 +528,13 @@ def test_encode_ignores_the_clock_and_the_metadata():
     samples = _samples(6)
     plain = _adapter_bytes(samples)
     out = io.BytesIO()
-    encode(out, Waveform(samples, 7e6, {"comment": "x", "rms": 1.0}))
+    with pytest.warns(ClockNotStoredWarning, match="7000000 Hz"):
+        encode(out, Waveform(samples, 7e6, {"comment": "x", "rms": 1.0}))
     assert out.getvalue() == plain
 
 
 def test_encode_real_samples_assigned_after_construction_equal_the_legacy_saver():
-    waveform = Waveform(_samples(2), 1e6)
+    waveform = Waveform(_samples(2), DEFAULT_CLOCK_HZ)
     real = np.array([0.5, -0.25, 1.0, 2.0])
     waveform.iq = real  # the constructor checked the old array only
     out = io.BytesIO()
@@ -542,7 +546,8 @@ def test_encode_does_not_change_the_waveform():
     samples = _samples(6, np.complex128)
     waveform = Waveform(samples, 2e6, {"comment": "x"})
     before = samples.copy()
-    encode(io.BytesIO(), waveform)
+    with pytest.warns(ClockNotStoredWarning):
+        encode(io.BytesIO(), waveform)
     assert waveform.iq is samples
     np.testing.assert_array_equal(samples, before)
     assert waveform.meta == {"comment": "x"}
@@ -550,7 +555,7 @@ def test_encode_does_not_change_the_waveform():
 
 
 def test_encode_returns_none():
-    assert encode(io.BytesIO(), Waveform(_samples(2), 1e6)) is None
+    assert encode(io.BytesIO(), Waveform(_samples(2), DEFAULT_CLOCK_HZ)) is None
 
 
 def test_encode_accepts_a_waveform_subclass():
@@ -559,7 +564,7 @@ def test_encode_accepts_a_waveform_subclass():
 
     samples = _samples(4)
     out = io.BytesIO()
-    encode(out, Special(samples, 1e6))
+    encode(out, Special(samples, DEFAULT_CLOCK_HZ))
     assert out.getvalue() == _iqw_bytes(samples)
 
 
@@ -569,8 +574,8 @@ def test_encode_accepts_a_waveform_subclass():
 def test_encode_to_a_str_path_and_a_path_object(tmp_path):
     samples = _samples(8)
     by_str, by_path = tmp_path / "a.iqw", tmp_path / "b.iqw"
-    encode(str(by_str), Waveform(samples, 1e6))
-    encode(by_path, Waveform(samples, 1e6))
+    encode(str(by_str), Waveform(samples, DEFAULT_CLOCK_HZ))
+    encode(by_path, Waveform(samples, DEFAULT_CLOCK_HZ))
     assert by_str.read_bytes() == by_path.read_bytes() == _iqw_bytes(samples)
 
 
@@ -578,7 +583,7 @@ def test_encode_to_a_path_replaces_an_existing_file(tmp_path):
     path = tmp_path / "old.iqw"
     path.write_bytes(b"x" * 1000)
     samples = _samples(2)
-    encode(str(path), Waveform(samples, 1e6))
+    encode(str(path), Waveform(samples, DEFAULT_CLOCK_HZ))
     assert path.read_bytes() == _iqw_bytes(samples)
 
 
@@ -586,14 +591,14 @@ def test_encode_to_a_stream_appends_at_the_current_position():
     out = io.BytesIO()
     out.write(b"head")
     samples = _samples(3)
-    encode(out, Waveform(samples, 1e6))
+    encode(out, Waveform(samples, DEFAULT_CLOCK_HZ))
     assert out.getvalue() == b"head" + _iqw_bytes(samples)
 
 
 def test_encode_then_decode_round_trips_complex64_exactly(tmp_path):
     samples = _samples(33)
     path = str(tmp_path / "rt.iqw")
-    encode(path, Waveform(samples, 1e6))
+    encode(path, Waveform(samples, DEFAULT_CLOCK_HZ))
     np.testing.assert_array_equal(decode(path).iq, samples)
 
 
@@ -603,13 +608,13 @@ def test_encode_then_decode_round_trips_complex64_exactly(tmp_path):
 def _wrong_types() -> list[Any]:
     iq = _samples(4)
     return [
-        MultiSegmentWaveform.join([Waveform(iq, 1e6)]),
-        MultiChannelWaveform.join([Waveform(iq, 1e6)]),
+        MultiSegmentWaveform.join([Waveform(iq, DEFAULT_CLOCK_HZ)]),
+        MultiChannelWaveform.join([Waveform(iq, DEFAULT_CLOCK_HZ)]),
         iq,
         ParentStorage(),
         None,
         "samples",
-        [Waveform(iq, 1e6)],
+        [Waveform(iq, DEFAULT_CLOCK_HZ)],
     ]
 
 
@@ -624,13 +629,19 @@ def test_encode_wrong_type_raises_type_error_naming_the_accepted_type(wrong):
 def test_encode_wrong_type_writes_no_file(tmp_path):
     path = tmp_path / "never.iqw"
     with pytest.raises(TypeError):
-        encode(str(path), MultiSegmentWaveform.join([Waveform(_samples(2), 1e6)]))
+        encode(
+            str(path),
+            MultiSegmentWaveform.join([Waveform(_samples(2), DEFAULT_CLOCK_HZ)]),
+        )
     assert not path.exists()
 
 
 def test_encode_error_message_names_the_given_type():
     with pytest.raises(TypeError, match="MultiChannelWaveform"):
-        encode(io.BytesIO(), MultiChannelWaveform.join([Waveform(_samples(2), 1e6)]))
+        encode(
+            io.BytesIO(),
+            MultiChannelWaveform.join([Waveform(_samples(2), DEFAULT_CLOCK_HZ)]),
+        )
 
 
 # --- encode: scale and gain -----------------------------------------------------------
@@ -654,7 +665,9 @@ def test_encode_warns_like_the_legacy_saver_and_writes_unchanged_samples(options
     parent.storages = [storage]
     legacy = _warning_texts(lambda: LegacySave().save(io.BytesIO(), parent, **options))
     out = io.BytesIO()
-    adapter = _warning_texts(lambda: encode(out, Waveform(samples, 1e6), **options))
+    adapter = _warning_texts(
+        lambda: encode(out, Waveform(samples, DEFAULT_CLOCK_HZ), **options)
+    )
     assert adapter == legacy
     assert len(adapter) == 1
     assert out.getvalue() == _iqw_bytes(samples)
@@ -664,12 +677,12 @@ def test_encode_warns_like_the_legacy_saver_and_writes_unchanged_samples(options
 def test_encode_without_a_gain_or_scale_does_not_warn(options):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        encode(io.BytesIO(), Waveform(_samples(2), 1e6), **options)
+        encode(io.BytesIO(), Waveform(_samples(2), DEFAULT_CLOCK_HZ), **options)
 
 
 def test_encode_warning_points_at_the_caller_of_encode():
     with pytest.warns(UserWarning) as record:
-        encode(io.BytesIO(), Waveform(_samples(2), 1e6), scale=0.5)
+        encode(io.BytesIO(), Waveform(_samples(2), DEFAULT_CLOCK_HZ), scale=0.5)
     assert record[0].filename == __file__
 
 
@@ -687,7 +700,11 @@ def test_encode_hook_gives_the_bytes_of_the_legacy_subclass():
     expected = _legacy_bytes(samples, _NegatingSave())
     assert expected != _legacy_bytes(samples)
     out = io.BytesIO()
-    encode(out, Waveform(samples, 1e6), prepare_data=_NegatingSave._prepare_data)
+    encode(
+        out,
+        Waveform(samples, DEFAULT_CLOCK_HZ),
+        prepare_data=_NegatingSave._prepare_data,
+    )
     assert out.getvalue() == expected
 
 
@@ -699,7 +716,7 @@ def test_encode_hook_receives_the_samples_of_the_waveform():
         seen.append(iq_samples)
         return LegacySave._prepare_data(iq_samples)
 
-    encode(io.BytesIO(), Waveform(samples, 1e6), prepare_data=hook)
+    encode(io.BytesIO(), Waveform(samples, DEFAULT_CLOCK_HZ), prepare_data=hook)
     assert len(seen) == 1
     np.testing.assert_array_equal(seen[0], samples)
 
@@ -708,7 +725,7 @@ def test_encode_hook_output_is_written_as_little_endian_float32():
     out = io.BytesIO()
     encode(
         out,
-        Waveform(_samples(2), 1e6),
+        Waveform(_samples(2), DEFAULT_CLOCK_HZ),
         prepare_data=lambda iq: np.array([1.5, -2.5, 3.0, 4.0], dtype=np.float64),
     )
     assert out.getvalue() == np.array([1.5, -2.5, 3.0, 4.0], dtype="<f4").tobytes()
@@ -721,7 +738,7 @@ def test_encode_hook_failure_leaves_no_file(tmp_path):
         raise RuntimeError("hook failed")
 
     with pytest.raises(RuntimeError, match="hook failed"):
-        encode(str(path), Waveform(_samples(2), 1e6), prepare_data=hook)
+        encode(str(path), Waveform(_samples(2), DEFAULT_CLOCK_HZ), prepare_data=hook)
     assert not path.exists()
 
 
@@ -730,12 +747,12 @@ def test_encode_without_a_hook_does_not_call_the_saver_hook(monkeypatch):
         raise AssertionError("the default encode must not use the legacy hook")
 
     monkeypatch.setattr(LegacySave, "_prepare_data", staticmethod(fail))
-    encode(io.BytesIO(), Waveform(_samples(2), 1e6))
+    encode(io.BytesIO(), Waveform(_samples(2), DEFAULT_CLOCK_HZ))
 
 
 def test_encode_hook_must_be_callable():
     with pytest.raises(TypeError, match="prepare_data"):
-        encode(io.BytesIO(), Waveform(_samples(2), 1e6), prepare_data="no")
+        encode(io.BytesIO(), Waveform(_samples(2), DEFAULT_CLOCK_HZ), prepare_data="no")
 
 
 # --- read_meta ------------------------------------------------------------------------

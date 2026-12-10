@@ -148,7 +148,7 @@ def test_dir_lists_every_root_name_of_060():
     assert set(ROOT_NAMES_060) <= set(dir(RsWaveform))
 
 
-def test_all_keeps_the_names_of_060_in_order_and_adds_only_the_public_model_api():
+def test_all_keeps_060_names_in_order_then_adds_model_api_and_two_warnings():
     assert RsWaveform.__all__[: len(ALL_060)] == ALL_060
     assert RsWaveform.__all__[len(ALL_060) :] == [
         "load",
@@ -158,6 +158,8 @@ def test_all_keeps_the_names_of_060_in_order_and_adds_only_the_public_model_api(
         "MultiChannelWaveform",
         "WaveformLike",
         "WaveformFileError",
+        "ClippingWarning",
+        "ClockNotStoredWarning",
     ]
 
 
