@@ -191,7 +191,7 @@
   A `Waveform` is saved as before. The legacy writers (`npz.Save`, `convert`, and
   `write_many` for legacy items such as `WaveformItem`, `RsWaveform` and
   `ParentStorage`) do not write the members, so their files are byte for byte what
-  they were. Model objects that `write_many` receives are saved with `save`.
+  they were. Only the typed `save` writes them.
 
 #### Changed
 
