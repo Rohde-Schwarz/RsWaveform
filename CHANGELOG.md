@@ -177,6 +177,25 @@
   `Meta` of an iq.tar or npz load keeps its `clock` key at its place, and the saved
   bytes are the same. A file that the public `save` wrote after an npz load writes the
   `clock` key after the other keys of the entry.
+- Bulk calls with model objects. `read_many(..., as_type=...)` (keyword-only) returns
+  model objects instead of `ParentStorage`: a model type loads every file as that type,
+  and `"auto"` or `None` gives what each file holds, as `load` does. Files are read by
+  the public `load`, and a type or option that a format cannot take raises `TypeError`
+  or `ValueError` before the first file is read. Without `as_type` the legacy loaders
+  and the result are unchanged. `write_many` accepts `Waveform`, `MultiSegmentWaveform`
+  and `MultiChannelWaveform` items next to the legacy items, also in one mixed list; a
+  model object has the bytes of a single `save` and is staged with the other files, so a
+  clipping or clock warning is emitted once for the call before any target is touched
+  (with the filter `error` no file is created or replaced), and a format that cannot
+  hold its type raises `TypeError` before the first file is written. Files written
+  from legacy items keep their bytes, and so do the error and warning behavior of both
+  functions; the only change is that the `ValueError` for an invalid item now names the
+  model types too. A model object goes through the typed `save`, so a
+  `MultiSegmentWaveform` or `MultiChannelWaveform` written to npz by `write_many` has
+  the `layout` and `file_meta` members, and `read_many(..., as_type="auto")` returns
+  the same collection type for it; a `Waveform` and every legacy item are written as
+  plain entries, so one mixed call can write npz files with and without the members.
+  `target_format` stays case-sensitive, unlike `format` of `load` and `save`.
 - npz files record what a collection is. `save` writes two optional members for a
   `MultiSegmentWaveform` or `MultiChannelWaveform`: `layout` (`segments` or `channels`)
   and `file_meta` (the file metadata, as JSON text like the entry metadata). `load`
@@ -194,7 +213,8 @@
   A `Waveform` is saved as before. The legacy writers (`npz.Save`, `convert`, and
   `write_many` for legacy items such as `WaveformItem`, `RsWaveform` and
   `ParentStorage`) do not write the members, so their files are byte for byte what
-  they were. Only the typed `save` writes them.
+  they were. Only the typed `save` writes them, and `write_many` uses it for model
+  objects.
 
 #### Changed
 

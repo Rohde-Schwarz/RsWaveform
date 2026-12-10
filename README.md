@@ -149,7 +149,7 @@ write_many(items, workers=4)                       # many files, shared header w
 
 Every item is checked before the first write. A malformed item, a duplicate path or an unknown keyword argument (`TypeError`) raises without writing anything. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
 
-The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. The typed `save` of a `MultiSegmentWaveform` or `MultiChannelWaveform` to npz also records which of the two it is and its file meta data, so `load` returns the same type; `convert` and `write_many` of legacy items (`WaveformItem`, `RsWaveform`, `ParentStorage`) write the plain entries only; only the typed `save` writes `layout` and the file meta data. iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so an iqw file holds one segment: saving a waveform with more than one segment raises `ValueError` and writes nothing, also in `write_many`. Save each segment to its own file. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
+The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. The typed `save` of a `MultiSegmentWaveform` or `MultiChannelWaveform` to npz also records which of the two it is and its file meta data, so `load` returns the same type; `convert` and `write_many` of legacy items (`WaveformItem`, `RsWaveform`, `ParentStorage`) write the plain entries only; only the typed `save` writes `layout` and the file meta data, and `write_many` uses it for model objects (see below). iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so an iqw file holds one segment: saving a waveform with more than one segment raises `ValueError` and writes nothing, also in `write_many`. Save each segment to its own file. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
 
 ```py
 from RsWaveform import WaveformItem, read_many, write_many
@@ -160,6 +160,13 @@ paths = write_many([("a.wv", wv_item), ("b.iqw", {"data": samples_b})], workers=
 a.storages[0].data                     # complex samples of a.wv
 
 write_many(zip(["a.npz", "b.npz"], [a, b]))   # keeps segments and meta data
+```
+
+To work with the typed model objects (`Waveform`, `MultiSegmentWaveform`, `MultiChannelWaveform`) instead, pass `as_type=` to `read_many`: a model type loads every file as that type, and `"auto"` (or `None`) gives what each file holds, as `load` does. Without `as_type` the result stays a list of `ParentStorage` objects. `write_many` accepts the model objects as items, mixed with the items above. A model object is written by the typed `save`, so a `MultiSegmentWaveform` or `MultiChannelWaveform` in an npz file has the `layout` and file meta data members and `read_many(..., as_type="auto")` gives back the same type, while a legacy item in the same call is written as plain entries without them. A format that cannot hold a type (for example iqw and a `MultiSegmentWaveform`) raises `TypeError` before anything is read or written.
+
+```py
+waveforms = read_many(paths, as_type="auto", workers=4)   # Waveform, MultiSegmentWaveform, ...
+write_many([("copy.npz", waveforms[0]), ("raw.wv", wv_item)])
 ```
 
 ### Payload codecs
