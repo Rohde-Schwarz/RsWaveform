@@ -401,8 +401,9 @@
   `LoadInterface`, `SaveInterface` or `IndexedAccessor` from the package root
   (`RsWaveform.Iqw`, `from RsWaveform import Iqw`), or any name from the old modules
   `RsWaveform.storage`, `RsWaveform.parent_storage`, `RsWaveform.meta` and its
-  submodules, `RsWaveform.load_interface` and `RsWaveform.save_interface`, emits a
-  `DeprecationWarning` once per name and process. The warning points at the line that
+  submodules, `RsWaveform.load_interface`, `RsWaveform.save_interface` and
+  `RsWaveform.utility.integer_indexedproperty`, emits a `DeprecationWarning` once per
+  name and process. The warning points at the line that
   reads the name and names the replacement: `RsWaveform.legacy.<name>`, or
   `RsWaveform.load` and `RsWaveform.save` with `Waveform`, `MultiSegmentWaveform` and
   `MultiChannelWaveform` for new code. Importing `RsWaveform` and `RsWaveform.legacy` is

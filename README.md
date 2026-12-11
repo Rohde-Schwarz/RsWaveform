@@ -51,7 +51,7 @@ pip install -r requirements-dev.txt
 import RsWaveform
 ```
 
-The classes `RsWaveform`, `Iqw` and `IqTar` (and `ParentStorage`, `Storage`, `Meta`, `LoadInterface` and `SaveInterface`) live in `RsWaveform.legacy` and stay available. Reading them through the package root (`RsWaveform.Iqw`) or through the old modules (`RsWaveform.storage`, `RsWaveform.meta` and so on) emits a `DeprecationWarning` once per name, and those paths are removed in 1.0. Importing `RsWaveform` and `RsWaveform.legacy` is silent. For new code use `RsWaveform.load` and `RsWaveform.save` with `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform`. The examples below use the new location of the legacy classes.
+The classes `RsWaveform`, `Iqw` and `IqTar` (and `ParentStorage`, `Storage`, `Meta`, `LoadInterface`, `SaveInterface` and `IndexedAccessor`) live in `RsWaveform.legacy` and stay available. Reading them through the package root (`RsWaveform.Iqw`) or through the old modules (`RsWaveform.storage`, `RsWaveform.meta` and so on) emits a `DeprecationWarning` once per name, and those paths are removed in 1.0. The same holds for the root constants `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` (now in `RsWaveform.legacy.meta.defaults`) and the private `_KNOWN_META_KEYS` (now in `RsWaveform.legacy.rswaveform`). Importing `RsWaveform` and `RsWaveform.legacy` is silent. For new code use `RsWaveform.load` and `RsWaveform.save` with `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform`. The examples below use the new location of the legacy classes.
 
 ### Load waveform files
 
