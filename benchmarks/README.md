@@ -46,7 +46,7 @@ The 5 percent rule applies to the best time of each of the eleven legacy scenari
 1. A scenario passes if its best time in `0.7.json` is at most 5 percent slower than in `0.6.json` (the full run).
 2. A scenario that is over 5 percent in the full run is judged again by the focused files, which hold a rerun of only that scenario with more alternating rounds and more repeats. The change of the focused best time decides. A scenario that is over 5 percent in the full run and has no focused result fails.
 
-`compare.py` prints one line for each scenario with the change in the full run, the change of the medians (for information), which run judged it, the judged change, the direction (slower, faster, equal) and `PASS` or `FAIL`. Its exit status is 0 if every scenario passes, 1 if one fails or if a scenario of `0.6.json` is missing from `0.7.json`, and 2 if the files cannot be compared. The check is run by hand; CI does not run it, and CI does not lint `benchmarks/`.
+`compare.py` prints one line for each scenario with the change in the full run, the change of the medians (for information), which run judged it, the judged change, the direction (slower, faster, equal) and `PASS` or `FAIL`. Its exit status is 0 if every scenario passes, 1 if one fails or if a scenario of `0.6.json` is missing from `0.7.json`, and 2 if the files cannot be compared. The check is run by hand; CI does not run it, but the lint and format checks cover `benchmarks/`.
 
 ### A record of one session, not a baseline
 
