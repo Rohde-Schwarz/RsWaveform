@@ -17,11 +17,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from RsWaveform import Iqw
 from RsWaveform.conversion import convert
 from RsWaveform.iqw import Load, Save
 from RsWaveform.iqw import _model as iqw_model
-from RsWaveform.legacy import Meta, ParentStorage, Storage
+from RsWaveform.legacy import Iqw, Meta, ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.waveform import Waveform
 

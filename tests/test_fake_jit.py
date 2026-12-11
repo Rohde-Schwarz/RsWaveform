@@ -1,6 +1,15 @@
+import warnings
+
 import pytest
 
-from RsWaveform.utility.fake_jit import jit
+with warnings.catch_warnings():
+    # The module warns when it is imported.
+    warnings.filterwarnings(
+        "ignore",
+        message="RsWaveform.utility.fake_jit is deprecated",
+        category=DeprecationWarning,
+    )
+    from RsWaveform.utility.fake_jit import jit
 
 
 def test_jit_with_func():

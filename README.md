@@ -51,15 +51,17 @@ pip install -r requirements-dev.txt
 import RsWaveform
 ```
 
+The classes `RsWaveform`, `Iqw` and `IqTar` (and `ParentStorage`, `Storage`, `Meta`, `LoadInterface`, `SaveInterface` and `IndexedAccessor`) live in `RsWaveform.legacy` and stay available. Reading them through the package root (`RsWaveform.Iqw`) or through the old modules (`RsWaveform.storage`, `RsWaveform.meta` and so on) emits a `DeprecationWarning` once per name, and those paths are removed in 1.0. The same holds for the root constants `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` (now in `RsWaveform.legacy.meta.defaults`) and the private `_KNOWN_META_KEYS` (now in `RsWaveform.legacy.rswaveform`). Importing `RsWaveform` and `RsWaveform.legacy` is silent. For new code use `RsWaveform.load` and `RsWaveform.save` with `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform`. The examples below use the new location of the legacy classes.
+
 ### Load waveform files
 
 ```py
 import RsWaveform
 
 filename = "tests/data/dummy.wv"
-wv = RsWaveform.RsWaveform(file=filename)
+wv = RsWaveform.legacy.RsWaveform(file=filename)
 # default loader + saver will be used which is currently a ".wv" type
-# This is the same as wv = RsWaveform.RsWaveform(load=RsWaveform.wv.Load, save=RsWaveform.wv.Save, file=filename)
+# This is the same as wv = RsWaveform.legacy.RsWaveform(load=RsWaveform.wv.Load, save=RsWaveform.wv.Save, file=filename)
 wv.data[0]
 >> array([0.20001832+0.40000612j, 0.6000244 +0.80001223j], dtype=complex64)
 wv.meta[0]
@@ -89,8 +91,8 @@ import RsWaveform
 import numpy as np
 import datetime
 
-wv = RsWaveform.RsWaveform()  # default loader + saver will be used which is currently a ".wv" type
-# This is the same as wv = RsWaveform.RsWaveform(load=RsWaveform.wv.Load, save=RsWaveform.wv.Save)
+wv = RsWaveform.legacy.RsWaveform()  # default loader + saver will be used which is currently a ".wv" type
+# This is the same as wv = RsWaveform.legacy.RsWaveform(load=RsWaveform.wv.Load, save=RsWaveform.wv.Save)
 wv.data[0] = np.ones((2,)) + 1j * np.zeros((1,))
 # Set values as dict
 wv.meta[0].update({
@@ -141,7 +143,7 @@ convert("capture.iqw", "capture.wv", clock=100e6)  # format from the suffix; iqw
 write_many(items, workers=4)                       # many files, shared header work
 ```
 
-`RsWaveform.RsWaveform().load_in_chunks(file, nr_samples, samples_offset)` reads a window of a wv file without reading the whole file.
+`RsWaveform.legacy.RsWaveform().load_in_chunks(file, nr_samples, samples_offset)` reads a window of a wv file without reading the whole file.
 
 ### Bulk reading and writing
 
@@ -196,10 +198,10 @@ Measured with `benchmarks/run.py` (1M samples, best of 7), 0.5.0 and 0.6.0 back 
 import RsWaveform
 
 filename = "tests/data/dummy.iqw"
-iqw = RsWaveform.Iqw(
+iqw = RsWaveform.legacy.Iqw(
     file=filename)  # default loader + saver will be used which is
 # currently a ".iqw" type
-# This is the same as iqw = RsWaveform.Iqw(load=RsWaveform.iqw.Load,
+# This is the same as iqw = RsWaveform.legacy.Iqw(load=RsWaveform.iqw.Load,
 # save=RsWaveform.iqw.Save, file=filename)
 iqw.data[0]
 >> array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
@@ -211,9 +213,9 @@ iqw.data[0]
 import RsWaveform
 import numpy as np
 
-iqw = RsWaveform.Iqw()  # default loader + saver will be used which is
+iqw = RsWaveform.legacy.Iqw()  # default loader + saver will be used which is
 # currently a ".iqw" type
-# This is the same as iqw = RsWaveform.Iqw(load=RsWaveform.iqw.Load,
+# This is the same as iqw = RsWaveform.legacy.Iqw(load=RsWaveform.iqw.Load,
 # save=RsWaveform.iqw.Save)
 iqw.data[0] = np.ones((2,)) + 1j * np.zeros((1,))
 iqw.save(r"someFileName.iqw")  # save to file
@@ -226,10 +228,10 @@ import RsWaveform
 import datetime
 
 filename = "tests/data/dummy.iq.tar"
-iqtar = RsWaveform.IqTar(file=filename)
+iqtar = RsWaveform.legacy.IqTar(file=filename)
 # default loader + saver will be used which is
 # currently a ".iqw" type
-# This is the same as iqtar = RsWaveform.IqTar(load=RsWaveform.iqtar.Load,
+# This is the same as iqtar = RsWaveform.legacy.IqTar(load=RsWaveform.iqtar.Load,
 # save=RsWaveform.iqtar.Save, file=filename)
 iqtar.data[0]
 >> array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
@@ -263,10 +265,10 @@ import RsWaveform
 import datetime
 import numpy as np
 
-iqtar = RsWaveform.IqTar()
+iqtar = RsWaveform.legacy.IqTar()
 # default loader + saver will be used which is
 # currently a ".iqw" type
-# This is the same as iqtar = RsWaveform.IqTar(load=RsWaveform.iqtar.Load,
+# This is the same as iqtar = RsWaveform.legacy.IqTar(load=RsWaveform.iqtar.Load,
 # save=RsWaveform.iqtar.Save, file=filename)
 iqtar.data[0] = np.ones((2,)) + 1j * np.zeros((1,))
 # Set values as dict

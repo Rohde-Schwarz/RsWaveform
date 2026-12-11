@@ -14,7 +14,7 @@ import numpy as np  # noqa: F401 - a name of the 0.6.0 root namespace
 # isort: split
 from . import legacy  # noqa: F401, I001
 
-from ._alias import forward_writes
+from ._alias import forward_writes, warn_on_read
 
 # isort: split
 # The old module paths keep their submodule attributes (``RsWaveform.storage``) by
@@ -97,7 +97,9 @@ def __getattr__(name: str) -> typing.Any:
             "RsWaveform.IntegerIndexedProperty is deprecated and will be removed in "
             "1.0; use RsWaveform.legacy.IndexedAccessor instead",
             DeprecationWarning,
-            stacklevel=2,
+            # The module type reads the name in its ``__getattribute__``, which adds
+            # a frame between this function and the caller.
+            stacklevel=3,
         )
         from .legacy import IntegerIndexedProperty
 
@@ -156,4 +158,29 @@ forward_writes(
         "io",
         "warnings",
     ),
+)
+
+# Reading a name that moved to ``RsWaveform.legacy`` through the package root warns
+# once. The names stay in the namespace, so writes, deletes and patches work as before.
+warn_on_read(
+    __name__,
+    {
+        **dict.fromkeys(
+            (
+                "IndexedAccessor",
+                "IqTar",
+                "Iqw",
+                "LoadInterface",
+                "Meta",
+                "ParentStorage",
+                "RsWaveform",
+                "SaveInterface",
+                "Storage",
+            ),
+            legacy.__name__,
+        ),
+        "META_IQTAR_DEFAULTS": f"{legacy.__name__}.meta.defaults",
+        "META_WV_DEFAULTS": f"{legacy.__name__}.meta.defaults",
+        "_KNOWN_META_KEYS": f"{legacy.__name__}.rswaveform",
+    },
 )

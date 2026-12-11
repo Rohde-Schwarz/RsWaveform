@@ -17,9 +17,9 @@ import pytest
 
 import RsWaveform
 from RsWaveform import codecs
-from RsWaveform.load_interface import LoadInterface
-from RsWaveform.save_interface import SaveInterface
-from RsWaveform.storage import Storage
+from RsWaveform.legacy.load_interface import LoadInterface
+from RsWaveform.legacy.save_interface import SaveInterface
+from RsWaveform.legacy.storage import Storage
 from RsWaveform.wv.load import Load
 from RsWaveform.wv.save import Save
 
@@ -127,7 +127,7 @@ class EncryptingSave(Save):
         return np.frombuffer(encoded, dtype="<i2")
 
 
-class ThirdPartyWaveform(RsWaveform.RsWaveform):
+class ThirdPartyWaveform(RsWaveform.legacy.RsWaveform):
     """Downstream wrapper class that adds nothing to RsWaveform."""
 
 
@@ -138,9 +138,9 @@ def _encrypted_wv(codes: np.ndarray) -> bytes:
     return header + f"{{WWAVEFORM-{len(masked) + 1}: #".encode() + masked + b"}"
 
 
-def _waveform(save_cls=Save) -> RsWaveform.RsWaveform:
+def _waveform(save_cls=Save) -> RsWaveform.legacy.RsWaveform:
     """Return an RsWaveform holding EXPECTED with a fixed clock and date."""
-    wf = RsWaveform.RsWaveform(save=save_cls)
+    wf = RsWaveform.legacy.RsWaveform(save=save_cls)
     wf.data[0] = EXPECTED
     wf.meta[0]["clock"] = CLOCK
     wf.meta[0]["date"] = FIXED_DATE
@@ -179,25 +179,25 @@ def codec_entry_point(monkeypatch):
 
 
 def test_load_subclass_override_supplies_the_samples():
-    wf = RsWaveform.RsWaveform(load=ThirdPartyLoad)
+    wf = RsWaveform.legacy.RsWaveform(load=ThirdPartyLoad)
     wf.frombytes(make_wv_from_codes(CODES))
     np.testing.assert_allclose(wf.data[0], 0.5 * EXPECTED, atol=1e-6)
 
 
 def test_load_subclass_override_receives_the_requested_dtype():
-    wf = RsWaveform.RsWaveform(load=ThirdPartyLoad)
+    wf = RsWaveform.legacy.RsWaveform(load=ThirdPartyLoad)
     wf.frombytes(make_wv_from_codes(CODES), dtype=np.complex128)
     assert wf.data[0].dtype == np.complex128
 
 
 def test_tags_only_override_is_called_at_the_default_dtype():
-    wf = RsWaveform.RsWaveform(load=TagsOnlyLoad)
+    wf = RsWaveform.legacy.RsWaveform(load=TagsOnlyLoad)
     wf.frombytes(make_wv_from_codes(CODES))
     np.testing.assert_allclose(wf.data[0], 0.5 * EXPECTED, atol=1e-6)
 
 
 def test_tags_only_override_rejects_a_requested_dtype():
-    wf = RsWaveform.RsWaveform(load=TagsOnlyLoad)
+    wf = RsWaveform.legacy.RsWaveform(load=TagsOnlyLoad)
     with pytest.raises(TypeError, match="dtype"):
         wf.frombytes(make_wv_from_codes(CODES), dtype=np.complex128)
 
@@ -218,7 +218,7 @@ def test_save_subclass_with_legacy_prepare_signature_matches_stock_bytes():
 
 def test_save_subclass_prepare_output_replaces_the_payload():
     wf = _waveform(ZeroingSave)
-    loaded = RsWaveform.RsWaveform()
+    loaded = RsWaveform.legacy.RsWaveform()
     loaded.frombytes(wf.tobytes())
     np.testing.assert_array_equal(loaded.data[0], np.zeros_like(EXPECTED))
 
@@ -248,7 +248,7 @@ def test_overridden_save_hook_skips_the_core_codec(codec_entry_point):
     saved = _waveform(EncryptingSave).tobytes()
     assert _mask(RAW) in saved  # masked exactly once, by the subclass
     assert RAW not in saved  # the core did not encode the payload again
-    loaded = RsWaveform.RsWaveform()
+    loaded = RsWaveform.legacy.RsWaveform()
     loaded.frombytes(saved)
     np.testing.assert_allclose(loaded.data[0], EXPECTED, atol=1e-6)
 
@@ -267,7 +267,7 @@ def test_rswaveform_subclass_saves_through_its_save_keyword(plain_wv_file, tmp_p
     )
     out = tmp_path / "saved.wv"
     wf.save(str(out))
-    reloaded = RsWaveform.RsWaveform(file=str(out))
+    reloaded = RsWaveform.legacy.RsWaveform(file=str(out))
     np.testing.assert_allclose(reloaded.data[0], wf.data[0], atol=1e-4)
 
 
@@ -277,7 +277,7 @@ def test_rswaveform_subclass_saves_through_its_save_class(tmp_path):
     wf.meta[0]["clock"] = CLOCK
     path = tmp_path / "saved.wv"
     wf.save(str(path))
-    loaded = RsWaveform.RsWaveform(file=str(path))
+    loaded = RsWaveform.legacy.RsWaveform(file=str(path))
     np.testing.assert_array_equal(loaded.data[0], np.zeros_like(EXPECTED))
 
 
@@ -294,7 +294,7 @@ def test_codec_entry_point_is_discovered(codec_entry_point):
 
 
 def test_encrypted_file_loads_through_the_entry_point_codec(codec_entry_point):
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.frombytes(_encrypted_wv(CODES))
     np.testing.assert_allclose(wf.data[0], EXPECTED, atol=1e-6)
 
@@ -306,7 +306,7 @@ def test_default_save_encrypts_a_flagged_payload_and_the_file_reloads(
     wf.meta[0]["encryption_flag"] = True
     saved = wf.tobytes()
     assert b"{WWAVEFORM-" in saved
-    loaded = RsWaveform.RsWaveform()
+    loaded = RsWaveform.legacy.RsWaveform()
     loaded.frombytes(saved)
     np.testing.assert_allclose(loaded.data[0], EXPECTED, atol=1e-6)
 
@@ -315,7 +315,7 @@ def test_default_save_encrypts_a_flagged_payload_and_the_file_reloads(
 
 
 def test_storage_import_path_is_the_class_of_loaded_storages():
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     assert isinstance(wf.parent_storage.storages[0], Storage)
 
 

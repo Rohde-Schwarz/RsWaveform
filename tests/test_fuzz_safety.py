@@ -57,12 +57,12 @@ WV_SEED_IDS = ["single", "multi", "control-list"]
 @pytest.mark.parametrize("strict", [False, True])
 def test_wv_seeds_load_unmutated(make_seed, strict):
     """A broken seed would make every mutant fail for the wrong reason."""
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.load(io.BytesIO(make_seed()), strict=strict)
 
 
 def test_multi_segment_seed_loads_unmutated():
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.frombytes(_mwv_seed())
     assert [len(s.data) for s in wf.parent_storage.storages] == [2, 2]
 
@@ -92,7 +92,7 @@ def test_mutated_wv_never_crashes_unexpectedly(seed, make_seed, strict):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            RsWaveform.RsWaveform().load(io.BytesIO(data), strict=strict)
+            RsWaveform.legacy.RsWaveform().load(io.BytesIO(data), strict=strict)
         except ValueError:
             pass
     assert time.perf_counter() - started < HANG_GUARD_SECONDS
@@ -104,11 +104,11 @@ def test_huge_segment_count_never_exhausts_memory(count):
         b"MWV_SEGMENT_COUNT: 2", f"MWV_SEGMENT_COUNT: {count}".encode()
     )
     with pytest.raises(ValueError):
-        RsWaveform.RsWaveform().frombytes(data)
+        RsWaveform.legacy.RsWaveform().frombytes(data)
 
 
 def _tar_seed() -> bytes:
-    wf = RsWaveform.IqTar()
+    wf = RsWaveform.legacy.IqTar()
     wf.data[0] = np.ones(8, dtype=np.complex64)
     wf.meta[0]["clock"] = 1e3
     buf = io.BytesIO()
@@ -124,7 +124,7 @@ def _tar_multichannel_seed() -> bytes:
 
 @pytest.mark.parametrize("legacy", [False, True])
 def test_multichannel_iqtar_seed_loads_unmutated(legacy):
-    wf = RsWaveform.IqTar()
+    wf = RsWaveform.legacy.IqTar()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         wf.load(io.BytesIO(_tar_multichannel_seed()), legacy_block_layout=legacy)
@@ -138,7 +138,7 @@ def test_mutated_multichannel_iqtar_never_crashes_unexpectedly(seed, legacy):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            RsWaveform.IqTar().load(io.BytesIO(data), legacy_block_layout=legacy)
+            RsWaveform.legacy.IqTar().load(io.BytesIO(data), legacy_block_layout=legacy)
         except (ValueError, tarfile.TarError, EOFError):
             pass
 
@@ -149,7 +149,7 @@ def test_mutated_iqtar_never_crashes_unexpectedly(seed):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            RsWaveform.IqTar(file=io.BytesIO(data))
+            RsWaveform.legacy.IqTar(file=io.BytesIO(data))
         except (ValueError, tarfile.TarError, EOFError):
             pass
 
@@ -158,7 +158,7 @@ def test_huge_announced_payload_raises_truncated_error():
     """The payload size is checked against the file before anything is allocated."""
     wv = b"{TYPE: SMU-WV,0}{WAVEFORM-99999999999999:#}"
     with pytest.raises(WvParseError, match="announces"):
-        RsWaveform.RsWaveform().frombytes(wv)
+        RsWaveform.legacy.RsWaveform().frombytes(wv)
 
 
 def _parse_seconds(tag_count: int) -> float:
@@ -168,7 +168,7 @@ def _parse_seconds(tag_count: int) -> float:
         started = time.perf_counter()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            RsWaveform.RsWaveform().frombytes(wv)
+            RsWaveform.legacy.RsWaveform().frombytes(wv)
         best = min(best, time.perf_counter() - started)
     return best
 

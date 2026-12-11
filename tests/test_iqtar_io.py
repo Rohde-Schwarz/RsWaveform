@@ -13,7 +13,7 @@ import pytest
 
 import RsWaveform
 from RsWaveform.errors import IqTarParseError, IqTarSpecWarning
-from RsWaveform.storage import Storage
+from RsWaveform.legacy.storage import Storage
 
 XML = """<?xml version="1.0" encoding="UTF-8"?>
 <RS_IQ_TAR_FileFormat fileFormatVersion="2">
@@ -55,22 +55,22 @@ def make_tar(
 
 def test_int16_data_are_scaled_by_two_to_the_fifteen():
     raw = np.array([16384, -16384, 0, 32767], dtype="<i2").tobytes()
-    wf = RsWaveform.IqTar(file=make_tar(raw, 2))
+    wf = RsWaveform.legacy.IqTar(file=make_tar(raw, 2))
     np.testing.assert_allclose(wf.data[0], [0.5 - 0.5j, 32767 / 32768 * 1j], atol=1e-7)
 
 
 def test_scaling_factor_is_applied():
     raw = np.array([1.0, 2.0], dtype="<f4").tobytes()
-    wf = RsWaveform.IqTar(file=make_tar(raw, 1, dtype="float32", scaling=2.5))
+    wf = RsWaveform.legacy.IqTar(file=make_tar(raw, 1, dtype="float32", scaling=2.5))
     assert wf.data[0][0] == 2.5 + 5j
 
 
 def test_real_and_polar_formats():
-    real = RsWaveform.IqTar(
+    real = RsWaveform.legacy.IqTar(
         file=make_tar(np.array([1, 2], "<f4").tobytes(), 2, "real", "float32")
     )
     np.testing.assert_array_equal(real.data[0], [1 + 0j, 2 + 0j])
-    polar = RsWaveform.IqTar(
+    polar = RsWaveform.legacy.IqTar(
         file=make_tar(np.array([2, np.pi / 2], "<f4").tobytes(), 1, "polar", "float32")
     )
     np.testing.assert_allclose(polar.data[0], [2j], atol=1e-6)
@@ -91,21 +91,21 @@ def test_duplicate_member_names_are_a_parse_error():
     xml = _xml(binary="d.bin", dtype="int16")
     tar = _tar_of(("d.xml", xml.encode()), ("d.bin", bytes(8)), ("d.bin", bytes(8)))
     with pytest.raises(IqTarParseError, match="d.bin"):
-        RsWaveform.IqTar(file=tar)
+        RsWaveform.legacy.IqTar(file=tar)
 
 
 def test_multiple_xml_members_are_a_parse_error():
     xml = _xml(binary="d.bin", dtype="int16").encode()
     tar = _tar_of(("a.xml", xml), ("b.xml", xml), ("d.bin", bytes(8)))
     with pytest.raises(IqTarParseError, match="more than one XML"):
-        RsWaveform.IqTar(file=tar)
+        RsWaveform.legacy.IqTar(file=tar)
 
 
 def test_zero_scaling_factor_is_not_replaced_by_one():
     raw = np.array([1.0, 2.0], "<f4").tobytes()
     tar = make_tar(raw, 1, dtype="float32", scaling=0)
     with pytest.warns(IqTarSpecWarning, match="ScalingFactor"):
-        wf = RsWaveform.IqTar(file=tar)
+        wf = RsWaveform.legacy.IqTar(file=tar)
     np.testing.assert_array_equal(wf.data[0], [0j])
 
 
@@ -113,12 +113,12 @@ def test_zero_scaling_factor_is_refused_in_strict_mode():
     raw = np.array([1.0, 2.0], "<f4").tobytes()
     tar = make_tar(raw, 1, dtype="float32", scaling=0)
     with pytest.raises(IqTarParseError, match="ScalingFactor"):
-        RsWaveform.IqTar().load(tar, strict=True)
+        RsWaveform.legacy.IqTar().load(tar, strict=True)
 
 
 def test_polar_scaling_factor_scales_only_the_magnitude():
     raw = np.array([2, np.pi / 2], "<f4").tobytes()
-    wf = RsWaveform.IqTar(file=make_tar(raw, 1, "polar", "float32", scaling=2.5))
+    wf = RsWaveform.legacy.IqTar(file=make_tar(raw, 1, "polar", "float32", scaling=2.5))
     np.testing.assert_allclose(wf.data[0], [5j], atol=1e-6)
 
 
@@ -137,7 +137,9 @@ def _wire_payload(values, wire: str, dtype: str) -> bytes:
 def test_multichannel_is_interleaved_by_time_by_default(dtype, wire):
     # time-major: (c0 t0, c1 t0), (c0 t1, c1 t1), each as (I, Q)
     raw = _wire_payload([0.5, 0, 0.125, 0, 0.25, 0, 0.0625, 0], wire, dtype)
-    wf = RsWaveform.IqTar(file=make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f"))
+    wf = RsWaveform.legacy.IqTar(
+        file=make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f")
+    )
     np.testing.assert_array_equal(wf.data[0].real, _CHANNEL_0)
     np.testing.assert_array_equal(wf.data[1].real, _CHANNEL_1)
 
@@ -147,7 +149,7 @@ def test_legacy_block_layout_option(dtype, wire):
     # channel after channel: all of channel 0, then all of channel 1
     raw = _wire_payload([0.5, 0, 0.25, 0, 0.125, 0, 0.0625, 0], wire, dtype)
     tar = make_tar(raw, 2, dtype=dtype, channels=2, binary="d.f")
-    wf = RsWaveform.IqTar()
+    wf = RsWaveform.legacy.IqTar()
     wf.load(tar, legacy_block_layout=True)
     np.testing.assert_array_equal(wf.data[0].real, _CHANNEL_0)
     np.testing.assert_array_equal(wf.data[1].real, _CHANNEL_1)
@@ -155,7 +157,7 @@ def test_legacy_block_layout_option(dtype, wire):
 
 def test_legacy_writer_multichannel_file_warns(reference_iqtar_file_name_multi_channel):
     with pytest.warns(IqTarSpecWarning, match="legacy_block_layout"):
-        RsWaveform.IqTar(file=reference_iqtar_file_name_multi_channel)
+        RsWaveform.legacy.IqTar(file=reference_iqtar_file_name_multi_channel)
 
 
 def test_writer_roundtrip_multichannel_and_stream(tmp_path):
@@ -164,7 +166,7 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
         (rng.standard_normal(64) + 1j * rng.standard_normal(64)).astype(np.complex64)
         for _ in range(3)
     ]
-    wf = RsWaveform.IqTar()
+    wf = RsWaveform.legacy.IqTar()
     wf.parent_storage.storages = []
     for chan in chans:
         storage = Storage()
@@ -174,7 +176,7 @@ def test_writer_roundtrip_multichannel_and_stream(tmp_path):
     buf = io.BytesIO()
     wf.save(buf)
     buf.seek(0)
-    back = RsWaveform.IqTar(file=buf)
+    back = RsWaveform.legacy.IqTar(file=buf)
     for original, loaded in zip(chans, back.parent_storage.storages, strict=True):
         np.testing.assert_array_equal(loaded.data, original)
     with tarfile.open(fileobj=io.BytesIO(buf.getvalue())) as tar:
@@ -193,8 +195,8 @@ def _member_bytes(tar: tarfile.TarFile, name: str) -> bytes:
     return handle.read()
 
 
-def _iqtar_with_channels(chans) -> RsWaveform.IqTar:
-    wf = RsWaveform.IqTar()
+def _iqtar_with_channels(chans) -> RsWaveform.legacy.IqTar:
+    wf = RsWaveform.legacy.IqTar()
     wf.parent_storage.storages = []
     for chan in chans:
         storage = Storage()
@@ -220,7 +222,7 @@ def test_legacy_block_layout_writer_stores_channels_one_after_another():
         payload = _member_bytes(tar, "data.complex.3ch.float32")
     assert payload == np.concatenate(chans).astype("<c8").view("<f4").tobytes()
     buf.seek(0)
-    back = RsWaveform.IqTar(
+    back = RsWaveform.legacy.IqTar(
         file=buf, load_options={"legacy_block_layout": True}
     ).parent_storage
     for original, loaded in zip(chans, back.storages, strict=True):
@@ -240,7 +242,7 @@ def test_none_comment_is_written_as_empty_text():
     buf = io.BytesIO()
     wf.save(buf)
     buf.seek(0)
-    assert RsWaveform.IqTar(file=buf).meta[0]["comment"] == ""
+    assert RsWaveform.legacy.IqTar(file=buf).meta[0]["comment"] == ""
 
 
 def test_writer_leaves_no_temporary_files(tmp_path, monkeypatch):
@@ -248,7 +250,7 @@ def test_writer_leaves_no_temporary_files(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
-    wf = RsWaveform.IqTar()
+    wf = RsWaveform.legacy.IqTar()
     wf.data[0] = np.ones(4, dtype=np.complex64)
     wf.meta[0]["clock"] = 1e3
     target = tmp_path / "out.iq.tar"
@@ -260,7 +262,7 @@ def test_writer_leaves_no_temporary_files(tmp_path, monkeypatch):
 def test_reader_never_extracts_to_disk(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     raw = np.zeros(4, dtype="<i2").tobytes()
-    RsWaveform.IqTar(file=make_tar(raw, 2, binary="../evil.bin"))
+    RsWaveform.legacy.IqTar(file=make_tar(raw, 2, binary="../evil.bin"))
     assert os.listdir(tmp_path) == []
     assert not (tmp_path.parent / "evil.bin").exists()
 
@@ -268,9 +270,9 @@ def test_reader_never_extracts_to_disk(tmp_path, monkeypatch):
 def test_doctype_and_garbage_are_rejected():
     bomb = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'
     with pytest.raises(IqTarParseError):
-        RsWaveform.IqTar(file=make_tar(b"\0\0\0\0", 1, xml=bomb))
+        RsWaveform.legacy.IqTar(file=make_tar(b"\0\0\0\0", 1, xml=bomb))
     with pytest.raises(IqTarParseError):
-        RsWaveform.IqTar(file=make_tar(b"\0\0\0\0", 1, xml="<not xml"))
+        RsWaveform.legacy.IqTar(file=make_tar(b"\0\0\0\0", 1, xml="<not xml"))
 
 
 def test_missing_binary_entry_is_a_parse_error():
@@ -280,7 +282,7 @@ def test_missing_binary_entry_is_a_parse_error():
     )  # fmt: skip
     tar = make_tar(b"\0\0\0\0", 1, binary="other.bin", xml=xml)
     with pytest.raises(IqTarParseError):
-        RsWaveform.IqTar(file=tar)
+        RsWaveform.legacy.IqTar(file=tar)
 
 
 def test_element_order_deviation_warns_and_strict_raises():
@@ -293,8 +295,8 @@ def test_element_order_deviation_warns_and_strict_raises():
     )  # fmt: skip
     raw = np.zeros(2, dtype="<i2").tobytes()
     with pytest.warns(IqTarSpecWarning, match="order"):
-        RsWaveform.IqTar(file=make_tar(raw, 1, xml=xml))
-    wf = RsWaveform.IqTar()
+        RsWaveform.legacy.IqTar(file=make_tar(raw, 1, xml=xml))
+    wf = RsWaveform.legacy.IqTar()
     with pytest.raises(IqTarParseError):
         wf.load(make_tar(raw, 1, xml=xml), strict=True)
 
@@ -314,12 +316,12 @@ def test_legacy_writer_element_order_is_accepted_silently():
     raw = np.zeros(2, dtype="<i2").tobytes()
     with warnings.catch_warnings():
         warnings.simplefilter("error", IqTarSpecWarning)
-        RsWaveform.IqTar(file=make_tar(raw, 1, xml=xml))
-        RsWaveform.IqTar().load(make_tar(raw, 1, xml=xml), strict=True)
+        RsWaveform.legacy.IqTar(file=make_tar(raw, 1, xml=xml))
+        RsWaveform.legacy.IqTar().load(make_tar(raw, 1, xml=xml), strict=True)
 
 
 def test_chunks_read_only_the_requested_window(reference_iqtar_file_name_huge):
-    wf = RsWaveform.IqTar(
+    wf = RsWaveform.legacy.IqTar(
         file=reference_iqtar_file_name_huge, nr_samples=3, samples_offset=2
     )
     assert len(wf.data[0]) == 3
@@ -352,7 +354,7 @@ def _doctype_variants():
 def test_doctype_and_entity_are_rejected_in_any_encoding(variant):
     xml = _doctype_variants()[variant]
     with pytest.raises(IqTarParseError, match="DOCTYPE|well-formed"):
-        RsWaveform.IqTar(file=make_tar(b"\0\0\0\0", 1, xml=xml))
+        RsWaveform.legacy.IqTar(file=make_tar(b"\0\0\0\0", 1, xml=xml))
 
 
 def test_utf16_document_without_doctype_still_loads():
@@ -360,22 +362,22 @@ def test_utf16_document_without_doctype_still_loads():
         samples=1, fmt="complex", dtype="int16", scaling=1, channels=1,
         binary="d.complex.1ch.int16",
     ).replace("UTF-8", "UTF-16").encode("utf-16")  # fmt: skip
-    wf = RsWaveform.IqTar(file=make_tar(bytes(4), 1, xml=xml))
+    wf = RsWaveform.legacy.IqTar(file=make_tar(bytes(4), 1, xml=xml))
     assert len(wf.data[0]) == 1
 
 
 def test_scaling_factor_round_trip_is_idempotent():
     raw = np.array([1.0, 2.0, -3.0, 0.5], dtype="<f4").tobytes()
-    first = RsWaveform.IqTar(file=make_tar(raw, 2, dtype="float32", scaling=2.5))
+    first = RsWaveform.legacy.IqTar(file=make_tar(raw, 2, dtype="float32", scaling=2.5))
     saved = io.BytesIO()
     first.save(saved)
     saved.seek(0)
-    second = RsWaveform.IqTar(file=saved)
+    second = RsWaveform.legacy.IqTar(file=saved)
     np.testing.assert_array_equal(second.data[0], first.data[0])
     again = io.BytesIO()
     second.save(again)
     again.seek(0)
-    third = RsWaveform.IqTar(file=again)
+    third = RsWaveform.legacy.IqTar(file=again)
     np.testing.assert_array_equal(third.data[0], first.data[0])
     assert third.meta[0]["scalingfactor"] == 1.0
 
@@ -421,7 +423,7 @@ def test_crafted_archives_raise_iqtar_parse_error(case):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", IqTarSpecWarning)
         with pytest.raises(IqTarParseError):
-            RsWaveform.IqTar(file=_BAD_ARCHIVES[case]())
+            RsWaveform.legacy.IqTar(file=_BAD_ARCHIVES[case]())
 
 
 def _replace_element(xml: str, tag: str, value: str) -> str:
@@ -447,43 +449,43 @@ def _replace_element(xml: str, tag: str, value: str) -> str:
 def test_malformed_numeric_element_is_a_parse_error(tag, value):
     xml = _replace_element(_xml(), tag, value)
     with pytest.raises(IqTarParseError):
-        RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+        RsWaveform.legacy.IqTar(file=make_tar(bytes(8), 2, xml=xml))
 
 
 def test_missing_mandatory_element_warns_and_strict_raises():
     xml = _xml().replace('<Clock unit="Hz">1000</Clock>\n', "")
     with pytest.warns(IqTarSpecWarning, match="Clock"):
-        RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+        RsWaveform.legacy.IqTar(file=make_tar(bytes(8), 2, xml=xml))
     with pytest.raises(IqTarParseError, match="Clock"):
-        RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
+        RsWaveform.legacy.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
 
 
 def test_samples_element_must_match_the_binary_size():
     xml = _xml(samples=3)
     with pytest.warns(IqTarSpecWarning, match="Samples"):
-        RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+        RsWaveform.legacy.IqTar(file=make_tar(bytes(8), 2, xml=xml))
     with pytest.raises(IqTarParseError, match="Samples"):
-        RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
+        RsWaveform.legacy.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
 
 
 def test_unparsable_datetime_warns_and_is_dropped():
     xml = _xml().replace("<Name>", "<DateTime>not a date</DateTime>\n<Name>")
     with pytest.warns(IqTarSpecWarning, match="DateTime"):
-        wf = RsWaveform.IqTar(file=make_tar(bytes(8), 2, xml=xml))
+        wf = RsWaveform.legacy.IqTar(file=make_tar(bytes(8), 2, xml=xml))
     assert len(wf.data[0]) == 2
 
 
 def test_unparsable_datetime_is_refused_in_strict_mode():
     xml = _xml().replace("<Samples>", "<DateTime>not a date</DateTime>\n<Samples>")
     with pytest.raises(IqTarParseError, match="DateTime"):
-        RsWaveform.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
+        RsWaveform.legacy.IqTar().load(make_tar(bytes(8), 2, xml=xml), strict=True)
 
 
 @pytest.mark.parametrize("data_type", ["Int16", " int16 "])
 def test_chunked_and_full_load_agree_on_datatype_spelling(data_type):
     raw = np.arange(8, dtype="<i2").tobytes()
-    full = RsWaveform.IqTar(file=make_tar(raw, 4, dtype=data_type))
-    chunk = RsWaveform.IqTar(
+    full = RsWaveform.legacy.IqTar(file=make_tar(raw, 4, dtype=data_type))
+    chunk = RsWaveform.legacy.IqTar(
         file=make_tar(raw, 4, dtype=data_type), nr_samples=2, samples_offset=1
     )
     np.testing.assert_array_equal(chunk.data[0], full.data[0][1:3])
@@ -492,11 +494,11 @@ def test_chunked_and_full_load_agree_on_datatype_spelling(data_type):
 def test_chunked_read_rejects_unknown_datatype():
     tar = make_tar(bytes(16), 4, dtype="int24")
     with pytest.raises(IqTarParseError, match="int24"):
-        RsWaveform.IqTar(file=tar, nr_samples=2, samples_offset=0)
+        RsWaveform.legacy.IqTar(file=tar, nr_samples=2, samples_offset=0)
 
 
 def test_chunked_read_of_multichannel_file_is_refused():
     xml = _xml(channels=2, binary="d.f", dtype="float32")
     tar = make_tar(bytes(16), 2, xml=xml, binary="d.f")
     with pytest.raises(ValueError, match="single channel"):
-        RsWaveform.IqTar(file=tar, nr_samples=1, samples_offset=0)
+        RsWaveform.legacy.IqTar(file=tar, nr_samples=1, samples_offset=0)

@@ -14,7 +14,7 @@ Rule sources, named in each test docstring:
 import numpy as np
 import pytest
 
-from RsWaveform.meta.defaults import DefaultClock
+from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import (
     MultiChannelWaveform,
     MultiSegmentWaveform,

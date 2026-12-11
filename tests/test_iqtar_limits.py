@@ -42,7 +42,7 @@ def test_member_larger_than_the_archive_is_rejected():
     header = info.tobuf(tarfile.GNU_FORMAT)
     forged = header + good[512:]
     with pytest.raises(IqTarParseError, match="archive"):
-        RsWaveform.IqTar(file=io.BytesIO(forged))
+        RsWaveform.legacy.IqTar(file=io.BytesIO(forged))
 
 
 def test_sparse_member_is_rejected():
@@ -56,29 +56,29 @@ def test_sparse_member_is_rejected():
     }
     archive = _tar([(info, sparse_map), (_info("d.xml", len(_XML)), _XML.encode())])
     with pytest.raises(IqTarParseError, match="sparse|regular|archive"):
-        RsWaveform.IqTar(file=archive)
+        RsWaveform.legacy.IqTar(file=archive)
 
 
 def test_oversized_xml_member_is_rejected():
     xml = _XML.replace("<Name>test</Name>", "<Name>" + "a" * (2 * 2**20) + "</Name>")
     with pytest.raises(IqTarParseError, match="d.xml.*larger"):
-        RsWaveform.IqTar(file=make_tar(bytes(4), 1, xml=xml))
+        RsWaveform.legacy.IqTar(file=make_tar(bytes(4), 1, xml=xml))
 
 
 def test_too_many_members_are_rejected():
     members = [(_info(f"m{i}", 0), b"") for i in range(5000)]
     members.append((_info("d.xml", len(_XML)), _XML.encode()))
     with pytest.raises(IqTarParseError, match="members"):
-        RsWaveform.IqTar(file=_tar(members))
+        RsWaveform.legacy.IqTar(file=_tar(members))
 
 
 def test_non_regular_data_member_is_rejected():
     link = _info("d.complex.1ch.int16", 0, type=tarfile.SYMTYPE, linkname="/etc/passwd")
     archive = _tar([(link, None), (_info("d.xml", len(_XML)), _XML.encode())])
     with pytest.raises(IqTarParseError, match="regular"):
-        RsWaveform.IqTar(file=archive)
+        RsWaveform.legacy.IqTar(file=archive)
 
 
 def test_normal_archive_still_loads():
-    wf = RsWaveform.IqTar(file=make_tar(bytes(4), 1, xml=_XML))
+    wf = RsWaveform.legacy.IqTar(file=make_tar(bytes(4), 1, xml=_XML))
     assert len(wf.data[0]) == 1

@@ -61,7 +61,7 @@ def reverse_codec():
 
 
 def _load(load_cls, content):
-    wf = RsWaveform.RsWaveform(load=load_cls)
+    wf = RsWaveform.legacy.RsWaveform(load=load_cls)
     wf.frombytes(content)
     return wf
 

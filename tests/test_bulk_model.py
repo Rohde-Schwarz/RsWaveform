@@ -624,7 +624,7 @@ class TestWriteManyMixedItems:
         )
 
     def test_a_mixed_mapping_and_a_legacy_instance_work(self, tmp_path):
-        legacy = RsWaveform.RsWaveform()
+        legacy = RsWaveform.legacy.RsWaveform()
         legacy.data[0] = _samples(16, 7)
         legacy.meta[0]["clock"] = 1e6
         mapping = {

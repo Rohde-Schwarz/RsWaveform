@@ -10,10 +10,11 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, WaveformItem, bulk, iqtar, wv
+from RsWaveform import WaveformItem, bulk, iqtar, wv
 from RsWaveform.errors import WriteManyError
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 DEFAULT_CLOCK_MESSAGE = "no clock set; writing the default 1 GHz clock"
 FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)

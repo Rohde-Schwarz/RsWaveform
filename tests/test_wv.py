@@ -6,11 +6,12 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, normalize
+from RsWaveform import normalize
 from RsWaveform.errors import WvParseError
-from RsWaveform.meta import Meta
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 from RsWaveform.wv.load import Load
 from RsWaveform.wv.save import Save
 

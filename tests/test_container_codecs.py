@@ -61,18 +61,18 @@ def test_comment_with_punctuation_is_not_truncated():
 def test_damaged_files_raise_parse_error(mutate):
     wv = mutate(make_wv_from_codes(CODES))
     with pytest.raises(WvParseError):
-        RsWaveform.RsWaveform().frombytes(wv)
+        RsWaveform.legacy.RsWaveform().frombytes(wv)
 
 
 def test_missing_waveform_tag_is_a_parse_error_and_value_error():
     with pytest.raises(WvParseError, match="waveform tag") as info:
-        RsWaveform.RsWaveform().frombytes(b"{TYPE: SMU-WV,0}")
+        RsWaveform.legacy.RsWaveform().frombytes(b"{TYPE: SMU-WV,0}")
     assert isinstance(info.value, ValueError)
 
 
 def test_unknown_tags_are_preserved_raw():
     wv = make_wv_from_codes(CODES).replace(b"{CLOCK", b"{OWNER: R&S}{CLOCK")
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.frombytes(wv)
     assert ("OWNER", b"R&S") in wf.meta[0]["unknown_tags"]
 
@@ -80,22 +80,22 @@ def test_unknown_tags_are_preserved_raw():
 def test_missing_mandatory_tag_warns_and_strict_raises():
     wv = make_wv_from_codes(CODES).replace(b"{CLOCK: 1000000.0}", b"")
     with pytest.warns(WvSpecWarning, match="CLOCK"):
-        RsWaveform.RsWaveform().frombytes(wv)
+        RsWaveform.legacy.RsWaveform().frombytes(wv)
     with pytest.raises(WvParseError):
-        RsWaveform.RsWaveform().load(io.BytesIO(wv), strict=True)
+        RsWaveform.legacy.RsWaveform().load(io.BytesIO(wv), strict=True)
 
 
 def test_clean_file_loads_without_warnings():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        RsWaveform.RsWaveform().frombytes(make_wv_from_codes(CODES))
+        RsWaveform.legacy.RsWaveform().frombytes(make_wv_from_codes(CODES))
 
 
 def test_empty_file_is_a_parse_error(tmp_path):
     path = tmp_path / "empty.wv"
     path.write_bytes(b"")
     with pytest.raises(WvParseError):
-        RsWaveform.RsWaveform(file=str(path))
+        RsWaveform.legacy.RsWaveform(file=str(path))
 
 
 class _Rot:
@@ -120,7 +120,7 @@ def test_encrypted_tag_without_codec_names_the_missing_entry_point(monkeypatch):
     monkeypatch.setattr(codecs, "_discover", lambda: {})
     wv = make_wv_from_codes(CODES).replace(b"WAVEFORM", b"WWAVEFORM")
     with pytest.raises(CodecNotFoundError) as info:
-        RsWaveform.RsWaveform().frombytes(wv)
+        RsWaveform.legacy.RsWaveform().frombytes(wv)
     message = str(info.value)
     assert "no payload codec is installed for tag 'WWAVEFORM'" in message
     assert codecs.ENTRY_POINT_GROUP in message
@@ -130,7 +130,7 @@ def test_saving_encryption_flag_without_codec_raises_and_writes_nothing(
     monkeypatch, tmp_path
 ):
     monkeypatch.setattr(codecs, "_discover", lambda: {})
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.zeros(2, dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     wf.meta[0]["encryption_flag"] = True
@@ -144,7 +144,7 @@ def test_registered_codec_is_used_for_load_and_save(rot_codec):
     wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
     raw = bytes(CODES.astype("<i2").tobytes())[::-1]
     wv = wv.replace(CODES.tobytes(), raw)
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.frombytes(wv)
     expected = (CODES[:, 0] + 1j * CODES[:, 1]) / 32767
     np.testing.assert_allclose(wf.data[0], expected, atol=1e-6)
@@ -155,7 +155,7 @@ def test_registered_codec_is_used_for_load_and_save(rot_codec):
     payload = saved[match.end() : match.end() + int(match.group(1)) - 1]
     assert payload == raw  # the codec reversed the plain int16 codes
     assert payload != CODES.tobytes()
-    again = RsWaveform.RsWaveform()
+    again = RsWaveform.legacy.RsWaveform()
     again.frombytes(saved)
     np.testing.assert_allclose(again.data[0], expected, atol=1e-6)
 
@@ -236,7 +236,7 @@ def test_codec_decode_failure_is_a_parse_error():
     try:
         wv = make_wv_from_codes(CODES).replace(b"WAVEFORM-17", b"WWAVEFORM-17")
         with pytest.raises(WvParseError, match="WWAVEFORM.*wrong key"):
-            RsWaveform.RsWaveform().frombytes(wv)
+            RsWaveform.legacy.RsWaveform().frombytes(wv)
     finally:
         codecs.unregister_codec("WWAVEFORM")
 
@@ -279,13 +279,13 @@ def test_encrypted_payload_may_have_odd_length():
 
     codecs.register_codec(_Pad())
     try:
-        wf = RsWaveform.RsWaveform()
+        wf = RsWaveform.legacy.RsWaveform()
         wf.frombytes(make_wv_from_codes(CODES))
         wf.meta[0]["encryption_flag"] = True
         saved = wf.tobytes()
         match = re.search(rb"\{WWAVEFORM-(\d+):#", saved)
         assert match and int(match.group(1)) - 1 == 17
-        again = RsWaveform.RsWaveform()
+        again = RsWaveform.legacy.RsWaveform()
         again.frombytes(saved)
         np.testing.assert_array_equal(again.data[0], wf.data[0])
     finally:

@@ -19,7 +19,7 @@ def _save(wf) -> bytes:
 
 
 def _wave():
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.full(16, 0.5 + 0.0j, dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     return wf
@@ -30,7 +30,7 @@ def test_user_date_is_written_and_readable_via_meta_date():
     wf.meta[0]["date"] = datetime(2020, 1, 2, 3, 4, 5)
     out = _save(wf)
     assert b"{DATE:2020-01-02;03:04:05}" in out
-    back = RsWaveform.RsWaveform()
+    back = RsWaveform.legacy.RsWaveform()
     back.frombytes(out)
     assert back.meta[0].date == datetime(2020, 1, 2, 3, 4, 5)
 
@@ -49,7 +49,7 @@ def test_explicit_rms_and_peak_win_over_computation():
 
 
 def test_computed_level_offs_is_finite_for_all_zero_data():
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.zeros(8, dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     out = _save(wf)
@@ -57,12 +57,12 @@ def test_computed_level_offs_is_finite_for_all_zero_data():
 
 
 def test_empty_data_writes_zero_level_offs_and_loads_back():
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.array([], dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     out = _save(wf)
     assert b"{LEVEL OFFS:0.000000,0.000000}" in out and b"inf" not in out
-    back = RsWaveform.RsWaveform()
+    back = RsWaveform.legacy.RsWaveform()
     back.frombytes(out)
     assert len(back.data[0]) == 0
     assert back.meta[0]["clock"] == 1e6
@@ -91,17 +91,17 @@ def test_waveform_payload_is_four_byte_aligned():
 
 
 def test_mwv_segments_keep_their_order_and_mode_tags(tmp_path):
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.parent_storage.storages = []
     for level in (0.1, 0.9):
-        storage = RsWaveform.storage.Storage()
+        storage = RsWaveform.legacy.storage.Storage()
         storage.data = np.full(8, level + 0j, dtype=np.complex64)
         storage.meta["clock"] = 1e6
         wf.parent_storage.add_storage(storage)
     wf.meta[0]["mwv_segment_clock_mode"] = "HIGHEST"
     out = _save(wf)
     assert b"{MWV_SEGMENT_CLOCK_MODE:HIGHEST}" in out
-    back = RsWaveform.RsWaveform()
+    back = RsWaveform.legacy.RsWaveform()
     back.frombytes(out)
     assert back.data[0][0].real == pytest.approx(0.1, abs=1e-4)
     assert back.data[1][0].real == pytest.approx(0.9, abs=1e-4)
@@ -109,7 +109,7 @@ def test_mwv_segments_keep_their_order_and_mode_tags(tmp_path):
 
 
 def test_constructor_kwargs_populate_meta():
-    wf = RsWaveform.RsWaveform(clock=1e9, comment="hello")
+    wf = RsWaveform.legacy.RsWaveform(clock=1e9, comment="hello")
     assert wf.meta[0].clock == 1e9
     assert wf.meta[0]["comment"] == "hello"
 
@@ -121,9 +121,9 @@ def test_marker_key_with_spaces_is_accepted():
 
 
 def test_default_meta_is_not_shared_between_instances():
-    first = RsWaveform.RsWaveform()
+    first = RsWaveform.legacy.RsWaveform()
     first.meta[0].marker.update({"marker_list_1": [[0, 1]]})
-    assert RsWaveform.RsWaveform().meta[0].marker == {}
+    assert RsWaveform.legacy.RsWaveform().meta[0].marker == {}
 
 
 @pytest.mark.parametrize(

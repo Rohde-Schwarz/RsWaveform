@@ -25,11 +25,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, iqtar, wv
-from RsWaveform.meta.defaults import DefaultClock
+from RsWaveform import iqtar, wv
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.meta.defaults import DefaultClock
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 from RsWaveform.model.waveform import Waveform
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
 from RsWaveform.utility.clock import require_clock, warn_default_clock
 
 DEFAULT_CLOCK_MESSAGE = "no clock set; writing the default 1 GHz clock"

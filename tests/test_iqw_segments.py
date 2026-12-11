@@ -5,11 +5,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from RsWaveform import Iqw
 from RsWaveform.iqw.save import Save
+from RsWaveform.legacy import Iqw
 from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 
 def _iq(seed: int = 1, count: int = 32) -> np.ndarray:

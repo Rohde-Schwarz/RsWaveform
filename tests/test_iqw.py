@@ -3,12 +3,12 @@ import io
 import numpy as np
 import pytest
 
-from RsWaveform import Iqw
 from RsWaveform.formats import encode_float_iq
 from RsWaveform.iqw.load import Load
 from RsWaveform.iqw.save import Save
-from RsWaveform.meta import Meta
-from RsWaveform.parent_storage import ParentStorage
+from RsWaveform.legacy import Iqw
+from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.parent_storage import ParentStorage
 
 
 @pytest.fixture
@@ -120,8 +120,8 @@ def test_load_in_chunks_skips_by_reading_from_a_non_seekable_stream():
 
 def test_legacy_prepare_data_override_is_honored_on_save():
     from RsWaveform.iqw.save import Save as IqwSave
-    from RsWaveform.parent_storage import ParentStorage
-    from RsWaveform.storage import Storage
+    from RsWaveform.legacy.parent_storage import ParentStorage
+    from RsWaveform.legacy.storage import Storage
 
     class NegatingSave(IqwSave):
         @staticmethod

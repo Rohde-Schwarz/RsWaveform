@@ -30,23 +30,23 @@ def _item(samples, **meta) -> WaveformItem:
 def test_iqw_to_iqtar_to_wv_chain(tmp_path):
     iq = _iq()
     iqw_path = tmp_path / "a.iqw"
-    w = RsWaveform.Iqw()
+    w = RsWaveform.legacy.Iqw()
     w.data[0] = iq
     w.save(str(iqw_path))
 
     convert_module.iqw2iqtar(iqw_path, tmp_path / "a.iq.tar", clock=1e6)
-    back_tar = RsWaveform.IqTar(file=str(tmp_path / "a.iq.tar"))
+    back_tar = RsWaveform.legacy.IqTar(file=str(tmp_path / "a.iq.tar"))
     np.testing.assert_array_equal(back_tar.data[0], iq)
     assert back_tar.meta[0]["clock"] == 1e6
 
     convert_module.iqtar2wv(tmp_path / "a.iq.tar", tmp_path / "a.wv")
-    back_wv = RsWaveform.RsWaveform(file=str(tmp_path / "a.wv"))
+    back_wv = RsWaveform.legacy.RsWaveform(file=str(tmp_path / "a.wv"))
     np.testing.assert_allclose(back_wv.data[0], iq, atol=2**-15)
     assert back_wv.meta[0]["clock"] == 1e6
 
     with pytest.warns(ClockNotStoredWarning, match="1000000 Hz"):
         convert_module.wv2iqw(tmp_path / "a.wv", tmp_path / "b.iqw")
-    again = RsWaveform.Iqw(file=str(tmp_path / "b.iqw"))
+    again = RsWaveform.legacy.Iqw(file=str(tmp_path / "b.iqw"))
     np.testing.assert_allclose(again.data[0], iq, atol=2**-15)
 
 
@@ -58,7 +58,7 @@ def test_unknown_suffix_and_format():
 
 
 def test_explicit_npz_target_keeps_the_requested_name(tmp_path):
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = _iq()
     wf.meta[0]["clock"] = 1e6
     wf.save(str(tmp_path / "a.wv"))
@@ -71,7 +71,7 @@ def test_explicit_npz_target_keeps_the_requested_name(tmp_path):
 
 
 def test_convert_missing_clock_for_iqw_source_raises(tmp_path):
-    w = RsWaveform.Iqw()
+    w = RsWaveform.legacy.Iqw()
     w.data[0] = _iq()
     w.save(str(tmp_path / "a.iqw"))
     with pytest.raises(ValueError):
@@ -96,7 +96,7 @@ def test_write_many_threads_match_serial(tmp_path):
 def test_write_many_per_item_meta(tmp_path):
     path = tmp_path / "x.wv"
     RsWaveform.write_many([(path, _item(_iq(), clock=2e6))])
-    assert RsWaveform.RsWaveform(file=str(path)).meta[0]["clock"] == 2e6
+    assert RsWaveform.legacy.RsWaveform(file=str(path)).meta[0]["clock"] == 2e6
 
 
 FIXED_DATE = datetime(2020, 1, 2, 3, 4, 5)
@@ -194,7 +194,7 @@ def test_duplicate_target_paths_are_rejected_before_writing(tmp_path):
 
 
 def test_batch_files_share_one_date(tmp_path, monkeypatch):
-    from RsWaveform import parent_storage as parent_module
+    from RsWaveform.legacy import parent_storage as parent_module
 
     ticks = iter(range(1, 100))
 

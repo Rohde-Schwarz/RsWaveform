@@ -29,7 +29,7 @@ from RsWaveform.errors import (
     WvSpecWarning,
 )
 from RsWaveform.legacy import ParentStorage, Storage
-from RsWaveform.meta.defaults import DefaultClock
+from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
 from RsWaveform.utility.clock import DEFAULT_CLOCK_WARNING

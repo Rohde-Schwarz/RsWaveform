@@ -333,7 +333,7 @@ def test_the_adapter_warns_once_at_its_caller():
 
 
 def test_the_legacy_class_warns_at_the_caller_of_save_and_of_tobytes():
-    legacy = RsWaveform.RsWaveform()
+    legacy = RsWaveform.legacy.RsWaveform()
     legacy.data[0] = LOUD.astype(np.complex64)
     legacy.meta[0]["clock"] = 1e6
     (by_save,) = clipping_from(lambda: legacy.save(io.BytesIO()))

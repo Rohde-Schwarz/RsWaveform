@@ -4,12 +4,12 @@ import os
 import numpy as np
 import pytest
 
-from RsWaveform import IqTar
 from RsWaveform.iqtar.load import Load
 from RsWaveform.iqtar.save import Save
-from RsWaveform.meta import Meta
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy import IqTar
+from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 
 @pytest.fixture

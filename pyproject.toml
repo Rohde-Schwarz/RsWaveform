@@ -73,6 +73,13 @@ include = ["src", "tests"]
 [tool.ty.analysis]
 allowed-unresolved-imports = ["numba"]
 
+[tool.pytest.ini_options]
+# A DeprecationWarning is an error, so any use of a deprecated name fails, and so does a
+# deprecated name that the library reads itself. A test that reads a deprecated name on
+# purpose opts out for that name only, with ``allow_deprecated_name`` from
+# ``tests/_deprecated.py``.
+filterwarnings = ["error::DeprecationWarning"]
+
 [tool.coverage.run]
 source = ["RsWaveform"]
 relative_files = true

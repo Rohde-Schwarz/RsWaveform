@@ -5,6 +5,8 @@ import pytest
 import RsWaveform
 from RsWaveform import errors
 
+from ._deprecated import allow_deprecated_name
+
 PUBLIC_ERRORS = [
     "RsWaveformError",
     "WvParseError",
@@ -107,6 +109,7 @@ def test_star_import_provides_the_new_names():
         assert namespace[name] is getattr(RsWaveform, name)
 
 
+@allow_deprecated_name("RsWaveform", "Storage", "ParentStorage")
 def test_the_root_names_of_the_legacy_api_are_unchanged():
     # A new name must not shadow an old one: these keep their meaning.
     assert RsWaveform.RsWaveform is RsWaveform.legacy.RsWaveform

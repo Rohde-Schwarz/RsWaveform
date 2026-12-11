@@ -10,7 +10,8 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, WaveformItem, WvWriter, convert, write_many
+from RsWaveform import WaveformItem, WvWriter, convert, write_many
+from RsWaveform.legacy import RsWaveform
 
 from ._wvhelp import payload_codes
 

@@ -18,7 +18,7 @@ import pytest
 import RsWaveform
 from RsWaveform import iqtar, iqw, npz, wv
 from RsWaveform.errors import IqTarSpecWarning
-from RsWaveform.meta import Meta
+from RsWaveform.legacy.meta import Meta
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 from RsWaveform.model.meta_types import (
     CommonMeta,

@@ -52,7 +52,7 @@ def test_manifest_matches_files():
 def test_real_wv_loads_and_requantizes_losslessly(path):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        wf = RsWaveform.RsWaveform(file=str(path))
+        wf = RsWaveform.legacy.RsWaveform(file=str(path))
     if len(wf.parent_storage.storages) != 1 or wf.meta[0].get("encryption_flag"):
         pytest.skip("only plain single-segment files are re-encoded")
     original = payload_codes(path.read_bytes())
@@ -61,10 +61,10 @@ def test_real_wv_loads_and_requantizes_losslessly(path):
 
 @pytest.mark.parametrize("path", _files("**/*.iq.tar"), ids=lambda p: p.name)
 def test_real_iqtar_loads_with_finite_samples_and_round_trips(path):
-    wf = RsWaveform.IqTar(file=str(path))
+    wf = RsWaveform.legacy.IqTar(file=str(path))
     samples = wf.data[0]
     assert len(samples) > 0
     assert np.all(np.isfinite(samples)), "loaded samples contain NaN or inf"
-    again = RsWaveform.IqTar()
+    again = RsWaveform.legacy.IqTar()
     again.frombytes(wf.tobytes())
     np.testing.assert_array_equal(again.data[0], samples)
