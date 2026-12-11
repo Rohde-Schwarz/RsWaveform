@@ -16,15 +16,25 @@ import statistics
 import sys
 from pathlib import Path
 
-SAME_IN_ALL = ("samples", "repeat", "rswaveform", "python", "numpy", "platform")
+SAME_IN_ALL = (
+    "samples",
+    "repeat",
+    "rswaveform",
+    "python",
+    "numpy",
+    "platform",
+    "processor",
+)
 
 
-def merge(results: list[dict], label: str) -> dict:
+def merge(results: list[dict], label: str, note: str = "") -> dict:
     """Return one result dict whose timings are the best of ``results``.
 
     Args:
         results: Parsed result files of one build.
         label: The label of the merged result.
+        note: Free text for the result, for example the machine load; stored as
+            ``note`` if it is not empty.
 
     Returns:
         The first result with the best timing of each scenario (``seconds``) and a
@@ -49,6 +59,8 @@ def merge(results: list[dict], label: str) -> dict:
         for name in first["seconds"]
     }
     merged = {**first, "label": label, "rounds": len(results), "seconds": seconds}
+    if note:
+        merged["note"] = note
     merged.pop("median_seconds", None)
     merged.pop("worst_seconds", None)
     if all("median_seconds" in result for result in results):
@@ -71,12 +83,13 @@ def main() -> int:
     """Merge the given result files and write the merged file."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", required=True)
+    parser.add_argument("--note", default="", help="text stored in the result")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("inputs", type=Path, nargs="+")
     args = parser.parse_args()
     results = [json.loads(path.read_text(encoding="utf-8")) for path in args.inputs]
     try:
-        merged = merge(results, args.label)
+        merged = merge(results, args.label, args.note)
     except ValueError as error:
         parser.error(str(error))
     args.out.write_text(json.dumps(merged, indent=2), encoding="utf-8")

@@ -1,7 +1,7 @@
 """Run the benchmark scenarios and write a JSON result file.
 
 Usage: python benchmarks/run.py --label before [--samples 1000000]
-       [--repeat 3] [--force]
+       [--repeat 3] [--force] [--only wv_meta,wv_save]
 
 The result holds the best time of each scenario (``seconds``), and its median and
 its worst time over the repeats (``median_seconds``, ``worst_seconds``) to make the
@@ -53,6 +53,11 @@ def main() -> None:
     parser.add_argument(
         "--force", action="store_true", help="overwrite an existing result file"
     )
+    parser.add_argument(
+        "--only",
+        default="",
+        help="comma-separated scenario names; run only these (a focused rerun)",
+    )
     args = parser.parse_args()
     path = RESULTS / f"{args.label}.json"
     try:
@@ -60,9 +65,15 @@ def main() -> None:
     except FileExistsError as error:
         parser.error(str(error))
     with scenarios.workspace() as work:
+        built = scenarios.build(args.samples, work)
+        names = [name for name in args.only.split(",") if name]
+        unknown = [name for name in names if name not in built]
+        if unknown:
+            parser.error("unknown scenarios: " + ", ".join(unknown))
         durations = {
             name: scenarios.timings(fn, args.repeat)
-            for name, fn in scenarios.build(args.samples, work).items()
+            for name, fn in built.items()
+            if not names or name in names
         }
     results = {name: min(values) for name, values in durations.items()}
     out = {
