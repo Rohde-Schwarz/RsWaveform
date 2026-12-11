@@ -254,6 +254,127 @@ def test_a_direct_call_of_the_encoder_points_at_its_caller():
     assert where(warning) == THIS_FILE
 
 
+# -- multidimensional inputs -------------------------------------------------------
+# The encoder searches for values beyond the range by their flat (C order) position,
+# so the report must read the scaled values at those flat positions for every shape,
+# not at rows of the first axis. The reference below applies the rule to every value.
+
+
+def reference_encode(samples, scale=32767.0, rounding="half_away"):
+    """Return the codes, the clipped count and the peak of the rule on every value."""
+    array = np.asarray(samples)
+    if not np.iscomplexobj(array):
+        array = array.astype(np.complex128)
+    if array.dtype not in (np.dtype(np.complex64), np.dtype(np.complex128)):
+        array = array.astype(np.complex128)
+    real_type = np.float32 if array.dtype == np.complex64 else np.float64
+    flat = np.ascontiguousarray(array).view(real_type)
+    scaled = flat.astype(np.float64) * scale
+    rounded = rounded_codes(scaled, rounding)
+    outside = (rounded > 32767) | (rounded < -32768)
+    count = int(np.count_nonzero(outside))
+    peak = float(np.abs(scaled[outside]).max()) / 32767 if count else 0.0
+    codes = np.clip(rounded, -32768, 32767).astype("<i2")
+    return codes, count, peak
+
+
+def encode_and_warnings(samples, scale=32767.0, rounding="half_away"):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        codes = encode_int16_iq(samples, scale, rounding)
+    clipping = [w for w in caught if issubclass(w.category, ClippingWarning)]
+    return codes, clipping
+
+
+def assert_matches_reference(samples, scale=32767.0, rounding="half_away"):
+    codes, clipping = encode_and_warnings(samples, scale, rounding)
+    expected_codes, count, peak = reference_encode(samples, scale, rounding)
+    np.testing.assert_array_equal(codes, expected_codes)
+    if count == 0:
+        assert clipping == []
+        return
+    (warning,) = clipping
+    summary = ClipSummary()
+    summary.add(count, peak)
+    assert str(warning.message) == summary.message()
+    assert where(warning) == THIS_FILE
+
+
+def loud_3d():
+    samples = np.full((2, 2, 2), 0.1 + 0.1j, dtype=np.complex128)
+    samples[1, 1, 1] = -4.0 + 0.5j
+    samples[0, 0, 1] = 0.1 + 3.0j
+    return samples
+
+
+def sliced_2d():
+    base = np.zeros((4, 4), dtype=np.complex128)
+    base[::2, ::2] = np.array([[2.0, 0.1], [-3.0, 0.2]])
+    return base[::2, ::2]
+
+
+def sliced_3d():
+    base = np.full((4, 2, 2), 0.1 + 0.1j, dtype=np.complex128)
+    view = base[::2]
+    view[1, 1, 1] = -4.0 + 0.5j
+    view[0, 0, 1] = 0.1 + 3.0j
+    return view
+
+
+ND_CASES = [
+    ("2d real", lambda: np.array([[2.0, 0.1], [-3.0, 0.2]])),
+    (
+        "2d complex64",
+        lambda: np.array([[2.0 + 0.1j, 0.1], [-3.0 + 0.2j, 0.1]], dtype=np.complex64),
+    ),
+    ("3d", loud_3d),
+    ("1n", lambda: np.array([[0.1, 0.1 + 2.0j, 0.1]], dtype=np.complex128)),
+    ("n1 loud first", lambda: np.array([[0.1 + 5j], [0.1], [0.1], [0.1]])),
+    ("n1 loud last", lambda: np.array([[0.1], [0.1], [0.1], [-6.0 + 0.1j]])),
+    (
+        "fortran 2d",
+        lambda: np.asfortranarray(
+            np.array([[2.0, 0.1], [-3.0, 0.2]], dtype=np.complex128)
+        ),
+    ),
+    ("sliced 2d", sliced_2d),
+    ("sliced 3d", sliced_3d),
+    ("0d complex", lambda: np.array(2.0 + 0j)),
+    ("0d real", lambda: np.array(-3.0)),
+    ("quiet 2d", lambda: np.array([[0.1, 0.2], [0.3, 0.4]])),
+    ("all clipped 2d", lambda: np.full((2, 3), 2.0 - 2.0j, dtype=np.complex128)),
+    ("empty 2d", lambda: np.empty((0, 3), dtype=np.complex128)),
+]
+
+
+@pytest.mark.parametrize(
+    ("label", "make"), ND_CASES, ids=[label for label, _ in ND_CASES]
+)
+def test_multidimensional_inputs_match_the_rule(label, make):
+    assert_matches_reference(make())
+
+
+@pytest.mark.parametrize("rounding", ROUNDINGS)
+@pytest.mark.parametrize("scale", [32767.0, 1.0, -32767.0])
+def test_multidimensional_inputs_match_the_rule_for_scales_and_roundings(
+    scale, rounding
+):
+    assert_matches_reference(np.array([[2.0, 0.1], [-3.0, 0.2]]), scale, rounding)
+    assert_matches_reference(loud_3d(), scale, rounding)
+    boundary = np.array([[32767.6, -32768.6], [0.0, 32767.5]], dtype=np.complex128)
+    if scale == 1.0:
+        assert_matches_reference(boundary, scale, rounding)
+
+
+def test_many_clipped_multidimensional_values_match_the_rule():
+    # More candidates than one report chunk, but fewer than half of the values.
+    samples = np.full((200, 100), 0.1 + 0.1j, dtype=np.complex128)
+    samples.reshape(-1)[:9000] = 2.0 - 2.0j
+    assert_matches_reference(samples)
+    # Every value clipped: the report takes the copy of all values instead.
+    assert_matches_reference(np.full((200, 100), 2.0 - 2.0j, dtype=np.complex128))
+
+
 # -- the check against the rule on every value, and its cost ---------------------------
 
 

@@ -22,6 +22,9 @@ _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.flo
 # Moves the clip limits toward zero for the search of candidates, by far more than the
 # rounding of a limit to float32.
 _INSIDE = 1 - 1e-3
+# Number of values whose masks the clipping report builds at once. Reporting in
+# chunks keeps its temporaries bounded when most values are clipped.
+_REPORT_CHUNK = 8192
 
 Rounding = typing.Literal["half_away", "half_up", "half_even"]
 
@@ -224,12 +227,25 @@ def encode_int16_iq(
     if not (math.isfinite(low) and math.isfinite(high)):
         raise ValueError("samples must be finite")
     # Only a value beyond the limits can be clipped by the rounding; keep the
-    # positions and the unrounded values of those, for the report.
+    # positions and the unrounded values of those, for the report. The positions
+    # are flat (C order) positions in ``flat``, so a multidimensional ``scaled``
+    # is read through its flat view at them. ``ravel`` is a view of the contiguous
+    # ``scaled`` (``flat`` comes from ``ascontiguousarray``), so this makes no
+    # copy of the samples. When more than half of the values may clip, the
+    # positions and their values cost more than one copy of all values, so keep
+    # that copy instead and drop the positions before the rounding allocates.
     candidates = None
     unrounded = None
+    full_report = False
     if high > _INT16_MAX or low < _INT16_MIN:
-        candidates = _clip_candidates(flat, factor)
-        unrounded = scaled[candidates]
+        found = _clip_candidates(flat, factor)
+        if found.size * 2 > flat.size:
+            unrounded = scaled.copy()
+            full_report = True
+            del found
+        else:
+            candidates = found
+            unrounded = scaled.ravel()[candidates]
     if rounding == "half_even":
         np.rint(scaled, out=scaled)
     elif rounding == "half_up":
@@ -241,8 +257,11 @@ def encode_int16_iq(
         scaled = base + np.copysign(up, scaled)
     else:
         raise ValueError(f"unknown rounding mode {rounding!r}")
-    if candidates is not None and unrounded is not None:
-        _report_clipping(scaled[candidates], unrounded, stacklevel + 1)
+    if unrounded is not None:
+        if full_report:
+            _report_clipping(scaled.ravel(), unrounded.ravel(), None, stacklevel + 1)
+        else:
+            _report_clipping(scaled.ravel(), unrounded, candidates, stacklevel + 1)
     np.clip(scaled, _INT16_MIN, _INT16_MAX, out=scaled)
     return scaled.astype("<i2")
 
@@ -280,19 +299,47 @@ def _clip_candidates(flat: np.ndarray, factor: float) -> np.ndarray:
     return np.flatnonzero((flat < lower) | (flat > upper))
 
 
+def _report_pairs(
+    rounded: np.ndarray, unrounded: np.ndarray, candidates: np.ndarray | None
+) -> typing.Generator[tuple[np.ndarray, np.ndarray], None, None]:
+    """Yield aligned ``(rounded, unrounded)`` chunks in C order.
+
+    With ``candidates``, ``rounded`` is every value in flat order and
+    ``unrounded`` holds the values at the candidates, in candidate order. Without
+    candidates, both hold every value in flat order.
+    """
+    if candidates is None:
+        for start in range(0, rounded.size, _REPORT_CHUNK):
+            stop = start + _REPORT_CHUNK
+            yield rounded[start:stop], unrounded[start:stop]
+    else:
+        for start in range(0, candidates.size, _REPORT_CHUNK):
+            stop = start + _REPORT_CHUNK
+            yield rounded[candidates[start:stop]], unrounded[start:stop]
+
+
 def _report_clipping(
-    rounded: np.ndarray, unrounded: np.ndarray, stacklevel: int
+    rounded: np.ndarray,
+    unrounded: np.ndarray,
+    candidates: np.ndarray | None,
+    stacklevel: int,
 ) -> None:
     """Hand the clipped values to the collector, or warn if there is none.
 
     ``rounded`` holds the codes before the clip and ``unrounded`` the same values
-    before the rounding. ``stacklevel`` counts from this function.
+    before the rounding, both in flat (C order); see :func:`_report_pairs` for how
+    ``candidates`` selects the values. ``stacklevel`` counts from this function.
     """
-    outside = (rounded > _INT16_MAX) | (rounded < _INT16_MIN)
-    values = int(np.count_nonzero(outside))
+    values = 0
+    peak = 0.0
+    for rounded_chunk, unrounded_chunk in _report_pairs(rounded, unrounded, candidates):
+        outside = (rounded_chunk > _INT16_MAX) | (rounded_chunk < _INT16_MIN)
+        values += int(np.count_nonzero(outside))
+        clipped = unrounded_chunk[outside]
+        if clipped.size:
+            peak = max(peak, float(np.abs(clipped).max()) / FULL_SCALE)
     if not values:
         return
-    peak = float(np.abs(unrounded[outside]).max()) / FULL_SCALE
     sink = _sink.get()
     if sink is not None:
         sink.add(values, peak)
