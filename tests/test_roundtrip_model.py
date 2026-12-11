@@ -328,12 +328,12 @@ def test_round_trip_gives_back_what_the_format_stores(scenario, seed, target, tm
 
 @pytest.mark.parametrize("seed", SEEDS, ids=lambda seed: f"seed{seed}")
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=str)
-def test_the_object_that_was_saved_is_not_changed(scenario, seed):
+def test_the_object_that_was_saved_is_not_changed(scenario, seed, tmp_path):
     rng = np.random.default_rng(seed)
     original = scenario.build(rng)
     twin = scenario.build(np.random.default_rng(seed))
 
-    round_trip(scenario, original, Path("."), "stream")
+    round_trip(scenario, original, tmp_path, "stream")
 
     assert original == twin
     for part, other in zip(original.parts, twin.parts, strict=True):

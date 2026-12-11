@@ -3,10 +3,20 @@
 The legacy classes (``RsWaveform.legacy``) and ``RsWaveform.load`` / ``RsWaveform.save``
 read and write the same files. These tests run every reference file and golden of
 ``tests/data`` and ``tests/goldens`` through both paths, for all four formats, and
-compare the results. A comparison of the two paths alone would pass if both were
-wrong in the same way, so the samples are also checked against a decoder in this
-file that does not use the package (the int16 codes of a wv file, the float32 pairs of
-an iqw file, the data member of an iq.tar archive, the arrays of an npz file).
+compare the results. Since the reroute, both paths run the same codecs, so these
+tests prove that the mapping layers agree (the legacy view, the metadata mapping, the
+storage and collection shapes, the dtype handling). They cannot catch a change of a
+shared codec or of a metadata default. Independent anchors are:
+
+- the samples, against a decoder in this file that does not use the package (the int16
+  codes of a wv file, the float32 pairs of an iqw file, the data member of an iq.tar
+  archive, the arrays of an npz file); it does not cover ``dummy.npz`` (pickled) and the
+  multi-channel iq.tar file;
+- the payload codes of the two golden wv files, a few literal values of the reference
+  files and the literal codes of the clipping test;
+- the legacy metadata defaults, which the metadata test spells out as literals;
+- ``tests/test_written_by_060.py``, which compares the written bytes with files that
+  RsWaveform 0.6.0 made.
 
 What the two paths hold differs in documented ways:
 
@@ -50,7 +60,7 @@ from RsWaveform import (
     wv,
 )
 from RsWaveform.errors import ClippingWarning, WaveformFileError
-from RsWaveform.legacy import IqTar, Iqw, LoadInterface, Meta, SaveInterface, Storage
+from RsWaveform.legacy import IqTar, Iqw, LoadInterface, SaveInterface, Storage
 from RsWaveform.legacy import RsWaveform as LegacyWaveform
 from RsWaveform.legacy.meta.defaults import DefaultClock
 
@@ -88,6 +98,9 @@ class Reference:
         return self.name
 
 
+# Every reference file carries a date. Without one, the writers would stamp the time of
+# the call and the byte comparisons below could fail at a second boundary, so
+# ``test_every_reference_file_carries_a_date`` guards it.
 # Files with two samples only, and the files that hold several segments or channels.
 SMALL = ("dummy.wv", "dummy.iqw", "dummy.iq.tar", "dummy_iso_time.iq.tar")
 MULTI = ("dummy_mwv.wv", "dummy_multi_channel.iq.tar")
@@ -215,6 +228,7 @@ opened_single_part = opened_fixture(references("wv", "iqw", "iqtar", exclude=MUL
 opened_wv_iqw = opened_fixture(references("wv", "iqw"))
 opened_iqtar = opened_fixture(references("iqtar"))
 opened_saved = opened_fixture(references(exclude=("dummy.npz",)))
+opened_dated = opened_fixture(references("wv", "iqtar", "npz"))  # an iqw file has none
 
 
 # -- helpers ---------------------------------------------------------------------
@@ -235,6 +249,26 @@ def load_waveform(source: Any, **options: Any) -> Waveform:
     return Waveform.load(source, **options)
 
 
+# The keys that a legacy ``Meta`` holds before a file is loaded, as 0.6.0 had them
+# (without ``clock``, which every file or storage sets). Spelled out on purpose: a
+# changed default must fail the metadata test.
+LEGACY_META_DEFAULTS: dict[str, Any] = {
+    "type": ("SMU-WV", 0),
+    "copyright": "Rohde & Schwarz",
+    "comment": "Created with RsWaveform",
+    "marker": {},
+    "control_length": None,
+    "control_list": None,
+    "rms": None,
+    "peak": None,
+    "samples": None,
+    "reflevel": None,
+    "date": None,
+    "center_frequency": 1e9,
+    "scalingfactor": 1,
+}
+
+
 def legacy_meta_expected(format: str, model: Any, index: int) -> dict[str, Any]:
     """Return the metadata that a legacy storage holds for part ``index`` of ``model``.
 
@@ -250,7 +284,7 @@ def legacy_meta_expected(format: str, model: Any, index: int) -> dict[str, Any]:
             for key, value in merged.items()
         }
     if format in ("wv", "iqtar"):
-        merged = {**dict(Meta().items()), **merged}
+        merged = {**LEGACY_META_DEFAULTS, **merged}
     if format != "iqw":  # an iqw file has no clock; the legacy meta has no such key
         merged["clock"] = part.clock
     return merged
@@ -334,6 +368,26 @@ def model_of(opened: Opened) -> Any:
     return MultiSegmentWaveform(parts)
 
 
+# -- the reference list ------------------------------------------------------------
+
+
+def test_the_reference_list_holds_every_waveform_file_of_the_data_folders():
+    patterns = ("*.wv", "*.iqw", "*.iq.tar", "*.npz")
+    on_disk = {
+        path
+        for folder in (DATA, GOLDENS)
+        for pattern in patterns
+        for path in folder.glob(pattern)
+    }
+
+    assert on_disk == {reference.path for reference in STATIC}
+
+
+def test_every_reference_file_carries_a_date(opened_dated):
+    for storage in storages_of(opened_dated.legacy_load()):
+        assert storage.meta["date"] is not None
+
+
 # -- load: samples ---------------------------------------------------------------
 
 
@@ -407,9 +461,7 @@ def test_the_type_that_the_model_returns_follows_the_legacy_storage_count(opened
     model = opened.model_load()
     count = len(storages_of(opened.legacy_load()))
 
-    assert isinstance(model, Waveform) == (count == 1 and opened.format != "npz") or (
-        opened.format == "npz" and isinstance(model, Waveform) == (count == 1)
-    )
+    assert isinstance(model, Waveform) == (count == 1)
     assert len(model.parts) == count
 
 
