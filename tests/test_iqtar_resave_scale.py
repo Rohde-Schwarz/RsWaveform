@@ -6,8 +6,10 @@ stores the samples divided by it, so the next load returns the same clock, the s
 ``full_scale_volts`` and the same samples within the precision of the stored samples
 (float32 for float32 and integer payloads): the division and the multiplication of the
 load each round once, so a value can come back one unit in the last place off. A
-``full_scale_volts`` that turns finite samples into values the stored type cannot hold
-raises ``ValueError`` before anything is written.
+``full_scale_volts`` that the samples cannot hold, or that makes finite samples
+overflow, raises ``ValueError`` before anything is written; finite nonzero samples that
+it makes too small for the stored type are stored as 0 with one ``UserWarning`` before
+anything is written.
 
 An explicit ``scale`` keeps its meaning: the samples are written unchanged and
 ``scale`` is the factor. The legacy savers (``iqtar.Save``, ``IqTar``, ``convert`` and
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 import tarfile
 import warnings
 import zlib
@@ -38,6 +41,7 @@ from RsWaveform.legacy import IqTar
 FACTORS = [0.5, 2.0, 0.3, 1.7, 1e-3, 123.456, 0.7071067811865476]
 PAYLOADS = ["float32", "float64", "int8", "int16", "int32"]
 FIXED_DATE = datetime(2024, 5, 6, 7, 8, 9)
+THIS_FILE = Path(__file__).resolve()
 _WIRE = {
     "float32": "<f4",
     "float64": "<f8",
@@ -439,47 +443,59 @@ def _save_quietly(waveform: Any, target: Any) -> None:
         RsWaveform.save(waveform, target, format="iqtar")
 
 
-# (sample dtype, full_scale_volts, datatype, type in the message, role, value there)
+# (sample dtype, full_scale_volts, datatype, type in the message, value there)
 OUT_OF_RANGE = [
-    (
-        np.complex64,
-        F32_INFINITE,
-        None,
-        "float32",
-        "the type of the samples",
-        "infinite",
-    ),
-    (np.complex64, 1e39, "float64", "float32", "the type of the samples", "infinite"),
-    (np.complex64, F32_ZERO, None, "float32", "the type of the samples", "0"),
-    (np.complex64, 1e-50, None, "float32", "the type of the samples", "0"),
-    (np.complex128, 1e300, None, "float32", "the stored type", "infinite"),
-    (np.complex128, F32_INFINITE, None, "float32", "the stored type", "infinite"),
-    (np.complex128, 1e-300, None, "float32", "the stored type", "0"),
+    (np.complex64, F32_INFINITE, None, "float32", "infinite"),
+    (np.complex64, 1e39, "float64", "float32", "infinite"),
+    (np.complex64, F32_ZERO, None, "float32", "0"),
+    (np.complex64, 1e-50, None, "float32", "0"),
 ]
 
 
-def _out_of_range_message(factor: float, name: str, role: str, value: str) -> str:
-    message = f"full_scale_volts {factor!r} does not fit {name}, {role}: it would be "
-    return re.escape(message + value) + "$"
+def _out_of_range_message(factor: float, name: str, value: str) -> str:
+    message = (
+        f"full_scale_volts {factor!r} does not fit {name}, the type of the samples: "
+        f"it would be {value}"
+    )
+    return re.escape(message) + "$"
 
 
-@pytest.mark.parametrize(
-    ("dtype", "factor", "datatype", "name", "role", "value"), OUT_OF_RANGE
-)
+@pytest.mark.parametrize(("dtype", "factor", "datatype", "name", "value"), OUT_OF_RANGE)
 @pytest.mark.parametrize("samples", ["signal", "zeros"])
 @pytest.mark.parametrize("channels", [1, 2])
-def test_a_full_scale_volts_out_of_the_range_of_a_type_raises_before_writing(
-    dtype, factor, datatype, name, role, value, samples, channels
+def test_a_full_scale_volts_out_of_the_range_of_the_samples_raises_before_writing(
+    dtype, factor, datatype, name, value, samples, channels
 ):
     values = (0.5 + 0.25j, 0, -1j) if samples == "signal" else (0, 0)
     waveform = _waveform(dtype, factor, values, channels, datatype)
     buffer = io.BytesIO()
 
-    with pytest.raises(
-        ValueError, match=_out_of_range_message(factor, name, role, value)
-    ):
+    with pytest.raises(ValueError, match=_out_of_range_message(factor, name, value)):
         _save_quietly(waveform, buffer)
     assert buffer.getvalue() == b""
+
+
+# complex128 samples, a float32 payload and a factor that is 0 or infinite as a
+# float32: the stored values fit float32, so the file holds them.
+BEYOND_FLOAT32 = [
+    (1e300, (1e290 + 1e289j, 0)),
+    (F32_INFINITE, (1e30, -2e31j)),
+    (1e-300, (1e-305 - 1e-306j, 0)),
+    (5e-324, (1e-320, 0)),
+]
+
+
+@pytest.mark.parametrize(("factor", "samples"), BEYOND_FLOAT32)
+def test_complex128_samples_with_a_factor_beyond_float32_round_trip(factor, samples):
+    waveform = _waveform(np.complex128, factor, samples)
+    buffer = io.BytesIO()
+
+    _save_quietly(waveform, buffer)
+    loaded = _loaded(buffer.getvalue(), dtype=np.complex128)
+
+    assert float(_scaling_text(buffer.getvalue())) == factor
+    assert loaded.meta["full_scale_volts"] == factor
+    np.testing.assert_allclose(loaded.iq, waveform.iq, rtol=FLOAT32, atol=0)
 
 
 # (sample dtype, full_scale_volts, datatype, samples, type the values overflow in)
@@ -568,6 +584,207 @@ def test_a_real_number_or_a_numeric_text_is_a_full_scale_volts(value):
     np.testing.assert_array_equal(_loaded(buffer.getvalue()).iq, np.ones(4))
 
 
+@pytest.mark.parametrize("value", [np.complex64(2), np.complex128(2), np.array(2 + 0j)])
+def test_a_complex_full_scale_volts_is_refused_by_the_method_and_write_many(
+    tmp_path, value
+):
+    meta: Any = {"date": FIXED_DATE, "full_scale_volts": value}
+    waveform = Waveform(np.ones(4, np.complex64), 1e6, meta)
+    message = (
+        "full_scale_volts must be a real number or a numeric text, "
+        f"not {type(value).__name__}"
+    )
+
+    with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
+        waveform.save(tmp_path / "method.iq.tar")
+    with pytest.raises(RsWaveform.WriteManyError) as raised:
+        RsWaveform.write_many([(tmp_path / "bulk.iq.tar", waveform)])
+
+    ((_index, _target, error),) = raised.value.errors
+    assert isinstance(error, TypeError)
+    assert str(error) == message
+    assert list(tmp_path.iterdir()) == []
+
+
+def _zeroed_message(count: int, factor: float, name: str) -> str:
+    return (
+        f"{count} finite nonzero sample values divided by full_scale_volts {factor!r} "
+        f"are too small for {name} and are stored as 0; they load back as 0. Use a "
+        "smaller full_scale_volts to keep them."
+    )
+
+
+def _zero_warnings(caught: list[warnings.WarningMessage]) -> list[Any]:
+    return [w for w in caught if "are stored as 0" in str(w.message)]
+
+
+# (sample dtype, full_scale_volts, datatype, samples, values stored as 0, type)
+ZEROING = [
+    (np.complex64, 1e30, None, (1e-20 + 1e-10j, 0, 1), 1, "float32"),
+    (np.complex64, 1e30, None, (1e-20 + 1j, 1j), 1, "float32"),
+    (np.complex64, 2.0, None, (2.0**-149, 3 * 2.0**-149), 1, "float32"),
+    (np.complex64, 1e30, "float64", (1e-20 + 1e-20j, 1), 2, "float32"),
+    (np.complex128, 1e300, None, (0.5 + 0.25j, 1e290), 2, "float32"),
+    (np.complex128, 1e39, "float64", (1e-300 + 1j,), 1, "float64"),
+]
+
+
+@pytest.mark.parametrize(
+    ("dtype", "factor", "datatype", "samples", "count", "name"), ZEROING
+)
+@pytest.mark.parametrize("channels", [1, 2])
+@pytest.mark.parametrize("how", ["function", "method"])
+def test_values_stored_as_0_warn_once_at_the_caller(
+    dtype, factor, datatype, samples, count, name, channels, how
+):
+    waveform = _waveform(dtype, factor, samples, channels, datatype)
+    buffer = io.BytesIO()
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        line = sys._getframe().f_lineno + 2  # noqa: SLF001
+        if how == "function":
+            RsWaveform.save(waveform, buffer, format="iqtar")
+        else:
+            waveform.save(buffer, format="iqtar")
+    if how == "method":
+        line += 2
+
+    (warning,) = caught
+    assert warning.category is UserWarning
+    assert str(warning.message) == _zeroed_message(count * channels, factor, name)
+    assert (Path(warning.filename).resolve(), warning.lineno) == (THIS_FILE, line)
+    loaded = _loaded(buffer.getvalue(), dtype=dtype)
+    assert _zeros(loaded) - _zeros(waveform) == count * channels
+
+
+def _zeros(waveform: Any) -> int:
+    channels = [waveform] if isinstance(waveform, Waveform) else list(waveform)
+    return sum(
+        int(np.count_nonzero(c.iq.real == 0) + np.count_nonzero(c.iq.imag == 0))
+        for c in channels
+    )
+
+
+def test_a_zero_warning_as_an_error_writes_nothing(tmp_path):
+    waveform = _waveform(np.complex64, 1e30, (1e-20, 1))
+    target = tmp_path / "kept.iq.tar"
+    target.write_bytes(b"before")
+    buffer = io.BytesIO()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        with pytest.raises(UserWarning, match="are stored as 0"):
+            RsWaveform.save(waveform, buffer, format="iqtar")
+        with pytest.raises(UserWarning, match="are stored as 0"):
+            RsWaveform.save(waveform, target)
+
+    assert buffer.getvalue() == b""
+    assert target.read_bytes() == b"before"
+    assert [p.name for p in tmp_path.iterdir()] == ["kept.iq.tar"]
+
+
+@pytest.mark.parametrize(
+    ("dtype", "factor", "samples"),
+    [
+        (np.complex64, 0.3, (2.0**-149, 1)),
+        (np.complex64, 1.0, (2.0**-149, 1)),
+        (np.complex64, 2.0, (0, 2.0**-148, 1)),
+        # 1e-50 is 0 as a float32 even without a factor.
+        (np.complex128, 2.0, (1e-50 + 0j, 1)),
+    ],
+)
+def test_values_that_stay_nonzero_or_were_0_anyway_do_not_warn(dtype, factor, samples):
+    _save_quietly(_waveform(dtype, factor, samples), io.BytesIO())
+
+
+@pytest.mark.parametrize("factor", [1.5, 2.0, 15.549255730703987, 123.456, 1e30])
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_a_loaded_file_with_tiny_values_saves_again_without_a_zero_warning(
+    factor, dtype
+):
+    tiny = np.array([2.0**-149, -(2.0**-149), 3 * 2.0**-149, 2.0**-126], np.float32)
+    raw = np.concatenate([tiny, _raw("float32", 4092, 7)])
+    first = _loaded(_archive(factor, length=2048, raw=raw), dtype=dtype)
+
+    _save_quietly(first, io.BytesIO())
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_write_many_warns_once_for_all_values_stored_as_0(tmp_path, workers):
+    items = [
+        (tmp_path / "a.iq.tar", _waveform(np.complex64, 1e30, (1e-20, 1))),
+        (tmp_path / "b.iq.tar", _waveform(np.complex128, 1e300, (0.5, 1e290))),
+        (tmp_path / "c.iq.tar", _waveform(np.complex64, 0.5, (1e-20, 1))),
+        (tmp_path / "d.iq.tar", _waveform(np.complex64, 1e30, (2e-20j, 1))),
+    ]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        line = sys._getframe().f_lineno + 1  # noqa: SLF001
+        RsWaveform.write_many(items, workers=workers)
+
+    (warning,) = _zero_warnings(caught)
+    assert str(warning.message) == (
+        "3 finite nonzero sample values divided by full_scale_volts are too small for "
+        "the stored type (2 by 1e+30 for float32, 1 by 1e+300 for float32) and are "
+        "stored as 0; they load back as 0. Use a smaller full_scale_volts to keep them."
+    )
+    assert (Path(warning.filename).resolve(), warning.lineno) == (THIS_FILE, line)
+    for path, waveform in items:
+        loaded = Waveform.load(path, dtype=waveform.iq.dtype).iq
+        assert loaded[0] == (0 if path.name != "c.iq.tar" else waveform.iq[0])
+        np.testing.assert_allclose(loaded[1], waveform.iq[1], rtol=FLOAT32)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_write_many_moves_no_target_when_the_zero_warning_is_an_error(
+    tmp_path, workers
+):
+    targets = [tmp_path / "zeroed.iq.tar", tmp_path / "good.iq.tar"]
+    for target in targets:
+        target.write_bytes(b"before")
+    items = [
+        (targets[0], _waveform(np.complex64, 1e30, (1e-20, 1))),
+        (targets[1], _waveform(np.complex64, 0.5, (0.25, 1))),
+    ]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        with pytest.raises(UserWarning, match="are stored as 0"):
+            RsWaveform.write_many(items, workers=workers)
+
+    assert [t.read_bytes() for t in targets] == [b"before", b"before"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "good.iq.tar",
+        "zeroed.iq.tar",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (2.0, True),
+        ("2", True),
+        (np.float32(1.5), True),
+        (1.0, False),
+        (0.5, False),
+        (None, False),
+        (True, False),
+        (np.complex64(2), False),
+        ("abc", False),
+        ([2.0], False),
+    ],
+)
+def test_only_a_division_by_more_than_one_can_store_values_as_0(value, expected):
+    from RsWaveform.iqtar._model import divides_by_more_than_one
+
+    meta: Any = {} if value is None else {"full_scale_volts": value}
+    waveform = Waveform(np.ones(2, np.complex64), 1e6, meta)
+
+    assert divides_by_more_than_one(waveform) is expected
+
+
 @pytest.mark.parametrize("factor", [1e-39, F32_INFINITE])
 def test_a_refused_save_keeps_the_existing_target(tmp_path, factor):
     target = tmp_path / "kept.iq.tar"
@@ -586,9 +803,7 @@ def test_a_refused_save_keeps_the_existing_target(tmp_path, factor):
         (1e-39, _overflow_message(1e-39)),
         (
             F32_INFINITE,
-            _out_of_range_message(
-                F32_INFINITE, "float32", "the type of the samples", "infinite"
-            ),
+            _out_of_range_message(F32_INFINITE, "float32", "infinite"),
         ),
     ],
 )

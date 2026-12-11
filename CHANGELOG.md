@@ -69,10 +69,15 @@
   to the same samples within the precision of the stored samples (float32 for float32
   and integer payloads), not with the factor applied twice. A `full_scale_volts` that
   is not a positive, finite number, that is 0 or infinite at the precision of the
-  samples or of the stored type (such as one above the float32 maximum), or that turns
-  a finite sample into a value the stored type cannot hold, raises `ValueError` before
-  anything is written; one that is neither a real number nor a numeric text raises
-  `TypeError`. The legacy savers always pass `scale`, so their files are unchanged. The
+  samples (such as one above the float32 maximum for `complex64`), or that makes a
+  finite sample overflow the type of the samples or the stored type, raises `ValueError`
+  before anything is written; one that is neither a real number nor a numeric text
+  raises `TypeError`. The stored type is checked per value, not per factor, because a
+  float32 payload can hold `complex128` samples divided by a factor beyond the float32
+  range. Finite nonzero samples that the division makes too small for the stored type
+  are stored as 0 with a `UserWarning` that names `full_scale_volts`, their count and
+  the type; it comes once per save, and for `write_many` before any target moves. The
+  legacy savers always pass `scale`, so their files are unchanged. The
   window uses the shared `offset` and `count` rule: a `bool` is rejected with
   `TypeError`, whereas the unchanged
   `load_in_chunks` reads `True` as 1. A value too large for a file position raises
