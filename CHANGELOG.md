@@ -68,10 +68,24 @@
 - Internal iq.tar adapter `RsWaveform.iqtar._model`, used by `iqtar.Load`,
   `iqtar.Save` and the public `load` and `save`: `decode` reads a `Waveform` or a
   `MultiChannelWaveform` (with an `offset`/`count` window for one channel), `encode`
-  writes either, and `read_meta` reads the metadata only. The bytes equal those of the
-  legacy saver for the same content, and the `ScalingFactor` is the `full_scale_volts`
-  metadata (or the `scale` argument of `encode`). The window uses the shared `offset` and
-  `count` rule: a `bool` is rejected with `TypeError`, whereas the unchanged
+  writes either, and `read_meta` reads the metadata only. With a `scale` argument, or
+  with a `full_scale_volts` of 1 or none, the bytes equal those of the legacy saver for
+  the same content. Otherwise `encode` writes `full_scale_volts` as the `ScalingFactor`
+  and stores the samples divided by it, so a decoded file encodes to a file that decodes
+  to the same samples within the precision of the stored samples (float32 for float32
+  and integer payloads), not with the factor applied twice. A `full_scale_volts` that
+  is not a positive, finite number, that is 0 or infinite at the precision of the
+  samples (such as one above the float32 maximum for `complex64`), or that makes a
+  finite sample overflow the type of the samples or the stored type, raises `ValueError`
+  before anything is written; one that is neither a real number nor a numeric text
+  raises `TypeError`. The stored type is checked per value, not per factor, because a
+  float32 payload can hold `complex128` samples divided by a factor beyond the float32
+  range. Finite nonzero samples that the division makes too small for the stored type
+  are stored as 0 with a `UserWarning` that names `full_scale_volts`, their count and
+  the type; it comes once per save, and for `write_many` before any target moves. The
+  legacy savers always pass `scale`, so their files are unchanged. The
+  window uses the shared `offset` and `count` rule: a `bool` is rejected with
+  `TypeError`, whereas the unchanged
   `load_in_chunks` reads `True` as 1. A value too large for a file position raises
   `ValueError` that names it, and a window past the end of the data is shorter. A file
   whose `Clock` is zero or negative does not load through the adapter, because a
