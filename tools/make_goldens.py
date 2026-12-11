@@ -67,6 +67,7 @@ def _write(name: str, codes: np.ndarray, **meta) -> None:
 
 
 def main(argv: list | None = None) -> None:
+    """Write or check the golden files; ``argv`` defaults to the command line."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--allow-version",
