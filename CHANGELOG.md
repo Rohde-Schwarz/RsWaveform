@@ -355,7 +355,8 @@
   line inside the package; a `WvWriter` in a `with` block points at the `with` line.
   A value is clipped when its code, after the gain and the rounding, lies beyond the
   int16 range, so a value that maps to 32767 or -32768 does not warn. The bytes of
-  the file are unchanged. To silence it:
+  the file are unchanged. The check keeps only the values beyond the range, so a save
+  that clips takes about the memory and the time of one that does not. To silence it:
   `warnings.filterwarnings("ignore", category=ClippingWarning)`.
 - A save to iqw whose clock is not 1 GHz, the clock that a loaded iqw file has, now
   emits a `ClockNotStoredWarning` (a `UserWarning`, new in `RsWaveform.errors`, and in
