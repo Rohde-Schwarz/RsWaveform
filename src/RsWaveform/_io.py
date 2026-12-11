@@ -286,8 +286,10 @@ def save(
     as one above the float32 maximum for ``complex64``), or that makes a finite sample
     overflow, raises ``ValueError``; one that is neither a real number nor a numeric
     text raises ``TypeError``. Finite nonzero samples that the division makes too
-    small for the stored type are stored as 0, with a ``UserWarning`` before anything
-    is written.
+    small for the stored type are stored as 0, with a ``ZeroedSamplesWarning``
+    before anything is written. A file whose factor and values need ``complex128``
+    loads correctly only at ``complex128``: a load at ``complex64`` multiplies at
+    float32 precision and can give infinite or NaN samples for it.
     ``save(w, scale=w.meta["full_scale_volts"])`` instead writes the samples unchanged,
     and so applies the factor a second time on the next load: ``scale`` is the factor
     of samples that are stored as they are.
@@ -325,9 +327,14 @@ def save(
             and a remedy; a multi-segment save warns once for all segments. The bytes
             of the file do not change.
         ClockNotStoredWarning: An iqw save got a clock other than 1 GHz, which iqw
-            cannot store, so a load gives the default clock back. Both warnings point
-            at the line that calls ``save``, not at a line inside the package. Silence
-            one with ``warnings.filterwarnings("ignore", category=ClippingWarning)``;
+            cannot store, so a load gives the default clock back.
+        ZeroedSamplesWarning: An iq.tar save without ``scale`` divided finite
+            nonzero samples by ``full_scale_volts`` and stored them as 0, because
+            they are too small for the stored type. All warnings point at the line
+            that calls ``save``, not at a line inside the package. Silence one with
+            ``warnings.filterwarnings("ignore", category=ClippingWarning)``, or
+            this one with
+            ``warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)``;
             with the filter ``error`` the save raises and a path target gets no file.
 
     Raises:

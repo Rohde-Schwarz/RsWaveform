@@ -239,8 +239,8 @@ def encode(
       divided by it overflows the type of the samples or the stored type, raises
       ``ValueError``. A large one stores small values as subnormals, with less
       precision, or as 0; finite nonzero values stored as 0 warn with
-      ``UserWarning`` before anything is written. ``complex128`` samples accept a
-      factor beyond the float32 range; a load at ``complex64`` multiplies at
+      ``ZeroedSamplesWarning`` before anything is written. ``complex128`` samples
+      accept a factor beyond the float32 range; a load at ``complex64`` multiplies at
       float32 and gives inf or NaN for such a file, so load it at ``complex128``.
     - With ``scale`` the samples are written unchanged and ``scale`` is the factor,
       as the legacy ``Save`` does: the next load multiplies them by ``scale``.
@@ -276,7 +276,7 @@ def encode(
             or if the metadata mapping finds a conflict (see ``meta_to_legacy``).
 
     Warns:
-        UserWarning: Without ``scale``, finite nonzero values divided by
+        ZeroedSamplesWarning: Without ``scale``, finite nonzero values divided by
             ``full_scale_volts`` were too small for the stored type and are stored
             as 0. The message names the factor, the count and the type. It points
             at the caller and comes before anything is written.
@@ -687,12 +687,19 @@ def _write_archive(
     binary, zeroed = _encode_channels(
         data, _FLOAT_TYPES[data_type], legacy_block_layout, divisor
     )
+    # Build the XML first: a save that fails here must not warn about values
+    # stored as 0 in a file that is never written.
+    xml = saver._build_xml(data, data_type, binary_name, factor)
+    # The warning comes now, before the archive is written, so that with the
+    # filter set to ``error`` the save raises before anything is written. A
+    # failure while writing the archive itself therefore still leaves this
+    # warning emitted for a file that was never written; that is by design,
+    # because the warning cannot be retracted at that point.
     if zeroed.count:
         # This function, ``encode`` and its caller.
         report_zeroed(
             divisor, zeroed.dtype, zeroed.count, logical_stacklevel(4, skip=1)
         )
-    xml = saver._build_xml(data, data_type, binary_name, factor)
     warn_default_clock([data.storages[0].meta.get("clock")])
     date = data.storages[0].meta.get("date")
     mtime = _archive_mtime(date if isinstance(date, datetime) else data.timestamp)

@@ -58,7 +58,9 @@ _LEGACY_RESULT = _LegacyResult()
 # ``resolve_wv_scale``; a test pins that a call emits it once.
 _SCALE_WARNING = "the scale argument is deprecated"
 
-# The formats whose save can warn: wv about clipping and iqw about the lost clock.
+# The formats whose save can warn: wv about clipping, iqw about the lost clock
+# and iq.tar about values stored as 0 (the last only for a division by more
+# than 1 without ``scale``, see ``_divides_iqtar``).
 _WARNING_FORMATS = frozenset({"wv", "iqw"})
 
 
@@ -121,7 +123,8 @@ def write_many(
 
     A model object is encoded by the encoder that :func:`RsWaveform.save` uses, so a
     file has the bytes that a single ``save`` of the object writes. Its warnings (a
-    clipped wv file, a clock that iqw drops) are held and emitted once for the call,
+    clipped wv file, a clock that iqw drops, finite nonzero values that an iq.tar
+    save stores as 0) are held and emitted once for the call,
     as for the other items. The start time of the call is not added to it: wv and
     iq.tar write the time of the save when the object holds no ``date``, as ``save``
     does, so each such file gets its own time.
@@ -169,15 +172,18 @@ def write_many(
             them, and names the number of files if more than one clipped.
         ClockNotStoredWarning: An iqw file got a clock other than 1 GHz, which iqw
             cannot store. The call warns once for each such clock.
-        UserWarning: iq.tar saves of model objects without ``scale`` stored finite
-            nonzero values as 0, because divided by ``full_scale_volts`` they are
-            too small for the stored type. The call warns once for all files. The
-            warnings point at the caller of ``write_many`` and change no byte of a
-            file. All files are written to staging directories first. The warnings
-            are emitted from the calling thread, also with ``workers`` above 1, after
-            that and before any file is moved to its target. With the filter
-            ``error`` the call raises and no target is touched. Silence one with
-            ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
+        ZeroedSamplesWarning: iq.tar saves of model objects without ``scale``
+            stored finite nonzero values as 0, because divided by
+            ``full_scale_volts`` they are too small for the stored type. The call
+            warns once for all files. The warnings point at the caller of
+            ``write_many`` and change no byte of a file. All files are written to
+            staging directories first. The warnings are emitted from the calling
+            thread, also with ``workers`` above 1, after that and before any file
+            is moved to its target. With the filter ``error`` the call raises and
+            no target is touched. Silence one with
+            ``warnings.filterwarnings("ignore", category=ClippingWarning)``, or
+            this one with
+            ``warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)``.
 
     Note:
         Disk use. When any target is a wv or an iqw file, or an iq.tar file of a
