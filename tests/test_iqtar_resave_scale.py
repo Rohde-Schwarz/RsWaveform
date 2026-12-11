@@ -411,74 +411,204 @@ def test_an_invalid_scale_keeps_its_message(value):
         RsWaveform.save(waveform, io.BytesIO(), format="iqtar", scale=value)
 
 
-TINY = [(np.complex64, 1e-39), (np.complex64, 1e-50), (np.complex128, 1e-300)]
+F32_MAX = float(np.finfo(np.float32).max)
+# The smallest double that is infinite as a float32, and the largest that is 0.
+F32_INFINITE = F32_MAX + 2.0**103
+F32_ZERO = 2.0**-150
 
 
-def _tiny(dtype: Any, factor: float, channels: int) -> Any:
+def _waveform(
+    dtype: Any,
+    factor: Any,
+    samples: Any = (0.5 + 0.25j, 0, -1j),
+    channels: int = 1,
+    datatype: str | None = None,
+) -> Any:
     meta: Any = {"date": FIXED_DATE, "full_scale_volts": factor}
-    samples = np.array([0.5 + 0.25j, 0, -1j], dtype)
+    if datatype is not None:
+        meta["datatype"] = datatype
+    array = np.array(samples, dtype)
     if channels == 1:
-        return Waveform(samples, 1e6, meta)
-    return MultiChannelWaveform([Waveform(samples, 1e6)] * channels, meta)
+        return Waveform(array, 1e6, meta)
+    return MultiChannelWaveform([Waveform(array, 1e6)] * channels, meta)
 
 
-def _overflow_message(factor: float) -> str:
-    message = f"samples divided by full_scale_volts {factor!r} do not fit float32"
+def _save_quietly(waveform: Any, target: Any) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        RsWaveform.save(waveform, target, format="iqtar")
+
+
+# (sample dtype, full_scale_volts, datatype, type in the message, role, value there)
+OUT_OF_RANGE = [
+    (
+        np.complex64,
+        F32_INFINITE,
+        None,
+        "float32",
+        "the type of the samples",
+        "infinite",
+    ),
+    (np.complex64, 1e39, "float64", "float32", "the type of the samples", "infinite"),
+    (np.complex64, F32_ZERO, None, "float32", "the type of the samples", "0"),
+    (np.complex64, 1e-50, None, "float32", "the type of the samples", "0"),
+    (np.complex128, 1e300, None, "float32", "the stored type", "infinite"),
+    (np.complex128, F32_INFINITE, None, "float32", "the stored type", "infinite"),
+    (np.complex128, 1e-300, None, "float32", "the stored type", "0"),
+]
+
+
+def _out_of_range_message(factor: float, name: str, role: str, value: str) -> str:
+    message = f"full_scale_volts {factor!r} does not fit {name}, {role}: it would be "
+    return re.escape(message + value) + "$"
+
+
+@pytest.mark.parametrize(
+    ("dtype", "factor", "datatype", "name", "role", "value"), OUT_OF_RANGE
+)
+@pytest.mark.parametrize("samples", ["signal", "zeros"])
+@pytest.mark.parametrize("channels", [1, 2])
+def test_a_full_scale_volts_out_of_the_range_of_a_type_raises_before_writing(
+    dtype, factor, datatype, name, role, value, samples, channels
+):
+    values = (0.5 + 0.25j, 0, -1j) if samples == "signal" else (0, 0)
+    waveform = _waveform(dtype, factor, values, channels, datatype)
+    buffer = io.BytesIO()
+
+    with pytest.raises(
+        ValueError, match=_out_of_range_message(factor, name, role, value)
+    ):
+        _save_quietly(waveform, buffer)
+    assert buffer.getvalue() == b""
+
+
+# (sample dtype, full_scale_volts, datatype, samples, type the values overflow in)
+OVERFLOWING = [
+    (np.complex64, 1e-39, None, (0.5 + 0.25j, 0, -1j), "float32"),
+    (np.complex64, 1e-39, "float64", (0.5 + 0.25j, 0, -1j), "float32"),
+    (np.complex128, 1e-40, None, (0.5 + 0.25j, 0, -1j), "float32"),
+    (np.complex128, 0.5, None, (3e38, 1), "float32"),
+    (np.complex128, 1e-310, "float64", (0.5 + 0.25j, 0, -1j), "float64"),
+    # A value that is not finite before the division does not hide one that overflows.
+    (np.complex64, 1e-39, None, (np.inf, 0.5), "float32"),
+    (np.complex128, 0.5, None, (np.inf, 3e38), "float32"),
+]
+
+
+def _overflow_message(factor: float, name: str = "float32") -> str:
+    message = f"samples divided by full_scale_volts {factor!r} do not fit {name}:"
     return re.escape(message)
 
 
-@pytest.mark.parametrize(("dtype", "factor"), TINY)
+@pytest.mark.parametrize(
+    ("dtype", "factor", "datatype", "samples", "name"), OVERFLOWING
+)
 @pytest.mark.parametrize("channels", [1, 2])
-def test_a_full_scale_volts_that_overflows_the_samples_raises_before_writing(
-    dtype, factor, channels
+def test_samples_that_overflow_name_the_type_they_overflow_in(
+    dtype, factor, datatype, samples, name, channels
 ):
     buffer = io.BytesIO()
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        with pytest.raises(ValueError, match=_overflow_message(factor)):
-            RsWaveform.save(_tiny(dtype, factor, channels), buffer, format="iqtar")
+    with pytest.raises(ValueError, match=_overflow_message(factor, name)):
+        _save_quietly(_waveform(dtype, factor, samples, channels, datatype), buffer)
     assert buffer.getvalue() == b""
 
 
-def test_zero_samples_and_a_factor_that_is_zero_at_their_precision_raise():
-    # 1e-50 is 0 as a float32, and 0 / 0 is NaN.
-    meta: Any = {"date": FIXED_DATE, "full_scale_volts": 1e-50}
+@pytest.mark.parametrize(
+    ("dtype", "factor", "datatype"),
+    [
+        (np.complex64, F32_MAX, None),
+        (np.complex64, float(np.nextafter(F32_INFINITE, 0)), None),
+        (np.complex64, 2.0**-149, None),
+        (np.complex64, float(np.nextafter(F32_ZERO, 1)), None),
+        (np.complex128, F32_MAX, None),
+        (np.complex128, 2.0**-149, None),
+        (np.complex128, 1e300, "float64"),
+        (np.complex128, 5e-324, "float64"),
+    ],
+)
+def test_a_full_scale_volts_at_the_edge_of_the_range_round_trips(
+    dtype, factor, datatype
+):
+    real = np.dtype(dtype).type(0).real.dtype.type(factor)
+    waveform = _waveform(dtype, factor, (0, real, -1j * real), datatype=datatype)
     buffer = io.BytesIO()
 
-    with pytest.raises(ValueError, match="4 finite values would become infinite"):
-        RsWaveform.save(
-            Waveform(np.zeros(2, np.complex64), 1e6, meta), buffer, format="iqtar"
-        )
+    _save_quietly(waveform, buffer)
+    loaded = _loaded(buffer.getvalue(), dtype=dtype)
+
+    np.testing.assert_array_equal(loaded.iq, waveform.iq)
+    assert loaded.meta["full_scale_volts"] == factor
+
+
+@pytest.mark.parametrize(
+    "value", [[1], 1 + 0j, object(), np.complex64(1), np.array(1j)]
+)
+def test_a_full_scale_volts_that_is_not_a_real_number_raises_type_error(value):
+    meta: Any = {"date": FIXED_DATE, "full_scale_volts": value}
+    buffer = io.BytesIO()
+
+    message = (
+        "full_scale_volts must be a real number or a numeric text, "
+        f"not {type(value).__name__}"
+    )
+    with pytest.raises(TypeError, match=f"^{re.escape(message)}$"):
+        _save_quietly(Waveform(np.ones(4, np.complex64), 1e6, meta), buffer)
     assert buffer.getvalue() == b""
 
 
-@pytest.mark.parametrize(("dtype", "factor"), TINY)
-def test_an_overflowing_save_keeps_the_existing_target(tmp_path, dtype, factor):
+@pytest.mark.parametrize("value", ["0.5", np.float32(0.5), np.array(0.5), 0.5])
+def test_a_real_number_or_a_numeric_text_is_a_full_scale_volts(value):
+    meta: Any = {"date": FIXED_DATE, "full_scale_volts": value}
+    buffer = io.BytesIO()
+
+    _save_quietly(Waveform(np.ones(4, np.complex64), 1e6, meta), buffer)
+
+    assert _scaling_text(buffer.getvalue()) == "0.5"
+    np.testing.assert_array_equal(_loaded(buffer.getvalue()).iq, np.ones(4))
+
+
+@pytest.mark.parametrize("factor", [1e-39, F32_INFINITE])
+def test_a_refused_save_keeps_the_existing_target(tmp_path, factor):
     target = tmp_path / "kept.iq.tar"
     target.write_bytes(b"before")
 
-    with pytest.raises(ValueError, match=_overflow_message(factor)):
-        RsWaveform.save(_tiny(dtype, factor, 1), target)
+    with pytest.raises(ValueError, match="full_scale_volts"):
+        RsWaveform.save(_waveform(np.complex64, factor), target)
 
     assert target.read_bytes() == b"before"
     assert [p.name for p in tmp_path.iterdir()] == ["kept.iq.tar"]
 
 
-def test_write_many_moves_no_file_of_an_overflowing_item(tmp_path):
+@pytest.mark.parametrize(
+    ("factor", "message"),
+    [
+        (1e-39, _overflow_message(1e-39)),
+        (
+            F32_INFINITE,
+            _out_of_range_message(
+                F32_INFINITE, "float32", "the type of the samples", "infinite"
+            ),
+        ),
+    ],
+)
+def test_write_many_moves_no_file_of_a_refused_item(tmp_path, factor, message):
     good = _loaded(_archive(0.5, seed=4))
     targets = [tmp_path / "good.iq.tar", tmp_path / "bad.iq.tar"]
     targets[1].write_bytes(b"before")
 
     with pytest.raises(RsWaveform.WriteManyError) as raised:
         RsWaveform.write_many(
-            [(targets[0], good), (targets[1], _tiny(np.complex64, 1e-39, 2))]
+            [
+                (targets[0], good),
+                (targets[1], _waveform(np.complex64, factor, channels=2)),
+            ]
         )
 
     ((index, target, error),) = raised.value.errors
     assert (index, target) == (1, targets[1])
     assert isinstance(error, ValueError)
-    assert re.match(_overflow_message(1e-39), str(error))
+    assert re.match(message, str(error))
     assert targets[1].read_bytes() == b"before"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["bad.iq.tar", "good.iq.tar"]
     _assert_same_waveform(Waveform.load(targets[0]), good, FLOAT32)
@@ -509,13 +639,17 @@ def test_samples_too_large_for_float32_overflow_as_without_a_factor():
         np.testing.assert_array_equal(iq, np.array([np.inf, 1 + 1j]))
 
 
-@pytest.mark.parametrize("scale", [1e-39, 1e-300])
-def test_a_legacy_save_with_a_tiny_scale_writes_the_samples_unchanged(tmp_path, scale):
+@pytest.mark.parametrize("scale", [1e-39, 1e-300, 1e39, 1e300])
+def test_a_legacy_save_with_an_extreme_scale_writes_the_samples_unchanged(
+    tmp_path, scale
+):
     source = _source(tmp_path, "s", 0.5, seed=5)
     target = tmp_path / "t.iq.tar"
     loaded = _legacy_samples(source)
 
-    iqtar.Save().save(str(target), iqtar.Load().load(str(source)), scale=scale)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        iqtar.Save().save(str(target), iqtar.Load().load(str(source)), scale=scale)
 
     payload, _xml = _members(target.read_bytes())
     assert payload == loaded.astype("<c8").tobytes()

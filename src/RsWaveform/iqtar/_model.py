@@ -231,16 +231,20 @@ def encode(
       for float32 and integer payloads, which are written as float32). Saving a
       decoded waveform therefore writes the factor that the load applied without
       applying it a second time. The stored values of the new file can differ from
-      those of the source file in the last bit. A ``full_scale_volts`` so small
-      that a finite sample divided by it does not fit the stored type raises
-      ``ValueError``; one so large that the stored samples become subnormal loses
-      precision.
+      those of the source file in the last bit. A ``full_scale_volts`` that is 0
+      or infinite at the precision of the samples or of the stored type (for
+      example above the float32 maximum for ``complex64`` samples or a float32
+      payload), or one so small that a finite sample divided by it overflows,
+      raises ``ValueError``. A large one stores small values as subnormals or as
+      0, which loses precision.
     - With ``scale`` the samples are written unchanged and ``scale`` is the factor,
       as the legacy ``Save`` does: the next load multiplies them by ``scale``.
       ``scale=1`` writes the samples as they are with a factor of 1. Passing the
       loaded ``full_scale_volts`` as ``scale`` therefore applies it a second time.
 
-    A ``bool`` is refused for both. Like the legacy ``Save``, the value goes through
+    A ``bool`` is refused for both, and a ``full_scale_volts`` that is neither a real
+    number nor a numeric text (a list, a complex number, any other object) raises
+    ``TypeError`` that names it. Like the legacy ``Save``, the value goes through
     ``float()``, so a numeric text such as ``"2"`` is accepted as 2 V.
 
     Args:
@@ -258,10 +262,12 @@ def encode(
 
     Raises:
         TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiChannelWaveform``,
-            or if ``scale`` or ``full_scale_volts`` is a ``bool``.
+            if ``scale`` or ``full_scale_volts`` is a ``bool``, or if
+            ``full_scale_volts`` is neither a real number nor a numeric text.
         ValueError: If the scale or ``full_scale_volts`` is not a positive, finite
-            number, if finite samples divided by ``full_scale_volts`` do not fit the
-            stored type, if the channels differ in length, if a text holds characters
+            number, if ``full_scale_volts`` is 0 or infinite at the precision of the
+            samples or of the stored type, if finite samples divided by it overflow,
+            if the channels differ in length, if a text holds characters
             that XML 1.0 cannot store, or if the metadata mapping finds a conflict (see
             ``meta_to_legacy``).
     """
@@ -273,8 +279,14 @@ def encode(
     from_meta = scale is None
     if scale is None:
         scale = 1 if declared is None else declared
+    if from_meta and np.iscomplexobj(scale):
+        raise TypeError(_not_a_real_number(scale))
     try:
         factor = _scaling_factor_text(scale)
+    except TypeError as exc:
+        if not from_meta:
+            raise
+        raise TypeError(_not_a_real_number(scale)) from exc
     except ValueError as exc:
         if not from_meta:
             raise
@@ -380,6 +392,13 @@ def _check_position(name: str, samples: int | None, sample_bytes: int) -> None:
     """
     if samples is not None and samples * sample_bytes > sys.maxsize:
         raise ValueError(f"{name} {samples} is too large for a file position")
+
+
+def _not_a_real_number(value: object) -> str:
+    return (
+        "full_scale_volts must be a real number or a numeric text, "
+        f"not {type(value).__name__}"
+    )
 
 
 def _refuse_bool(name: str, value: object) -> None:
@@ -493,7 +512,8 @@ def _encode_channels(
     that decode to the same values again, within the precision of the stored samples.
 
     Raises:
-        ValueError: If a finite sample divided by ``divisor`` does not fit ``wire``.
+        ValueError: If ``divisor`` is 0 or infinite at the precision of the samples
+            or of ``wire``, or if the division makes a finite value infinite.
     """
     # The channels have the same length: a ``MultiChannelWaveform`` requires it.
     channels = [np.asarray(s.data) for s in data.storages]
@@ -505,39 +525,81 @@ def _encode_channels(
         ordered = channels[0]
     if divisor == 1:
         return encode_float_iq(ordered.reshape(-1), wire).tobytes()
+    real = _checked_divisor(divisor, ordered.real.dtype, np.dtype(wire))
     # Part by part: a complex division by a real number is not the exact inverse.
-    real = ordered.real.dtype.type(divisor)
     scaled = np.empty_like(ordered)
-    # A divisor that is zero at the precision of the samples divides by zero.
-    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+    with np.errstate(over="ignore"):
         scaled.real = ordered.real / real
         scaled.imag = ordered.imag / real
         encoded = encode_float_iq(scaled.reshape(-1), wire)
-    if np.isfinite(encoded).all():
+    if np.isfinite(encoded).all() or _non_finite(encoded) == (
+        _non_finite(ordered.real) + _non_finite(ordered.imag)
+    ):
+        # Division and cast keep a value that is not finite as it is, so equal
+        # counts mean that no finite value was lost.
         return encoded.tobytes()
-    _check_no_overflow(encoded, ordered, divisor, wire)
+    _check_no_overflow(scaled, encoded, ordered, divisor, wire)
     # Values too large for ``wire`` even undivided overflow as without a factor.
     return encode_float_iq(scaled.reshape(-1), wire).tobytes()
 
 
-def _check_no_overflow(
-    encoded: np.ndarray, ordered: np.ndarray, divisor: float, wire: str
-) -> None:
-    """Raise `ValueError` if the division made a finite value of ``wire`` not finite.
+def _checked_divisor(divisor: float, sample: np.dtype, wire: np.dtype) -> np.floating:
+    """Return ``divisor`` at the precision of the samples.
 
-    A value that is not finite before the division, or that does not fit ``wire``
-    even undivided, is left as it is.
+    Raises:
+        ValueError: If ``divisor`` is 0 or infinite as ``sample`` or as ``wire``:
+            the samples cannot be divided by it, or the stored values would all be
+            0 or infinite.
     """
+    for dtype, role in ((sample, "the type of the samples"), (wire, "the stored type")):
+        with np.errstate(over="ignore"):
+            value = dtype.type(divisor)
+        if value == 0 or not np.isfinite(value):
+            raise ValueError(
+                f"full_scale_volts {divisor!r} does not fit {dtype.name}, {role}: "
+                f"it would be {'0' if value == 0 else 'infinite'}"
+            )
+    return sample.type(divisor)
+
+
+def _non_finite(values: np.ndarray) -> int:
+    return values.size - int(np.count_nonzero(np.isfinite(values)))
+
+
+def _check_no_overflow(
+    scaled: np.ndarray,
+    encoded: np.ndarray,
+    ordered: np.ndarray,
+    divisor: float,
+    wire: str,
+) -> None:
+    """Raise `ValueError` if the division made a finite value infinite.
+
+    The message names the type in which the value overflowed: that of the samples
+    if the division overflowed, else ``wire``. A value that is not finite before the
+    division, or that does not fit ``wire`` even undivided, is left as it is.
+    """
+    in_division = np.isfinite(_parts(ordered)) & ~np.isfinite(_parts(scaled))
+    if in_division.any():
+        _raise_overflow(divisor, ordered.real.dtype, in_division)
     with np.errstate(over="ignore"):
         undivided = encode_float_iq(ordered.reshape(-1), wire)
-    lost = np.isfinite(undivided) & ~np.isfinite(encoded)
-    count = int(np.count_nonzero(lost))
-    if count:
-        raise ValueError(
-            f"samples divided by full_scale_volts {divisor!r} do not fit "
-            f"{np.dtype(wire).name}: {count} finite values would become infinite or "
-            "NaN; use a larger full_scale_volts"
-        )
+    in_cast = np.isfinite(undivided) & ~np.isfinite(encoded)
+    if in_cast.any():
+        _raise_overflow(divisor, np.dtype(wire), in_cast)
+
+
+def _parts(samples: np.ndarray) -> np.ndarray:
+    """Return the real and imaginary parts of ``samples`` interleaved."""
+    return np.ascontiguousarray(samples).reshape(-1).view(samples.real.dtype)
+
+
+def _raise_overflow(divisor: float, dtype: np.dtype, lost: np.ndarray) -> None:
+    raise ValueError(
+        f"samples divided by full_scale_volts {divisor!r} do not fit {dtype.name}: "
+        f"{int(np.count_nonzero(lost))} finite values would become infinite; use a "
+        "larger full_scale_volts"
+    )
 
 
 def _write_archive(
