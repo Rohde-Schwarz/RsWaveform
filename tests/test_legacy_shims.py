@@ -303,7 +303,16 @@ def _read_an_alias_class():
     return importlib.import_module("RsWaveform.storage").Storage
 
 
-ONE_SITE_READS = [_read_a_root_class, _read_a_root_constant, _read_an_alias_class]
+def _read_integer_indexed_property():
+    return RsWaveform.IntegerIndexedProperty
+
+
+ONE_SITE_READS = [
+    _read_a_root_class,
+    _read_a_root_constant,
+    _read_an_alias_class,
+    _read_integer_indexed_property,
+]
 
 
 @pytest.mark.parametrize("read", ONE_SITE_READS, ids=lambda read: read.__name__)
@@ -791,11 +800,39 @@ def test_the_old_integer_indexed_property_warns_once_like_the_other_root_names(r
     assert "IndexedAccessor" in texts[0]
 
 
-@pytest.mark.parametrize("name", ["IntegerIndexedProperty", "IndexedAccessor"])
+# Every name in the table ``warn_on_read`` uses for the root, read from the table
+# itself, so a name added there is covered here without editing this test.
+ROOT_WARN_NAMES = sorted(
+    typing.cast("typing.Any", type(RsWaveform))._warn_targets  # noqa: SLF001
+)
+
+
+def test_the_root_warn_table_covers_the_deprecated_root_names():
+    # The floor that keeps a name removed from the table from silently losing
+    # its from-import test above; names added to the table are covered without
+    # editing this list.
+    assert {
+        "IndexedAccessor",
+        "IntegerIndexedProperty",
+        "IqTar",
+        "Iqw",
+        "LoadInterface",
+        "Meta",
+        "ParentStorage",
+        "RsWaveform",
+        "SaveInterface",
+        "Storage",
+        "META_IQTAR_DEFAULTS",
+        "META_WV_DEFAULTS",
+        "_KNOWN_META_KEYS",
+    } <= set(ROOT_WARN_NAMES)
+
+
+@pytest.mark.parametrize("name", ROOT_WARN_NAMES)
 def test_a_root_from_import_warns_exactly_once(name, record):
     value = import_from("RsWaveform", name)
 
-    assert value is getattr(legacy, name)
+    assert value is vars(RsWaveform)[name]
     [warning] = deprecations(record)
     assert warning.filename == __file__
     assert str(warning.message).startswith(f"RsWaveform.{name} is deprecated")
@@ -812,21 +849,68 @@ def test_the_alias_from_import_of_integer_indexed_property_warns_exactly_once(re
 
 
 @pytest.mark.parametrize(
-    "read",
+    ("read", "expected"),
     [
-        pytest.param(lambda m, n: getattr(m, n), id="getattr"),
-        pytest.param(lambda m, n: hasattr(m, n), id="hasattr"),
-        pytest.param(lambda m, n: getattr(m, n, None), id="getattr-default"),
-        pytest.param(lambda m, n: vars(m).get(n), id="vars"),
-        pytest.param(lambda m, n: n in dir(m), id="dir"),
+        pytest.param(
+            lambda m, n: getattr(m, n), legacy.IntegerIndexedProperty, id="getattr"
+        ),
+        pytest.param(lambda m, n: hasattr(m, n), True, id="hasattr"),
+        pytest.param(
+            lambda m, n: getattr(m, n, None),
+            legacy.IntegerIndexedProperty,
+            id="getattr-default",
+        ),
+        pytest.param(
+            lambda m, n: vars(m).get(n), legacy.IntegerIndexedProperty, id="vars"
+        ),
+        pytest.param(lambda m, n: n in dir(m), True, id="dir"),
     ],
 )
-def test_integer_indexed_property_reads_through_a_function_are_silent(read, record):
-    read(RsWaveform, "IntegerIndexedProperty")
+def test_integer_indexed_property_reads_through_a_function_are_silent(
+    read, expected, record
+):
+    assert read(RsWaveform, "IntegerIndexedProperty") is expected
     assert deprecations(record) == []
 
     read_attribute(RsWaveform, "IntegerIndexedProperty")
     assert len(deprecations(record)) == 1
+
+
+def test_patching_integer_indexed_property_by_string_does_not_warn(record):
+    sentinel = object()
+    name = "IntegerIndexedProperty"
+    with mock.patch("RsWaveform.IntegerIndexedProperty", sentinel):
+        assert getattr(RsWaveform, name) is sentinel
+        assert deprecations(record) == []
+
+    assert getattr(RsWaveform, name) is legacy.IntegerIndexedProperty
+    assert vars(RsWaveform)["IntegerIndexedProperty"] is legacy.IntegerIndexedProperty
+    assert deprecations(record) == []
+
+    read_attribute(RsWaveform, "IntegerIndexedProperty")
+    assert len(deprecations(record)) == 1
+
+
+def test_unpickling_the_root_integer_indexed_property_path_is_silent(record):
+    data = b"cRsWaveform\nIntegerIndexedProperty\n."
+
+    assert pickle.loads(data) is legacy.IntegerIndexedProperty  # noqa: S301
+    assert (
+        pickle._Unpickler(io.BytesIO(data)).load()  # noqa: S301, SLF001
+        is legacy.IntegerIndexedProperty
+    )
+    assert deprecations(record) == []
+
+    read_attribute(RsWaveform, "IntegerIndexedProperty")
+    assert len(deprecations(record)) == 1
+
+
+def test_integer_indexed_property_warns_at_a_single_hot_read_site(record):
+    for _ in range(20):
+        _shim_warning.reset_record()
+        assert _read_integer_indexed_property() is legacy.IntegerIndexedProperty
+
+    assert len(deprecations(record)) == 20
 
 
 def test_the_unreleased_indexed_access_path_does_not_warn(record):
