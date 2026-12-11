@@ -5,6 +5,7 @@
 ```{toctree}
 installation.md
 usage.md
+migration.md
 api.md
 changelog.md
 contributing.md

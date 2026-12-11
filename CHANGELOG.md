@@ -1,19 +1,25 @@
 ## Changelog
 
-### Unreleased
+### 0.7.0 (unreleased)
+
+`MIGRATION.md` explains how to move from the 0.6 classes to the typed API.
 
 #### Breaking changes and behavior changes
 
-- npz files saved from a `MultiSegmentWaveform` or `MultiChannelWaveform` keep the file
-  metadata in the new member `file_meta` and no longer merge it into every entry. The
-  legacy readers of this version (`npz.Load`, `convert`, `read_many` and the
-  `RsWaveform` class) merge it back into every entry when the file has a known
-  `layout`, the keys of the entry on top and without a `clock` key of the file, so they
-  see the metadata that a file of an earlier version held. Readers of 0.6.x ignore the
-  new members: they read the same samples and clocks, but see only the metadata of each
-  part, for example not the `comment` or the `center_frequency` of a collection that
-  came from an iq.tar file. Files without `layout` and the files of the legacy writers
-  are unchanged.
+- npz files saved by the typed `save` from a `MultiSegmentWaveform` or
+  `MultiChannelWaveform` keep the file metadata in the new member `file_meta` (see
+  "npz files record what a collection is" under Added), not in every entry. The legacy
+  readers of this version (`npz.Load`, `convert`, `read_many` and the `RsWaveform`
+  class) merge it back into every entry when the file has a known `layout`, the keys of
+  the entry on top and without a `clock` key of the file, so they see the metadata that
+  a legacy file holds. Readers of 0.6.x ignore the new members: they read the same
+  samples and clocks, but see only the metadata of each part, for example not the
+  `comment` or the `center_frequency` of a collection that came from an iq.tar file.
+  Files without `layout` and the files of the legacy writers are unchanged.
+- The old import paths and root names of the legacy classes emit a `DeprecationWarning`
+  from this release on, see "Deprecated". Code that runs with `-W error` or a warning
+  filter `error::DeprecationWarning` fails until it imports the classes from
+  `RsWaveform.legacy`.
 
 #### Added
 
@@ -146,9 +152,8 @@
   raises `RsWaveformError` with a hint to the collection to use, and a format that
   cannot hold the requested type raises `TypeError`. `load`, `save`, `Waveform`,
   `MultiSegmentWaveform`, `MultiChannelWaveform` and `WaveformLike` are in
-  `RsWaveform.__all__`, so the earlier entries about the model types that are "not
-  exported yet" no longer apply; the metadata types stay internal. `WaveformLike` now
-  has a `save` method. A file or stream that the decoder of the format cannot read
+  `RsWaveform.__all__`; the metadata types stay internal. `WaveformLike` has a `save`
+  method. A file or stream that the decoder of the format cannot read
   (empty, damaged or another format) raises the new `WaveformFileError`, a
   `RsWaveformError` and `ValueError` that names the format and the path and chains the
   original error; `WvParseError` and `IqTarParseError` still pass through. The root
@@ -162,8 +167,7 @@
   after a load is therefore smaller and invents no values.
 - Typed loads of collections and the `clock` key. The parts of a collection are the
   read-only attribute `parts` (a tuple); it is a dataclass field, and only
-  `Waveform.parts` is a property. `parts_` and the method `parts()` do not exist, and
-  the constructor keyword is `parts=`. Public API break of the unreleased model.
+  `Waveform.parts` is a property. The constructor keyword is `parts=`.
   The format decides how a file with one part is split when it is loaded as a
   collection (`MultiSegmentWaveform.load` or `MultiChannelWaveform.load`), so that it
   looks like a file with several parts of the same format: a wv segment keeps `comment`,
@@ -215,6 +219,13 @@
   `ParentStorage`) do not write the members, so their files are byte for byte what
   they were. Only the typed `save` writes them, and `write_many` uses it for model
   objects.
+- `MIGRATION.md` is a guide from the 0.6 classes to the typed API: load and save,
+  collections, metadata, bulk calls, warnings, `scale` versus `gain` and
+  `full_scale_volts`, pickles, the deprecation timeline with every old name and its
+  replacement, and the subclass hooks and codec contract that stay. The README has a
+  quick start with the typed API, and the legacy examples show their results as
+  comments. A test runs the code examples of both and checks every deprecated name of
+  the migration table.
 
 #### Changed
 
@@ -265,8 +276,7 @@
   its submodules, `RsWaveform.load_interface`, `RsWaveform.save_interface` and
   `RsWaveform.utility.integer_indexedproperty`) are aliases of the same objects; reading
   a name through them is deprecated, see "Deprecated". `RsWaveform.utility.indexed_access`
-  was added after 0.6.0 and never released; it also resolves to
-  `RsWaveform.legacy.IndexedAccessor`, only because existing tests import it, it emits no
+  is not in 0.6.0; it also resolves to `RsWaveform.legacy.IndexedAccessor`, it emits no
   warning, and it is no part of the compatibility promise.
   `RsWaveform.Storage` is now available at the package root, as the other legacy names
   already were. Pickles written
