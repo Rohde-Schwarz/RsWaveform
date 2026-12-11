@@ -18,6 +18,11 @@ import numpy as np
 
 import RsWaveform
 
+try:
+    from RsWaveform.legacy import RsWaveform as LegacyRsWaveform
+except ImportError:  # 0.5.x and 0.6.0 keep the class at the package root
+    from RsWaveform import RsWaveform as LegacyRsWaveform
+
 OUT = Path(__file__).resolve().parent.parent / "tests" / "goldens"
 RELEASE_05 = re.compile(r"0\.5\.\d+")
 
@@ -54,7 +59,7 @@ def _codes(samples: int, seed: int) -> np.ndarray:
 
 
 def _write(name: str, codes: np.ndarray, **meta) -> None:
-    wf = RsWaveform.RsWaveform()
+    wf = LegacyRsWaveform()
     data = (codes[:, 0].astype(np.float64) + 1j * codes[:, 1]) / 32768.0
     wf.data[0] = data
     wf.meta[0]["clock"] = meta.get("clock", 1e6)
