@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import tarfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -287,9 +288,42 @@ def written_by(case: Case, who: str, tmp_path: Path) -> bytes:
     return target.read_bytes()
 
 
+def wv_header_and_rest(raw: bytes) -> tuple[dict[bytes, bytes], bytes]:
+    """Split a wv file into its header tags (without padding) and the rest."""
+    head, _, rest = raw.partition(b"{WAVEFORM-")
+    tags = dict(re.findall(rb"\{([^:{}]+):([^{}]*)\}", head))
+    return {k: v for k, v in tags.items() if not k.startswith(b"EMPTYTAG")}, rest
+
+
+def assert_same_wv(raw: bytes, expected: bytes) -> None:
+    """Assert the same bytes, except for the last digit of computed level offsets.
+
+    The level offsets of a multi-segment file are logarithms. The last digit of
+    such a number depends on the math library of the platform (2.041199721226769 on
+    one system, 2.0411997212267687 on another), and the length of the header padding
+    follows the length of that text. A tag that differs must hold numbers that agree
+    to 12 digits; the sample payload must be identical.
+    """
+    if raw == expected:
+        return
+    new, old = wv_header_and_rest(raw), wv_header_and_rest(expected)
+    assert new[0].keys() == old[0].keys()
+    assert new[1] == old[1], "the payload differs"
+    different = [key for key in old[0] if new[0][key] != old[0][key]]
+    assert different, "only the header padding differs"
+    for key in different:
+        new_numbers = [float(x) for x in new[0][key].split(b",")]
+        old_numbers = [float(x) for x in old[0][key].split(b",")]
+        np.testing.assert_allclose(
+            new_numbers, old_numbers, rtol=1e-12, err_msg=str(key)
+        )
+
+
 def assert_same_as_060(case: Case, raw: bytes, *, typed_collection: bool) -> None:
     expected = fixture_bytes(case)
-    if case.format in ("wv", "iqw"):
+    if case.format == "wv":
+        assert_same_wv(raw, expected)
+    elif case.format == "iqw":
         assert raw == expected
     elif case.format == "iqtar":
         assert tar_members(raw) == tar_members(expected)
@@ -401,3 +435,22 @@ def test_every_fixture_file_belongs_to_a_case():
     on_disk = {path.name for path in FIXTURES.iterdir()}
 
     assert on_disk == {case.name for case in CASES}
+
+
+def test_a_last_digit_difference_of_a_level_offset_is_tolerated_and_nothing_else():
+    expected = (FIXTURES / "wv_segments.wv").read_bytes()
+    assert b"2.041199721226769}" in expected
+    assert b"{EMPTYTAG-2:# }" in expected
+
+    assert_same_wv(
+        expected.replace(b"2.041199721226769}", b"2.0411997212267687}"), expected
+    )
+    for broken in (
+        expected.replace(b"2.041199721226769}", b"2.041299721226769}"),
+        expected.replace(b"{EMPTYTAG-2:# }", b"{EMPTYTAG-2:#  }"),
+        expected.replace(b"{CLOCK:2000000.0}", b"{CLOCK:2000000.1}"),
+        expected[:-3] + b"\x01" + expected[-2:],
+    ):
+        assert broken != expected
+        with pytest.raises(AssertionError):
+            assert_same_wv(broken, expected)
