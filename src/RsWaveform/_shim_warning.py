@@ -16,7 +16,7 @@ name is not read by an attribute instruction of the caller:
   pickle module. The caller of the attribute read is then a function call, so loading
   stays silent, and it does not use up the warning of a name. The same holds for
   ``getattr``, ``hasattr``, ``dir``, ``vars``, ``inspect`` and ``mock.patch``, and for
-  ``from X import *``. A 1.0 release keeps the aliases for unpickling, silently.
+  ``from X import *``. The module aliases that 0.6.0 pickles need stay in 1.0.
 
 Python's own ``warnings`` module skips the frames of the import system when it counts
 the ``stacklevel``, so ``from RsWaveform import Storage`` points at the importing line

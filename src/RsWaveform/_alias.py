@@ -374,42 +374,47 @@ class _ForwardingModule(types.ModuleType):
 class _WarningModule(types.ModuleType):
     """Module type that warns once when some names are read as attributes."""
 
-    _warn_names: frozenset[str]
-    _warn_target_name: str
+    _warn_targets: typing.Mapping[str, str]
 
     def __getattribute__(self, name: str) -> typing.Any:
         """Read the name; warn once if it is a deprecated old name."""
         value = types.ModuleType.__getattribute__(self, name)
-        cls = type(self)
-        if name in cls._warn_names:
+        target_name = type(self)._warn_targets.get(name)
+        if target_name is not None:
             warn_old_name(
                 types.ModuleType.__getattribute__(self, "__name__"),
                 name,
                 value,
-                cls._warn_target_name,
+                target_name,
             )
         return value
 
 
-def warn_on_read(
-    module_name: str, names: typing.Iterable[str], target_name: str
-) -> None:
-    """Make reading one of ``names`` on ``module_name`` warn once.
+def warn_on_read(module_name: str, targets: typing.Mapping[str, str]) -> None:
+    """Make reading one of the names in ``targets`` on ``module_name`` warn once.
 
     The names stay in the namespace of the module, so writes, deletes, ``vars()`` and
     ``dir()`` behave as before. Only a read as an attribute warns, see
-    ``RsWaveform._shim_warning``.
+    ``RsWaveform._shim_warning``. Calling it again for the same module adds names and
+    leaves the ones that are set up as they are.
 
     Args:
         module_name: The module that holds the names, as it is in ``sys.modules``.
-        names: The old names.
-        target_name: The module of ``RsWaveform.legacy`` that the names come from.
+        targets: Each old name with the module of ``RsWaveform.legacy`` that the new
+            name lives in.
     """
     module = sys.modules[module_name]
+    current = type(module)
+    if issubclass(current, _WarningModule):
+        merged = {**current._warn_targets, **targets}
+        if merged == current._warn_targets:
+            return
+        bases = current.__bases__
+    else:
+        merged = dict(targets)
+        bases = (_WarningModule, current)
     module.__class__ = type(
-        "_WarningModule",
-        (_WarningModule, type(module)),
-        {"_warn_names": frozenset(names), "_warn_target_name": target_name},
+        "_WarningModule", bases, {"_warn_targets": types.MappingProxyType(merged)}
     )
 
 

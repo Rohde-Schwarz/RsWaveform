@@ -28,7 +28,9 @@ from unittest import mock
 import pytest
 
 import RsWaveform
-from RsWaveform import _shim_warning, legacy
+from RsWaveform import _alias, _shim_warning, legacy
+
+from ._deprecated import allow_deprecated_name
 
 ROOT = Path(__file__).resolve().parents[1]
 PICKLES = Path(__file__).resolve().parent / "data" / "pickles_060"
@@ -523,6 +525,7 @@ def test_module_names_of_the_aliases_do_not_warn(record):
     assert deprecations(record) == []
 
 
+@allow_deprecated_name("Storage")
 def test_a_patched_root_name_gives_the_patched_value_and_the_undo_restores_it(
     monkeypatch,
 ):
@@ -533,6 +536,144 @@ def test_a_patched_root_name_gives_the_patched_value_and_the_undo_restores_it(
 
     assert vars(RsWaveform)["Storage"] is legacy.Storage
     assert read_attribute(RsWaveform, "Storage") is legacy.Storage
+
+
+# The constants of the 0.6 root #####################################################
+
+# Root name and the path that the warning gives as the replacement.
+ROOT_CONSTANTS = [
+    ("META_WV_DEFAULTS", "RsWaveform.legacy.meta.defaults.META_WV_DEFAULTS"),
+    ("META_IQTAR_DEFAULTS", "RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS"),
+    ("_KNOWN_META_KEYS", "RsWaveform.legacy.rswaveform._KNOWN_META_KEYS"),
+]
+CONSTANT_NAMES = [name for name, _ in ROOT_CONSTANTS]
+
+
+@pytest.mark.parametrize(("name", "replacement"), ROOT_CONSTANTS)
+def test_a_root_constant_warns_once_and_names_where_it_lives_now(
+    name, replacement, record
+):
+    first = read_attribute(RsWaveform, name)
+    second = read_attribute(RsWaveform, name)
+
+    [warning] = deprecations(record)
+    assert first is second
+    assert str(warning.message) == (
+        f"RsWaveform.{name} is deprecated and will be removed in 1.0; "
+        f"use {replacement} instead"
+    )
+
+
+@pytest.mark.parametrize(("name", "replacement"), ROOT_CONSTANTS)
+def test_the_replacement_of_a_root_constant_is_the_same_object(name, replacement):
+    module_name, _, attribute = replacement.rpartition(".")
+
+    assert (
+        getattr(importlib.import_module(module_name), attribute)
+        is vars(RsWaveform)[name]
+    )
+
+
+@pytest.mark.parametrize("name", CONSTANT_NAMES)
+def test_a_root_constant_from_import_points_at_this_file(name, record):
+    import_from("RsWaveform", name)
+
+    [warning] = deprecations(record)
+    assert warning.filename == __file__
+    assert str(warning.message).startswith(f"RsWaveform.{name} ")
+
+
+def test_a_root_constant_attribute_read_points_at_its_line(record):
+    line = sys._getframe().f_lineno + 1
+    _ = RsWaveform.META_WV_DEFAULTS
+
+    [warning] = deprecations(record)
+    assert warning.filename == __file__
+    assert warning.lineno == line
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(lambda m, n: getattr(m, n), id="getattr"),
+        pytest.param(lambda m, n: hasattr(m, n), id="hasattr"),
+        pytest.param(lambda m, n: vars(m)[n], id="vars"),
+        pytest.param(lambda m, n: n in dir(m), id="dir"),
+    ],
+)
+def test_root_constants_read_through_a_function_are_silent(read, record):
+    for name in CONSTANT_NAMES:
+        read(RsWaveform, name)
+    assert deprecations(record) == []
+
+    read_attribute(RsWaveform, "META_WV_DEFAULTS")
+    assert len(deprecations(record)) == 1
+
+
+def test_a_star_import_does_not_warn_about_the_root_constants(record):
+    namespace: dict = {}
+    exec("from RsWaveform import *", namespace)  # noqa: S102
+
+    assert deprecations(record) == []
+
+
+def test_writes_of_a_root_constant_do_not_warn_and_the_undo_restores_it(
+    monkeypatch, record
+):
+    marker = {"clock": 1.0}
+    monkeypatch.setattr(RsWaveform, "META_WV_DEFAULTS", marker)
+    assert vars(RsWaveform)["META_WV_DEFAULTS"] is marker
+    monkeypatch.undo()
+
+    defaults = importlib.import_module("RsWaveform.legacy.meta.defaults")
+    assert vars(RsWaveform)["META_WV_DEFAULTS"] is defaults.META_WV_DEFAULTS
+    assert deprecations(record) == []
+
+
+def test_patching_the_known_meta_keys_changes_the_spelling_check_silently(
+    monkeypatch, record
+):
+    monkeypatch.setattr(RsWaveform, "_KNOWN_META_KEYS", frozenset({"comment"}))
+
+    with pytest.warns(UserWarning, match="clock"):
+        legacy.RsWaveform(clock=1e6)
+    assert deprecations(record) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from RsWaveform import META_WV_DEFAULTS",
+        "from RsWaveform import META_IQTAR_DEFAULTS",
+        "from RsWaveform import _KNOWN_META_KEYS",
+        "import RsWaveform; RsWaveform.META_WV_DEFAULTS",
+    ],
+)
+def test_strict_mode_turns_a_root_constant_into_an_error(code):
+    result = _run(code, "-W", "error::DeprecationWarning")
+
+    assert result.returncode != 0
+    assert "DeprecationWarning: RsWaveform." in result.stderr
+    assert "RsWaveform.legacy." in result.stderr
+
+
+def test_warn_on_read_twice_for_a_module_adds_names_and_keeps_the_class(monkeypatch):
+    module = types.ModuleType("fake_shim_root")
+    vars(module).update(old=1, other=2)
+    monkeypatch.setitem(sys.modules, "fake_shim_root", module)
+
+    _alias.warn_on_read("fake_shim_root", {"old": "RsWaveform.legacy"})
+    first_class = type(module)
+    _alias.warn_on_read("fake_shim_root", {"old": "RsWaveform.legacy"})
+    assert type(module) is first_class
+
+    _alias.warn_on_read("fake_shim_root", {"other": "RsWaveform.legacy.meta"})
+    shim_type = typing.cast("typing.Any", type(module))
+    assert dict(shim_type._warn_targets) == {  # noqa: SLF001
+        "old": "RsWaveform.legacy",
+        "other": "RsWaveform.legacy.meta",
+    }
+    assert shim_type.__mro__.count(_alias._WarningModule) == 1  # noqa: SLF001
 
 
 # Unpickling #########################################################################

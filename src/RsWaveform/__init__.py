@@ -164,16 +164,23 @@ forward_writes(
 # once. The names stay in the namespace, so writes, deletes and patches work as before.
 warn_on_read(
     __name__,
-    (
-        "IndexedAccessor",
-        "IqTar",
-        "Iqw",
-        "LoadInterface",
-        "Meta",
-        "ParentStorage",
-        "RsWaveform",
-        "SaveInterface",
-        "Storage",
-    ),
-    legacy.__name__,
+    {
+        **dict.fromkeys(
+            (
+                "IndexedAccessor",
+                "IqTar",
+                "Iqw",
+                "LoadInterface",
+                "Meta",
+                "ParentStorage",
+                "RsWaveform",
+                "SaveInterface",
+                "Storage",
+            ),
+            legacy.__name__,
+        ),
+        "META_IQTAR_DEFAULTS": f"{legacy.__name__}.meta.defaults",
+        "META_WV_DEFAULTS": f"{legacy.__name__}.meta.defaults",
+        "_KNOWN_META_KEYS": f"{legacy.__name__}.rswaveform",
+    },
 )
