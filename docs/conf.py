@@ -7,7 +7,6 @@ release = version = "0.1.0"
 
 extensions = [
     "sphinx.ext.autodoc",  # Automatically documents modules etc.
-    "sphinx.ext.autodoc.typehints",  # Includes typehints for autodoc
     "sphinx.ext.napoleon",  # Parses the docstrings Google style
     "sphinx.ext.viewcode",  # Includes the source code and links in documentation
     "myst_parser",  # Allows the use of .md files instead of .rst files
