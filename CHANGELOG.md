@@ -408,6 +408,11 @@
   `MultiChannelWaveform` for new code. Importing `RsWaveform` and `RsWaveform.legacy` is
   silent. Loading a pickle written by 0.6.0, `getattr`, `hasattr`, `dir`, `vars` and
   `from X import *` do not warn, and the 1.0 release keeps the aliases for unpickling.
+  The root constants `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` warn the same way and
+  name `RsWaveform.legacy.meta.defaults` as their new home. `_KNOWN_META_KEYS` is
+  private and now lives in `RsWaveform.legacy.rswaveform`; reading it from the root
+  warns, and assigning it on the root still changes the spelling check. These three
+  root names are removed in 1.0 without an alias.
 - `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` is replaced by
   `IndexedAccessor`. Creating an `IntegerIndexedProperty`, or reading the name from the
   package root, emits a `DeprecationWarning`. The name is not in `__all__`. It is removed in

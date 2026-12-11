@@ -330,7 +330,10 @@ separate change.
 
 Moved to `RsWaveform.legacy`: `RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`,
 `Meta` (with `meta_base`, `meta_wv` and `meta_iqtar`), `LoadInterface`, `SaveInterface`,
-`IndexedAccessor` and `IntegerIndexedProperty`.
+`IndexedAccessor` and `IntegerIndexedProperty`. Three module constants of the 0.6 package
+root moved with them: `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` now live in
+`RsWaveform.legacy.meta.defaults`, and `_KNOWN_META_KEYS`, a private name, lives in
+`RsWaveform.legacy.rswaveform`.
 
 Alias modules keep the old import paths working: `RsWaveform.storage`,
 `parent_storage`, `meta` (with submodules), `load_interface`, `save_interface` and
@@ -341,7 +344,8 @@ to the same class object. The `wv`, `iqw`, `iqtar` and `npz` packages, `bulk`,
 Warnings by release:
 
 - **0.7:** `DeprecationWarning`, once per name per process, with `stacklevel`
-  pointing at the caller. The message names `RsWaveform.legacy.<name>` and the new API.
+  pointing at the caller. The message names the new path (`RsWaveform.legacy.<name>`, or
+  the module that holds a constant) and, where the model has one, the new API.
   Importing `RsWaveform` and `RsWaveform.legacy` stays silent. Library code imports
   only from `RsWaveform.legacy`, so warnings-as-errors in the tests catch self-made
   warnings. Only a read by an attribute instruction of the caller warns
@@ -349,9 +353,10 @@ Warnings by release:
   `dir`, `vars` and `from X import *` stay silent. The warning window before 1.0 is
   the 0.7.x line.
 - **1.0:** public alias imports are removed: the root names (`RsWaveform.Storage`, which
-  raises `AttributeError` with a hint to `RsWaveform.legacy`) and the old module paths
-  (`RsWaveform.storage`, and so on). The silent unpickling aliases stay (see the pickle
-  policy).
+  raises `AttributeError` with a hint to `RsWaveform.legacy`), the three root constants
+  and the old module paths (`RsWaveform.storage`, and so on). The root names and the
+  constants have no unpickling alias; the module aliases that 0.6.0 pickles need stay
+  and stay silent (see the pickle policy).
 - **1.x:** `RsWaveform.legacy` is frozen and removed in 2.0.
 
 ### Pickle policy
@@ -388,11 +393,7 @@ registry and the legacy view builder stay internal.
    place.
 7. **Remove the subclass hooks in 0.7.** Rejected. Third-party subclasses depend on
    them. Any deprecation comes after the codec-only path is proven.
-8. **`PendingDeprecationWarning` in 0.7, `DeprecationWarning` in 0.8.** Rejected. The
-   extra release only delays the notice, because the pending warning is hidden by
-   default. `DeprecationWarning` ships with the release that introduces the new API, and
-   the 0.7.x line is the warning window before 1.0.
-9. **One metadata `TypedDict` for all formats.** Rejected. Format-specific keys would
+8. **One metadata `TypedDict` for all formats.** Rejected. Format-specific keys would
    mix, and type checkers could not tell which keys a format accepts.
 
 ## Consequences
@@ -424,9 +425,9 @@ Negative:
 3. **0.7.0.** Add public `load` and `save`, root exports, bulk support for model types,
    `DeprecationWarning` shims, equivalence tests, a benchmark check against 0.6.0
    (within 5 percent) and the docs.
-4. **1.0.0.** Remove the root names and the public alias imports (keep the silent
-   unpickling aliases), remove the items the 0.6.0 changelog marks for 1.0, add the public format registry,
-   and freeze the API with a written deprecation policy.
+4. **1.0.0.** Remove the root names and constants and the public alias imports (keep the
+   silent unpickling aliases), remove the items the 0.6.0 changelog marks for 1.0, add
+   the public format registry, and freeze the API with a written deprecation policy.
 5. **A later 1.x minor release.** Warn on subclass hooks once downstream plugins run on
    the codec-only path.
 6. **2.0.** Remove `RsWaveform.legacy`.
