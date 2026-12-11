@@ -719,6 +719,27 @@ def test_a_zero_warning_as_an_error_writes_nothing(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == ["kept.iq.tar"]
 
 
+def test_report_zeroed_with_a_count_of_zero_does_not_warn():
+    from RsWaveform.utility.save_notices import (
+        SaveNotices,
+        deferred_notices,
+        report_zeroed,
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        report_zeroed(1e30, "float32", 0, 1)
+    assert caught == []
+
+    held = SaveNotices()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with deferred_notices(held):
+            report_zeroed(1e30, "float32", 0, 1)
+    assert caught == []
+    assert held.zeroed == {}
+
+
 def test_zeroed_samples_warning_is_exported_and_a_user_warning():
     from RsWaveform.errors import ZeroedSamplesWarning
 

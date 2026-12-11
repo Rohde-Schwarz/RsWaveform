@@ -19,6 +19,7 @@ PUBLIC_ERRORS = [
     "WriteManyError",
     "ClippingWarning",
     "ClockNotStoredWarning",
+    "ZeroedSamplesWarning",
 ]
 
 

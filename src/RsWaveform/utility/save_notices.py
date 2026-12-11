@@ -165,8 +165,10 @@ def report_zeroed(
     """Warn about values that one iq.tar save stored as 0, or hand them to the scope.
 
     ``stacklevel`` counts from this function: 1 is this function, 2 its caller.
-    The caller only calls this for a count above zero.
+    A count of zero does not warn and notes nothing.
     """
+    if not count:
+        return
     held = _scope.get()
     if held is not None:
         held.add_zeroed(full_scale_volts, dtype, count)

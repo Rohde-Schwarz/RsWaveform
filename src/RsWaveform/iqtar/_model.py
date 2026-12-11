@@ -690,6 +690,11 @@ def _write_archive(
     # Build the XML first: a save that fails here must not warn about values
     # stored as 0 in a file that is never written.
     xml = saver._build_xml(data, data_type, binary_name, factor)
+    # The warning comes now, before the archive is written, so that with the
+    # filter set to ``error`` the save raises before anything is written. A
+    # failure while writing the archive itself therefore still leaves this
+    # warning emitted for a file that was never written; that is by design,
+    # because the warning cannot be retracted at that point.
     if zeroed.count:
         # This function, ``encode`` and its caller.
         report_zeroed(
