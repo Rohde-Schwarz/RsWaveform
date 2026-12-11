@@ -11,8 +11,8 @@ The contract of the private module ``RsWaveform.iqtar._model``:
 * ``encode`` writes the bytes the legacy saver writes for the same content. The
   ScalingFactor is ``scale``, else the metadata ``full_scale_volts``, else 1. With
   ``scale`` the samples are written unchanged; without it they are stored divided by
-  ``full_scale_volts``, so that ``decode`` returns them. Waveforms of other types
-  raise ``TypeError`` and nothing is written.
+  ``full_scale_volts``, so that ``decode`` returns them within the precision of the
+  stored samples. Waveforms of other types raise ``TypeError`` and nothing is written.
 * ``ADAPTER`` bundles the three functions as a ``FormatAdapter`` named ``iqtar``.
   Importing the module registers nothing and does not change the legacy classes.
 
