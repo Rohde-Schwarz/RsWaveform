@@ -11,7 +11,10 @@ the legacy view, so the two interfaces cannot differ. The XML and archive helper
 in ``load.py`` and ``save.py``.
 
 The ``ScalingFactor`` element of the file is the ``full_scale_volts`` key of the
-metadata. All metadata of an iq.tar file belongs to the whole file. It is the
+metadata. ``decode`` multiplies the stored samples by it, and ``encode`` without
+``scale`` divides by it, so a decoded waveform saves to a file that decodes to the
+same samples within the precision of the stored samples. All metadata of an iq.tar
+file belongs to the whole file. It is the
 ``meta`` of a ``Waveform`` and the file ``meta`` of a ``MultiChannelWaveform``, whose
 channels have empty metadata. Only the keys that the file holds are present: the
 default keys of the legacy ``Meta`` are not added. The legacy ``Load`` adds them.
@@ -21,8 +24,8 @@ of ``RsWaveform.load``) has the same metadata split as a file with several chann
 all of it on the file.
 
 The module is internal. ``RsWaveform.load`` and ``RsWaveform.save`` import it on first
-use, and so do the legacy ``Load`` and ``Save`` when they run. The package does not
-import it otherwise.
+use, and so do the legacy ``Load`` and ``Save`` when they run, and ``write_many`` for
+an iq.tar target of a model object. The package does not import it otherwise.
 """
 
 from __future__ import annotations
@@ -51,10 +54,12 @@ from ..model.multi import MultiChannelWaveform, _merge_meta
 from ..model.waveform import Waveform
 from ..utility.clock import warn_default_clock
 from ..utility.file_handling import read_file_handle_tar, write_file_handle_tar
+from ..utility.save_notices import report_zeroed
+from ..utility.stacklevel import logical_stacklevel
 from .load import _LEGACY_WRITER_NAME, Load, _report
 from .save import Save, _archive_mtime, _scaling_factor_text
 
-__all__ = ["ADAPTER", "decode", "encode", "read_meta"]
+__all__ = ["ADAPTER", "decode", "divides_by_more_than_one", "encode", "read_meta"]
 
 _Window = tuple[int, int | None]
 
@@ -210,26 +215,49 @@ def encode(
 ) -> None:
     """Write a ``Waveform`` or a ``MultiChannelWaveform`` as an iq.tar archive.
 
-    The samples are written unchanged, and several channels are interleaved by time.
-    The metadata keys that the file holds are those of the legacy ``Save``:
-    ``comment``, ``date``, ``name``, ``datatype`` and ``center_frequency``. The clock
-    is ``waveform.clock``, not a ``clock`` key. If ``date`` is missing or not a
-    ``datetime`` (a string, for example), the time of the call is used, so the bytes
-    depend on the clock time. Other keys are ignored, as the legacy ``Save`` ignores
-    them. This includes the legacy name ``scalingfactor``: use ``full_scale_volts``.
+    Several channels are interleaved by time. The metadata keys that the file holds
+    are those of the legacy ``Save``: ``comment``, ``date``, ``name``, ``datatype``
+    and ``center_frequency``. The clock is ``waveform.clock``, not a ``clock`` key.
+    If ``date`` is missing or not a ``datetime`` (a string, for example), the time of
+    the call is used, so the bytes depend on the clock time. Other keys are ignored,
+    as the legacy ``Save`` ignores them. This includes the legacy name
+    ``scalingfactor``: use ``full_scale_volts``.
 
     ``ScalingFactor``, the full-scale voltage, is ``scale`` if it is given, else the
     ``full_scale_volts`` metadata, else 1. A loader multiplies the samples by it.
-    ``decode`` has already done that, so writing decoded samples with their own
-    ``full_scale_volts`` applies the factor a second time on the next load; pass
-    ``scale=1`` to avoid that. A ``bool`` is refused for both. Like the legacy
-    ``Save``, the value goes through ``float()``, so a numeric text such as ``"2"``
-    is accepted as 2 V.
+
+    - Without ``scale`` the samples are taken as volts, as ``decode`` returns them:
+      they are stored divided by ``full_scale_volts``, part by part at their own
+      precision, so ``decode`` of the file gives the same ``full_scale_volts`` and
+      the same samples back, within the precision of the stored samples (float32
+      for float32 and integer payloads, which are written as float32). Saving a
+      decoded waveform therefore writes the factor that the load applied without
+      applying it a second time. The stored values of the new file can differ from
+      those of the source file in the last bit. A ``full_scale_volts`` that is 0
+      or infinite at the precision of the samples (for example above the float32
+      maximum for ``complex64`` samples), or one so small that a finite sample
+      divided by it overflows the type of the samples or the stored type, raises
+      ``ValueError``. A large one stores small values as subnormals, with less
+      precision, or as 0; finite nonzero values stored as 0 warn with
+      ``UserWarning`` before anything is written. ``complex128`` samples accept a
+      factor beyond the float32 range; a load at ``complex64`` multiplies at
+      float32 and gives inf or NaN for such a file, so load it at ``complex128``.
+    - With ``scale`` the samples are written unchanged and ``scale`` is the factor,
+      as the legacy ``Save`` does: the next load multiplies them by ``scale``.
+      ``scale=1`` writes the samples as they are with a factor of 1. Passing the
+      loaded ``full_scale_volts`` as ``scale`` therefore applies it a second time.
+
+    A ``bool`` is refused for both, and a ``full_scale_volts`` that is neither a real
+    number nor a numeric text (a list, a complex number, any other object) raises
+    ``TypeError`` that names it. Like the legacy ``Save``, the value goes through
+    ``float()``, so a numeric text such as ``"2"`` is accepted as 2 V.
 
     Args:
         target: Path or binary stream.
         waveform: A ``Waveform`` or ``MultiChannelWaveform``, or a subclass.
-        scale: The ``ScalingFactor`` in volts, or ``None`` for the metadata value.
+        scale: The ``ScalingFactor`` in volts for samples that are written
+            unchanged, or ``None`` for the metadata value with the samples stored
+            relative to it.
         legacy_block_layout: Store multichannel data channel after channel, as
             RsWaveform <= 0.5 did. Readers of the specification expect the
             time-interleaved default; use this only for 0.5.x tooling.
@@ -239,27 +267,71 @@ def encode(
 
     Raises:
         TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiChannelWaveform``,
-            or if ``scale`` or ``full_scale_volts`` is a ``bool``.
+            if ``scale`` or ``full_scale_volts`` is a ``bool``, or if
+            ``full_scale_volts`` is neither a real number nor a numeric text.
         ValueError: If the scale or ``full_scale_volts`` is not a positive, finite
-            number, if the channels differ in length, if a text holds characters that
-            XML 1.0 cannot store, or if the metadata mapping finds a conflict (see
-            ``meta_to_legacy``).
+            number, if ``full_scale_volts`` is 0 or infinite at the precision of the
+            samples, if finite samples divided by it overflow, if the channels
+            differ in length, if a text holds characters that XML 1.0 cannot store,
+            or if the metadata mapping finds a conflict (see ``meta_to_legacy``).
+
+    Warns:
+        UserWarning: Without ``scale``, finite nonzero values divided by
+            ``full_scale_volts`` were too small for the stored type and are stored
+            as 0. The message names the factor, the count and the type. It points
+            at the caller and comes before anything is written.
     """
     ADAPTER.check_accepts(waveform)
     view = legacy_view(_written_keys_only(waveform))
     declared = view.storages[0].meta.get("scalingfactor")
     _refuse_bool("full_scale_volts", declared)
     _refuse_bool("scale", scale)
+    from_meta = scale is None
     if scale is None:
         scale = 1 if declared is None else declared
-    factor = _scaling_factor_text(scale)
+    if from_meta and np.iscomplexobj(scale):
+        raise TypeError(_not_a_real_number(scale))
+    try:
+        factor = _scaling_factor_text(scale)
+    except TypeError as exc:
+        if not from_meta:
+            raise
+        raise TypeError(_not_a_real_number(scale)) from exc
+    except ValueError as exc:
+        if not from_meta:
+            raise
+        raise ValueError(
+            f"full_scale_volts must be a positive, finite number, got {scale!r}"
+        ) from exc
+    # The legacy savers always pass ``scale``: their samples must stay unchanged.
+    divisor = float(scale) if from_meta else 1.0
     _write_archive(
         target,
         view,
         legacy_block_layout,
         factor,
         Save() if _saver is None else _saver,
+        divisor,
     )
+
+
+def divides_by_more_than_one(waveform: Waveform | MultiChannelWaveform) -> bool:
+    """Return whether ``encode`` without ``scale`` divides the samples by more than 1.
+
+    Only such a save can store finite nonzero values as 0 and warn. The factor is
+    read as ``encode`` reads it; a value that ``encode`` refuses gives ``False``.
+    """
+    declared = (
+        legacy_view(_written_keys_only(waveform)).storages[0].meta.get("scalingfactor")
+    )
+    if declared is None or isinstance(declared, (bool, np.bool_)):
+        return False
+    if np.iscomplexobj(declared):
+        return False
+    try:
+        return float(declared) > 1
+    except (TypeError, ValueError):
+        return False
 
 
 def check_load_options(
@@ -349,6 +421,13 @@ def _check_position(name: str, samples: int | None, sample_bytes: int) -> None:
     """
     if samples is not None and samples * sample_bytes > sys.maxsize:
         raise ValueError(f"{name} {samples} is too large for a file position")
+
+
+def _not_a_real_number(value: object) -> str:
+    return (
+        "full_scale_volts must be a real number or a numeric text, "
+        f"not {type(value).__name__}"
+    )
 
 
 def _refuse_bool(name: str, value: object) -> None:
@@ -452,10 +531,28 @@ def _decode_samples(
     return result
 
 
+class _Zeroed(typing.NamedTuple):
+    """The finite nonzero values that an encode stored as 0, and the type they left."""
+
+    count: int
+    dtype: str
+
+
 def _encode_channels(
-    data: ParentStorage, wire: str, legacy_block_layout: bool
-) -> bytes:
-    """Encode the channels time-interleaved, or block by block if legacy."""
+    data: ParentStorage, wire: str, legacy_block_layout: bool, divisor: float = 1.0
+) -> tuple[bytes, _Zeroed]:
+    """Encode the channels time-interleaved, or block by block if legacy.
+
+    The samples are divided by ``divisor`` at their own precision, the inverse of the
+    multiplication in ``_decode_samples``, so a decoded waveform encodes to samples
+    that decode to the same values again, within the precision of the stored samples.
+    Also returns the finite nonzero values that the division stored as 0 (see
+    ``_zeroed``).
+
+    Raises:
+        ValueError: If ``divisor`` is 0 or infinite at the precision of the samples,
+            or if the division makes a finite value infinite.
+    """
     # The channels have the same length: a ``MultiChannelWaveform`` requires it.
     channels = [np.asarray(s.data) for s in data.storages]
     if legacy_block_layout:
@@ -464,7 +561,102 @@ def _encode_channels(
         ordered = np.stack(channels, axis=1)
     else:
         ordered = channels[0]
-    return encode_float_iq(ordered.reshape(-1), wire).tobytes()
+    if divisor == 1:
+        return encode_float_iq(ordered.reshape(-1), wire).tobytes(), _Zeroed(0, "")
+    real = _checked_divisor(divisor, ordered.real.dtype)
+    # Part by part: a complex division by a real number is not the exact inverse.
+    scaled = np.empty_like(ordered)
+    with np.errstate(over="ignore"):
+        scaled.real = ordered.real / real
+        scaled.imag = ordered.imag / real
+        encoded = encode_float_iq(scaled.reshape(-1), wire)
+    if not np.isfinite(encoded).all() and _non_finite(encoded) != (
+        _non_finite(ordered.real) + _non_finite(ordered.imag)
+    ):
+        # Division and cast keep a value that is not finite as it is, so equal
+        # counts mean that no finite value was lost.
+        _check_no_overflow(scaled, encoded, ordered, divisor, wire)
+        # Values too large for ``wire`` even undivided overflow as without a factor.
+        encoded = encode_float_iq(scaled.reshape(-1), wire)
+    # Only a division by more than 1 makes a value smaller.
+    zeroed = _zeroed(ordered, encoded, wire) if divisor > 1 else _Zeroed(0, "")
+    return encoded.tobytes(), zeroed
+
+
+def _checked_divisor(divisor: float, sample: np.dtype) -> np.floating:
+    """Return ``divisor`` at the precision of the samples.
+
+    Raises:
+        ValueError: If ``divisor`` is 0 or infinite as ``sample``: the samples
+            cannot be divided by it.
+    """
+    with np.errstate(over="ignore"):
+        value = sample.type(divisor)
+    if value == 0 or not np.isfinite(value):
+        raise ValueError(
+            f"full_scale_volts {divisor!r} does not fit {sample.name}, the type of the "
+            f"samples: it would be {'0' if value == 0 else 'infinite'}"
+        )
+    return value
+
+
+def _zeroed(ordered: np.ndarray, encoded: np.ndarray, wire: str) -> _Zeroed:
+    """Return the finite nonzero values that the division stored as 0.
+
+    A value that is 0 in ``wire`` even undivided is left out, as it is stored as 0
+    without a factor too. The type is the narrower of the samples and ``wire``, the
+    one in which such a value becomes 0.
+    """
+    sample, stored = ordered.real.dtype, np.dtype(wire)
+    narrower = sample if sample.itemsize < stored.itemsize else stored
+    # Division and cast keep 0 as 0, so equal counts mean that no value became 0.
+    nonzero = np.count_nonzero(ordered.real) + np.count_nonzero(ordered.imag)
+    if nonzero == np.count_nonzero(encoded):
+        return _Zeroed(0, narrower.name)
+    with np.errstate(over="ignore"):
+        undivided = encode_float_iq(ordered.reshape(-1), wire)
+    count = int(np.count_nonzero((undivided != 0) & (encoded == 0)))
+    return _Zeroed(count, narrower.name)
+
+
+def _non_finite(values: np.ndarray) -> int:
+    return values.size - int(np.count_nonzero(np.isfinite(values)))
+
+
+def _check_no_overflow(
+    scaled: np.ndarray,
+    encoded: np.ndarray,
+    ordered: np.ndarray,
+    divisor: float,
+    wire: str,
+) -> None:
+    """Raise `ValueError` if the division made a finite value infinite.
+
+    The message names the type in which the value overflowed: that of the samples
+    if the division overflowed, else ``wire``. A value that is not finite before the
+    division, or that does not fit ``wire`` even undivided, is left as it is.
+    """
+    in_division = np.isfinite(_parts(ordered)) & ~np.isfinite(_parts(scaled))
+    if in_division.any():
+        _raise_overflow(divisor, ordered.real.dtype, in_division)
+    with np.errstate(over="ignore"):
+        undivided = encode_float_iq(ordered.reshape(-1), wire)
+    in_cast = np.isfinite(undivided) & ~np.isfinite(encoded)
+    if in_cast.any():
+        _raise_overflow(divisor, np.dtype(wire), in_cast)
+
+
+def _parts(samples: np.ndarray) -> np.ndarray:
+    """Return the real and imaginary parts of ``samples`` interleaved."""
+    return np.ascontiguousarray(samples).reshape(-1).view(samples.real.dtype)
+
+
+def _raise_overflow(divisor: float, dtype: np.dtype, lost: np.ndarray) -> None:
+    raise ValueError(
+        f"samples divided by full_scale_volts {divisor!r} do not fit {dtype.name}: "
+        f"{int(np.count_nonzero(lost))} finite values would become infinite; use a "
+        "larger full_scale_volts"
+    )
 
 
 def _write_archive(
@@ -473,10 +665,14 @@ def _write_archive(
     legacy_block_layout: bool,
     factor: str,
     saver: Save,
+    divisor: float = 1.0,
 ) -> None:
     """Assemble the archive in memory and write it: binary member, then XML member.
 
-    The XML comes from the ``_build_xml`` helper of ``saver``, the legacy saver.
+    The XML comes from the ``_build_xml`` helper of ``saver``, the legacy saver. The
+    samples are stored divided by ``divisor`` (see ``_encode_channels``). Finite
+    nonzero values that the division stores as 0 are reported before anything is
+    written (see ``report_zeroed``); the caller of ``encode`` is the location.
     """
     data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
     if data_type not in _FLOAT_TYPES:
@@ -488,7 +684,14 @@ def _write_archive(
         stem = "data"
     binary_name = f"{stem}.complex.{channels}ch.{data_type}"
     xml_name = f"{stem}.xml"
-    binary = _encode_channels(data, _FLOAT_TYPES[data_type], legacy_block_layout)
+    binary, zeroed = _encode_channels(
+        data, _FLOAT_TYPES[data_type], legacy_block_layout, divisor
+    )
+    if zeroed.count:
+        # This function, ``encode`` and its caller.
+        report_zeroed(
+            divisor, zeroed.dtype, zeroed.count, logical_stacklevel(4, skip=1)
+        )
     xml = saver._build_xml(data, data_type, binary_name, factor)
     warn_default_clock([data.storages[0].meta.get("clock")])
     date = data.storages[0].meta.get("date")

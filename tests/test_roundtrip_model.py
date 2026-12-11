@@ -455,7 +455,7 @@ def test_a_float32_clock_comes_back_equal_through_npz_and_iqtar(seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS, ids=lambda seed: f"seed{seed}")
-def test_the_full_scale_of_an_iqtar_file_scales_the_next_load(seed):
+def test_the_full_scale_of_an_iqtar_file_comes_back_with_the_samples(seed):
     rng = np.random.default_rng(seed)
     factor = float(rng.choice([0.25, 0.5, 2.0]))
     original = Waveform(samples(rng, 20), 1e6, meta_of({"full_scale_volts": factor}))
@@ -463,12 +463,13 @@ def test_the_full_scale_of_an_iqtar_file_scales_the_next_load(seed):
     unity = io.BytesIO()
     save(original, unity, format="iqtar", scale=1)
     unity.seek(0)
-    scaled = load(_stream(original, "iqtar"), format="iqtar")
+    kept = load(_stream(original, "iqtar"), format="iqtar")
     unscaled = load(unity, format="iqtar")
 
-    assert isinstance(scaled, Waveform) and isinstance(unscaled, Waveform)
-    assert scaled.meta["full_scale_volts"] == factor
-    np.testing.assert_allclose(scaled.iq, original.iq * factor, rtol=1e-6, atol=1e-7)
+    assert isinstance(kept, Waveform) and isinstance(unscaled, Waveform)
+    assert kept.meta["full_scale_volts"] == factor
+    np.testing.assert_array_equal(kept.iq, original.iq)
+    assert unscaled.meta["full_scale_volts"] == 1.0
     np.testing.assert_array_equal(unscaled.iq, original.iq)
 
 
