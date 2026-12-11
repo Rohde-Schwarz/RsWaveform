@@ -19,6 +19,12 @@ FULL_SCALE = 32767
 _INT16_MIN = np.iinfo(np.int16).min
 _INT16_MAX = np.iinfo(np.int16).max
 _REAL_FOR = {np.dtype(np.complex64): np.float32, np.dtype(np.complex128): np.float64}
+# Moves the clip limits toward zero for the search of candidates, by far more than the
+# rounding of a limit to float32.
+_INSIDE = 1 - 1e-3
+# Number of values whose masks the clipping report builds at once. Reporting in
+# chunks keeps its temporaries bounded when most values are clipped.
+_REPORT_CHUNK = 8192
 
 Rounding = typing.Literal["half_away", "half_up", "half_even"]
 
@@ -214,16 +220,32 @@ def encode_int16_iq(
         samples = samples.astype(np.complex128)
     real_type = _REAL_FOR[samples.dtype]
     flat = np.ascontiguousarray(samples).view(real_type)
+    factor = float(scale)
     # Scale in float64 so that the rounding ties are decided on the exact product.
-    scaled = flat.astype(np.float64) * float(scale)
-    if not np.isfinite(scaled).all():
+    scaled = flat.astype(np.float64) * factor
+    low, high = _scaled_extremes(flat, factor)
+    if not (math.isfinite(low) and math.isfinite(high)):
         raise ValueError("samples must be finite")
     # Only a value beyond the limits can be clipped by the rounding; keep the
-    # unrounded values then, for the peak of the report.
-    beyond = scaled.size > 0 and (
-        np.max(scaled) > _INT16_MAX or np.min(scaled) < _INT16_MIN
-    )
-    unrounded = scaled.copy() if beyond else None
+    # positions and the unrounded values of those, for the report. The positions
+    # are flat (C order) positions in ``flat``, so a multidimensional ``scaled``
+    # is read through its flat view at them. ``ravel`` is a view of the contiguous
+    # ``scaled`` (``flat`` comes from ``ascontiguousarray``), so this makes no
+    # copy of the samples. When more than half of the values may clip, the
+    # positions and their values cost more than one copy of all values, so keep
+    # that copy instead and drop the positions before the rounding allocates.
+    candidates = None
+    unrounded = None
+    full_report = False
+    if high > _INT16_MAX or low < _INT16_MIN:
+        found = _clip_candidates(flat, factor)
+        if found.size * 2 > flat.size:
+            unrounded = scaled.copy()
+            full_report = True
+            del found
+        else:
+            candidates = found
+            unrounded = scaled.ravel()[candidates]
     if rounding == "half_even":
         np.rint(scaled, out=scaled)
     elif rounding == "half_up":
@@ -236,24 +258,88 @@ def encode_int16_iq(
     else:
         raise ValueError(f"unknown rounding mode {rounding!r}")
     if unrounded is not None:
-        _report_clipping(scaled, unrounded, stacklevel + 1)
+        if full_report:
+            _report_clipping(scaled.ravel(), unrounded.ravel(), None, stacklevel + 1)
+        else:
+            _report_clipping(scaled.ravel(), unrounded, candidates, stacklevel + 1)
     np.clip(scaled, _INT16_MIN, _INT16_MAX, out=scaled)
     return scaled.astype("<i2")
 
 
+def _scaled_extremes(flat: np.ndarray, factor: float) -> tuple[float, float]:
+    """Return the lowest and the highest value of ``flat * factor`` in float64.
+
+    The product is monotonic in the value, so the extremes of ``flat`` give the
+    extremes of the product exactly, from a pass over ``flat``, which is half the
+    size of the float64 product for complex64 samples. A NaN in ``flat`` or in
+    ``factor`` gives NaN, and every non-finite product shows up in the result, so
+    the result is finite exactly when every product is. An empty ``flat`` gives zeros.
+    """
+    if not flat.size:
+        return 0.0, 0.0
+    first = float(np.min(flat)) * factor
+    second = float(np.max(flat)) * factor
+    if math.isnan(first) or math.isnan(second):
+        return math.nan, math.nan
+    return min(first, second), max(first, second)
+
+
+def _clip_candidates(flat: np.ndarray, factor: float) -> np.ndarray:
+    """Return the positions in ``flat`` whose product with ``factor`` may clip.
+
+    The search compares ``flat`` itself with limits that lie a little inside
+    the exact ones, so it finds every value beyond the int16 range and maybe a few
+    close to it; :func:`_report_clipping` decides on the rounded codes. Call it only
+    when a product lies beyond the range, so that ``factor`` is finite and not zero.
+    """
+    largest = float(np.finfo(flat.dtype).max)
+    lower, upper = sorted((_INT16_MIN / factor, _INT16_MAX / factor))
+    lower = max(lower * _INSIDE, -largest)
+    upper = min(upper * _INSIDE, largest)
+    return np.flatnonzero((flat < lower) | (flat > upper))
+
+
+def _report_pairs(
+    rounded: np.ndarray, unrounded: np.ndarray, candidates: np.ndarray | None
+) -> typing.Generator[tuple[np.ndarray, np.ndarray], None, None]:
+    """Yield aligned ``(rounded, unrounded)`` chunks in C order.
+
+    With ``candidates``, ``rounded`` is every value in flat order and
+    ``unrounded`` holds the values at the candidates, in candidate order. Without
+    candidates, both hold every value in flat order.
+    """
+    if candidates is None:
+        for start in range(0, rounded.size, _REPORT_CHUNK):
+            stop = start + _REPORT_CHUNK
+            yield rounded[start:stop], unrounded[start:stop]
+    else:
+        for start in range(0, candidates.size, _REPORT_CHUNK):
+            stop = start + _REPORT_CHUNK
+            yield rounded[candidates[start:stop]], unrounded[start:stop]
+
+
 def _report_clipping(
-    rounded: np.ndarray, unrounded: np.ndarray, stacklevel: int
+    rounded: np.ndarray,
+    unrounded: np.ndarray,
+    candidates: np.ndarray | None,
+    stacklevel: int,
 ) -> None:
     """Hand the clipped values to the collector, or warn if there is none.
 
     ``rounded`` holds the codes before the clip and ``unrounded`` the same values
-    before the rounding. ``stacklevel`` counts from this function.
+    before the rounding, both in flat (C order); see :func:`_report_pairs` for how
+    ``candidates`` selects the values. ``stacklevel`` counts from this function.
     """
-    outside = (rounded > _INT16_MAX) | (rounded < _INT16_MIN)
-    values = int(np.count_nonzero(outside))
+    values = 0
+    peak = 0.0
+    for rounded_chunk, unrounded_chunk in _report_pairs(rounded, unrounded, candidates):
+        outside = (rounded_chunk > _INT16_MAX) | (rounded_chunk < _INT16_MIN)
+        values += int(np.count_nonzero(outside))
+        clipped = unrounded_chunk[outside]
+        if clipped.size:
+            peak = max(peak, float(np.abs(clipped).max()) / FULL_SCALE)
     if not values:
         return
-    peak = float(np.abs(unrounded[outside]).max()) / FULL_SCALE
     sink = _sink.get()
     if sink is not None:
         sink.add(values, peak)

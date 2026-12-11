@@ -7,10 +7,12 @@ count is of values, with the I and the Q value of a sample counted separately.
 
 from __future__ import annotations
 
+import gc
 import io
 import subprocess
 import sys
 import textwrap
+import tracemalloc
 import warnings
 from pathlib import Path
 
@@ -22,7 +24,7 @@ from RsWaveform import WaveformItem, errors, wv
 from RsWaveform.conversion import convert, iqtar2wv, iqw2wv
 from RsWaveform.errors import ClippingWarning
 from RsWaveform.formats import encode_int16_iq
-from RsWaveform.formats.int16_iq import ClipSummary, Rounding
+from RsWaveform.formats.int16_iq import ClipSummary, Rounding, collect_clipping
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.wv import _model
 
@@ -250,6 +252,261 @@ def test_the_warning_class_is_a_user_warning_that_the_root_exports():
 def test_a_direct_call_of_the_encoder_points_at_its_caller():
     (warning,) = clipping_from(lambda: encode_int16_iq(LOUD))
     assert where(warning) == THIS_FILE
+
+
+# -- multidimensional inputs -------------------------------------------------------
+# The encoder searches for values beyond the range by their flat (C order) position,
+# so the report must read the scaled values at those flat positions for every shape,
+# not at rows of the first axis. The reference below applies the rule to every value.
+
+
+def reference_encode(samples, scale=32767.0, rounding="half_away"):
+    """Return the codes, the clipped count and the peak of the rule on every value."""
+    array = np.asarray(samples)
+    if not np.iscomplexobj(array):
+        array = array.astype(np.complex128)
+    if array.dtype not in (np.dtype(np.complex64), np.dtype(np.complex128)):
+        array = array.astype(np.complex128)
+    real_type = np.float32 if array.dtype == np.complex64 else np.float64
+    flat = np.ascontiguousarray(array).view(real_type)
+    scaled = flat.astype(np.float64) * scale
+    rounded = rounded_codes(scaled, rounding)
+    outside = (rounded > 32767) | (rounded < -32768)
+    count = int(np.count_nonzero(outside))
+    peak = float(np.abs(scaled[outside]).max()) / 32767 if count else 0.0
+    codes = np.clip(rounded, -32768, 32767).astype("<i2")
+    return codes, count, peak
+
+
+def encode_and_warnings(samples, scale=32767.0, rounding="half_away"):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        codes = encode_int16_iq(samples, scale, rounding)
+    clipping = [w for w in caught if issubclass(w.category, ClippingWarning)]
+    return codes, clipping
+
+
+def assert_matches_reference(samples, scale=32767.0, rounding="half_away"):
+    codes, clipping = encode_and_warnings(samples, scale, rounding)
+    expected_codes, count, peak = reference_encode(samples, scale, rounding)
+    np.testing.assert_array_equal(codes, expected_codes)
+    if count == 0:
+        assert clipping == []
+        return
+    (warning,) = clipping
+    summary = ClipSummary()
+    summary.add(count, peak)
+    assert str(warning.message) == summary.message()
+    assert where(warning) == THIS_FILE
+
+
+def loud_3d():
+    samples = np.full((2, 2, 2), 0.1 + 0.1j, dtype=np.complex128)
+    samples[1, 1, 1] = -4.0 + 0.5j
+    samples[0, 0, 1] = 0.1 + 3.0j
+    return samples
+
+
+def sliced_2d():
+    base = np.zeros((4, 4), dtype=np.complex128)
+    base[::2, ::2] = np.array([[2.0, 0.1], [-3.0, 0.2]])
+    return base[::2, ::2]
+
+
+def sliced_3d():
+    base = np.full((4, 2, 2), 0.1 + 0.1j, dtype=np.complex128)
+    view = base[::2]
+    view[1, 1, 1] = -4.0 + 0.5j
+    view[0, 0, 1] = 0.1 + 3.0j
+    return view
+
+
+ND_CASES = [
+    ("2d real", lambda: np.array([[2.0, 0.1], [-3.0, 0.2]])),
+    (
+        "2d complex64",
+        lambda: np.array([[2.0 + 0.1j, 0.1], [-3.0 + 0.2j, 0.1]], dtype=np.complex64),
+    ),
+    ("3d", loud_3d),
+    ("1n", lambda: np.array([[0.1, 0.1 + 2.0j, 0.1]], dtype=np.complex128)),
+    ("n1 loud first", lambda: np.array([[0.1 + 5j], [0.1], [0.1], [0.1]])),
+    ("n1 loud last", lambda: np.array([[0.1], [0.1], [0.1], [-6.0 + 0.1j]])),
+    (
+        "fortran 2d",
+        lambda: np.asfortranarray(
+            np.array([[2.0, 0.1], [-3.0, 0.2]], dtype=np.complex128)
+        ),
+    ),
+    ("sliced 2d", sliced_2d),
+    ("sliced 3d", sliced_3d),
+    ("0d complex", lambda: np.array(2.0 + 0j)),
+    ("0d real", lambda: np.array(-3.0)),
+    ("quiet 2d", lambda: np.array([[0.1, 0.2], [0.3, 0.4]])),
+    ("all clipped 2d", lambda: np.full((2, 3), 2.0 - 2.0j, dtype=np.complex128)),
+    ("empty 2d", lambda: np.empty((0, 3), dtype=np.complex128)),
+]
+
+
+@pytest.mark.parametrize(
+    ("label", "make"), ND_CASES, ids=[label for label, _ in ND_CASES]
+)
+def test_multidimensional_inputs_match_the_rule(label, make):
+    assert_matches_reference(make())
+
+
+@pytest.mark.parametrize("rounding", ROUNDINGS)
+@pytest.mark.parametrize("scale", [32767.0, 1.0, -32767.0])
+def test_multidimensional_inputs_match_the_rule_for_scales_and_roundings(
+    scale, rounding
+):
+    assert_matches_reference(np.array([[2.0, 0.1], [-3.0, 0.2]]), scale, rounding)
+    assert_matches_reference(loud_3d(), scale, rounding)
+    boundary = np.array([[32767.6, -32768.6], [0.0, 32767.5]], dtype=np.complex128)
+    if scale == 1.0:
+        assert_matches_reference(boundary, scale, rounding)
+
+
+def test_many_clipped_multidimensional_values_match_the_rule():
+    # More candidates than one report chunk, but fewer than half of the values.
+    samples = np.full((200, 100), 0.1 + 0.1j, dtype=np.complex128)
+    samples.reshape(-1)[:9000] = 2.0 - 2.0j
+    assert_matches_reference(samples)
+    # Every value clipped: the report takes the copy of all values instead.
+    assert_matches_reference(np.full((200, 100), 2.0 - 2.0j, dtype=np.complex128))
+
+
+# -- the check against the rule on every value, and its cost ---------------------------
+
+
+def rounded_codes(scaled: np.ndarray, rounding: Rounding) -> np.ndarray:
+    """Round float64 codes as the encoder does, without the clip."""
+    if rounding == "half_even":
+        return np.rint(scaled)
+    if rounding == "half_up":
+        base = np.floor(scaled)
+        return base + ((scaled - base) >= 0.5)
+    base = np.trunc(scaled)
+    return base + np.copysign((np.abs(scaled - base) >= 0.5).astype(float), scaled)
+
+
+def clipped_by_the_rule(
+    samples: np.ndarray, scale: float, rounding: Rounding
+) -> tuple[int, float]:
+    """Return the count and the peak that the rule gives, from every value."""
+    flat = samples.astype(np.complex128).view(np.float64)
+    if samples.dtype == np.complex64:
+        flat = samples.view(np.float32).astype(np.float64)
+    scaled = flat * scale
+    codes = rounded_codes(scaled, rounding)
+    outside = (codes > 32767) | (codes < -32768)
+    if not outside.any():
+        return 0, 0.0
+    return int(outside.sum()), float(np.abs(scaled[outside]).max()) / 32767
+
+
+def clipped_by_the_encoder(
+    samples: np.ndarray, scale: float, rounding: Rounding
+) -> tuple[int, float]:
+    summary = ClipSummary()
+    with collect_clipping(summary):
+        encode_int16_iq(samples, scale, rounding)
+    return summary.values, summary.peak
+
+
+def near_the_limits(scale: float, dtype: type) -> np.ndarray:
+    """Values a few float steps around each limit and around the rounding ties."""
+    edges = [32767.0, 32767.5, 32768.0, -32768.0, -32768.5, -32769.0]
+    real = np.float32 if dtype == np.complex64 else np.float64
+    values = []
+    for edge in edges:
+        center = real(edge / scale)
+        for steps in range(-3, 4):
+            value = center
+            direction = real(np.inf) if steps > 0 else real(-np.inf)
+            for _ in range(abs(steps)):
+                value = np.nextafter(value, direction)
+            values.append(value)
+    reals = np.array(values, dtype=real)
+    return (reals + 1j * reals[::-1]).astype(dtype)
+
+
+@pytest.mark.parametrize("rounding", ROUNDINGS)
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize("scale", [32767.0, 32768.0, 1.0, 12345.678, -32767.0])
+def test_the_check_finds_what_the_rule_finds_on_every_value(rounding, dtype, scale):
+    rng = np.random.default_rng(7)
+    noise = (rng.standard_normal(4000) + 1j * rng.standard_normal(4000)) * 0.4
+    samples = np.concatenate(
+        [(noise * (32767.0 / abs(scale))).astype(dtype), near_the_limits(scale, dtype)]
+    )
+    expected = clipped_by_the_rule(samples, scale, rounding)
+    assert expected[0] > 0
+    assert clipped_by_the_encoder(samples, scale, rounding) == expected
+
+
+@pytest.mark.parametrize("rounding", ROUNDINGS)
+def test_the_check_finds_what_the_rule_finds_for_real_samples(rounding):
+    samples = np.array([32767.4, 32767.5, 32767.6, -32768.5, -32768.6, 1e9, -1e9])
+    expected = clipped_by_the_rule(samples.astype(np.complex128), 1.0, rounding)
+    assert clipped_by_the_encoder(samples, 1.0, rounding) == expected
+
+
+@pytest.mark.parametrize(
+    ("samples", "scale"),
+    [
+        (np.array([0.1 + 0j, np.nan + 0j], dtype=np.complex64), 32767.0),
+        (np.array([0.1 + 0j, 0.2 + 1j * np.nan], dtype=np.complex64), 32767.0),
+        (np.array([np.inf + 0j, 0.1 + 0j], dtype=np.complex64), 32767.0),
+        (np.array([0.1 - 1j * np.inf], dtype=np.complex128), 32767.0),
+        (np.array([1e308 + 0j, 0.1 + 0j], dtype=np.complex128), 32767.0),
+        (np.array([0.1 - 1e308j], dtype=np.complex128), -32767.0),
+        (np.array([0.1 + 0.2j], dtype=np.complex64), float("nan")),
+        (np.array([0j, 0j], dtype=np.complex64), float("inf")),
+        (np.array([0j, 0.5 + 0j], dtype=np.complex64), float("inf")),
+    ],
+)
+def test_every_non_finite_code_is_refused(samples, scale):
+    with (
+        np.errstate(over="ignore", invalid="ignore"),
+        pytest.raises(ValueError, match="finite"),
+    ):
+        encode_int16_iq(samples, scale)
+
+
+@pytest.mark.parametrize(
+    ("samples", "scale"),
+    [
+        (np.array([3e38 + 0j, -3e38 + 0j], dtype=np.complex64), 0.0),
+        (np.array([3e38 + 1e-30j], dtype=np.complex64), 1e-300),
+        (np.array([1e300 + 0j], dtype=np.complex128), 1e-300),
+    ],
+)
+def test_finite_codes_are_accepted_whatever_the_scale(samples, scale):
+    assert silent(lambda: encode_int16_iq(samples, scale)).size == 2 * samples.size
+
+
+def peak_bytes(call) -> int:
+    gc.collect()
+    tracemalloc.start()
+    try:
+        call()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_a_clipping_encode_needs_no_more_memory_than_a_clean_one(dtype):
+    rng = np.random.default_rng(3)
+    clean = np.clip(rng.standard_normal(500_000), -0.9, 0.9).astype(dtype)
+    loud = clean.copy()
+    loud[::997] = 1.5 - 1.5j
+    for samples in (clean, loud):
+        clipped_by_the_encoder(samples, 32767.0, "half_away")  # warm-up
+    clean_peak = peak_bytes(lambda: clipped_by_the_encoder(clean, 32767.0, "half_away"))
+    loud_peak = peak_bytes(lambda: clipped_by_the_encoder(loud, 32767.0, "half_away"))
+    # A copy of the scaled values would add 8 MB, about 25 percent here.
+    assert loud_peak <= clean_peak * 1.03 + 64 * 1024
 
 
 # -- every public path warns once, at the caller ---------------------------------------
