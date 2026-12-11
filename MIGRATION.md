@@ -177,9 +177,12 @@ A `Waveform` needs a clock that is a finite number above zero. A file that store
 another clock does not load through `RsWaveform.load`: a wv file with `CLOCK:0` raises
 `WvParseError`. The legacy loaders still accept such files.
 
-A file or stream that the decoder cannot read (empty, damaged, or another format)
-raises `WaveformFileError` (`WvParseError` for wv). Both are an `RsWaveformError` and
-a `ValueError`.
+A file or stream that the decoder cannot read raises an `RsWaveformError` that is also
+a `ValueError`. An empty or damaged wv file raises `WvParseError`. An empty or damaged
+iq.tar or npz file, or one of another format, raises `WaveformFileError` (iq.tar can also
+raise `IqTarParseError`). iqw has no header, so an empty iqw file loads as a waveform
+with 0 samples, and other bytes load as samples (pairs of float32) when their size
+fits. A size that does not fit raises `WaveformFileError`.
 
 ## Save
 
@@ -236,8 +239,11 @@ print(RsWaveform.load(buffer, format="npz") == w)
 True
 ```
 
-An iq.tar save needs a stream that can seek. To save to a pipe or a socket, write to an
-`io.BytesIO` first and send its bytes.
+An iq.tar save needs a stream with a `tell()` method. It does not need to seek, and a
+stream without `tell()` raises `AttributeError`. To save to a pipe or a socket, write to an
+`io.BytesIO` first and send its bytes. Loading iq.tar and npz files needs a stream that
+can seek (`io.UnsupportedOperation` otherwise); wv and iqw files load from any readable
+stream.
 
 ## Multi-segment and multi-channel files
 
@@ -446,8 +452,9 @@ The legacy classes are unchanged: their `Meta` still holds the key `clock`.
 `read_many` and `write_many` take model objects.
 
 - `read_many(paths, as_type=...)` returns model objects. A model type loads every file
-  as that type. `"auto"` or `None` gives what each file holds, as `load` does. Without
-  `as_type` the result is a list of `ParentStorage` objects, as in 0.6.
+  as that type. `"auto"` or an explicit `None` gives what each file holds, as `load` does.
+  If you leave `as_type` out, the result is a list of `ParentStorage` objects, as in 0.6.
+  Leaving it out is not the same as passing `as_type=None`.
 - `write_many` accepts `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform`
   items. They can be mixed with `WaveformItem`, `ParentStorage` and the legacy classes
   in one call. A model object is written as a single `save` writes it.
@@ -620,8 +627,10 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
   `save(w, scale=w.meta["full_scale_volts"])` writes the samples unchanged and applies
   the factor a second time on the next load. A `full_scale_volts` that is 0 or infinite
   at the precision of the samples (such as one above the float32 maximum for `complex64`),
-  or that makes a finite sample overflow, raises `ValueError`; one that is neither a
-  real number nor a numeric text raises `TypeError`. Finite nonzero samples that the
+  or that makes a finite sample overflow, raises `ValueError`. So does a text that is
+  not a number, such as `"abc"`, and a number that is not positive and finite. A `bool`,
+  a complex number, a list, a tuple, a dict or an array that is not 0-d raises
+  `TypeError`. `None` means not set, and the factor is 1. Finite nonzero samples that the
   division makes too small for the stored type are stored as 0, with a `UserWarning`
   before anything is written.
 - iqw and npz store neither. They ignore `gain` and `scale` and warn.
@@ -705,7 +714,7 @@ the 0.7 line.
 What the warning does:
 
 - It is issued once per name and process. It points at the line that reads the name and
-  names the replacement.
+  names the replacement. The exception is `IntegerIndexedProperty`, see below.
 - It fires when your source reads the name as an attribute: `RsWaveform.Storage`,
   `from RsWaveform import Storage`, `from RsWaveform.storage import Storage`.
 - It stays silent for `import RsWaveform`, `import RsWaveform.legacy`, `getattr`,
@@ -761,7 +770,8 @@ column is what to use in new code, where the model has an equivalent.
 | `RsWaveform._KNOWN_META_KEYS` | `RsWaveform.legacy.rswaveform._KNOWN_META_KEYS` | |
 
 `RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. It warns on every
-read, not once. The three constants are removed in 1.0 without an alias. Assigning to
+read, not once, and one `from RsWaveform import IntegerIndexedProperty` can emit the
+warning twice. The three constants are removed in 1.0 without an alias. Assigning to
 `RsWaveform._KNOWN_META_KEYS` still changes the spelling check of the legacy classes.
 
 The old modules are aliases of the modules in `RsWaveform.legacy`. Importing them is

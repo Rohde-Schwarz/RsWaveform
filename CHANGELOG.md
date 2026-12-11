@@ -167,10 +167,13 @@
   cannot hold the requested type raises `TypeError`. `load`, `save`, `Waveform`,
   `MultiSegmentWaveform`, `MultiChannelWaveform` and `WaveformLike` are in
   `RsWaveform.__all__`; the metadata types stay internal. `WaveformLike` has a `save`
-  method. A file or stream that the decoder of the format cannot read
-  (empty, damaged or another format) raises the new `WaveformFileError`, a
-  `RsWaveformError` and `ValueError` that names the format and the path and chains the
-  original error; `WvParseError` and `IqTarParseError` still pass through. The root
+  method. A damaged file or stream that the decoder of the format cannot read (or one of
+  another format) raises the new `WaveformFileError`, a `RsWaveformError` and
+  `ValueError` that names the format and the path and chains the original error;
+  `WvParseError` and `IqTarParseError` still pass through, and an empty wv file raises
+  `WvParseError`. An iqw file has no header: an empty file loads as a waveform with 0
+  samples, other bytes load as samples when their size fits, and a size that does not
+  fit raises `WaveformFileError`. The root
   name `RsWaveform.io` stays the standard library module, as in 0.6.0, and the
   implementation module is private (`RsWaveform._io`); `load` and `save` report
   `RsWaveform` as their module. `from RsWaveform import *` now binds `load` and `save`,

@@ -247,10 +247,12 @@ def encode(
       ``scale=1`` writes the samples as they are with a factor of 1. Passing the
       loaded ``full_scale_volts`` as ``scale`` therefore applies it a second time.
 
-    A ``bool`` is refused for both, and a ``full_scale_volts`` that is neither a real
-    number nor a numeric text (a list, a complex number, any other object) raises
-    ``TypeError`` that names it. Like the legacy ``Save``, the value goes through
-    ``float()``, so a numeric text such as ``"2"`` is accepted as 2 V.
+    A ``bool`` is refused for both with ``TypeError``. Like the legacy ``Save``, the
+    value goes through ``float()``, so a numeric text such as ``"2"`` is accepted as
+    2 V, and ``None`` means not set (a factor of 1). A text that is not a number raises
+    ``ValueError``. Any other object that is not a real number (a complex number, a
+    list, a tuple, a dict, an array that is not 0-d) raises ``TypeError`` that names
+    its type.
 
     Args:
         target: Path or binary stream.
@@ -268,9 +270,11 @@ def encode(
     Raises:
         TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiChannelWaveform``,
             if ``scale`` or ``full_scale_volts`` is a ``bool``, or if
-            ``full_scale_volts`` is neither a real number nor a numeric text.
+            ``full_scale_volts`` is neither a real number nor a text (a complex
+            number, a list or another object).
         ValueError: If the scale or ``full_scale_volts`` is not a positive, finite
-            number, if ``full_scale_volts`` is 0 or infinite at the precision of the
+            number (this includes a text that is not a number), if
+            ``full_scale_volts`` is 0 or infinite at the precision of the
             samples, if finite samples divided by it overflow, if the channels
             differ in length, if a text holds characters that XML 1.0 cannot store,
             or if the metadata mapping finds a conflict (see ``meta_to_legacy``).
