@@ -1,0 +1,30 @@
+{
+  "label": "0.6-focused",
+  "samples": 1000000,
+  "repeat": 121,
+  "rswaveform": "0.6.0",
+  "python": "3.13.3",
+  "numpy": "2.5.5",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 197 Stepping 2, GenuineIntel",
+  "seconds": {
+    "wv_save": 0.0907211999874562,
+    "wv_meta": 0.0002079999540001154,
+    "iqw_save": 0.005751800024881959,
+    "iqtar_save": 0.045991200022399426
+  },
+  "rounds": 12,
+  "note": "12 alternating rounds (0.6.0 first in odd rounds, current build first in even rounds) of 31 repeats each, one session, runs pinned to one logical processor at above-normal priority. Total machine load measured just before each round (percent): 86.2, 86.5, 84.8, 82.4, 85.6, 84.1, 44.1, 56.5, 67.3, 65.5, 52.8, 35.3 (mean 66.6). Other users' jobs kept most of the other logical processors busy; the machine was not quiet.",
+  "median_seconds": {
+    "wv_save": 0.12694659997941926,
+    "wv_meta": 0.0002657499862834811,
+    "iqw_save": 0.00886010000249371,
+    "iqtar_save": 0.06564789998810738
+  },
+  "worst_seconds": {
+    "wv_save": 0.5393384000053629,
+    "wv_meta": 0.08124930004123598,
+    "iqw_save": 0.030723299947567284,
+    "iqtar_save": 0.2271357000572607
+  }
+}
