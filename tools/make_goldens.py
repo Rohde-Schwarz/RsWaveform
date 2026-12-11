@@ -20,7 +20,10 @@ import RsWaveform
 
 try:
     from RsWaveform.legacy import RsWaveform as LegacyRsWaveform
-except ImportError:  # 0.5.x and 0.6.0 keep the class at the package root
+except ModuleNotFoundError as exc:
+    if exc.name != "RsWaveform.legacy":
+        raise
+    # 0.5.x and 0.6.0 keep the class at the package root
     from RsWaveform import RsWaveform as LegacyRsWaveform
 
 OUT = Path(__file__).resolve().parent.parent / "tests" / "goldens"
