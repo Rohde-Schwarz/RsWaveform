@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io  # noqa: F401 - a name of the 0.6.0 root namespace
 import typing
-import warnings
+import warnings  # noqa: F401 - a name of the 0.6.0 root namespace
 from importlib.metadata import PackageNotFoundError, version
 
 import numpy as np  # noqa: F401 - a name of the 0.6.0 root namespace
@@ -50,6 +50,7 @@ from .errors import (  # noqa: F401
 )
 from .legacy import (  # noqa: F401
     IndexedAccessor,
+    IntegerIndexedProperty,
     IqTar,
     Iqw,
     LoadInterface,
@@ -82,28 +83,19 @@ except PackageNotFoundError:
 
 
 def __dir__() -> list[str]:
-    """List the module names, including the deprecated ``IntegerIndexedProperty``."""
-    return sorted({*globals(), "IntegerIndexedProperty"})
+    """List the module names."""
+    return sorted(globals())
 
 
 def __getattr__(name: str) -> typing.Any:
-    """Return the deprecated ``IntegerIndexedProperty`` alias; other names raise.
+    """Raise for a name the root does not hold; the names it holds need no hook.
 
-    The alias is not in ``__all__``. It emits a ``DeprecationWarning`` on each
-    access and is removed in 1.0.
+    ``IntegerIndexedProperty`` used to be served here, outside the namespace, so
+    the warning fired for the import system's probing ``hasattr`` as well as for
+    the import itself. It now lives in the namespace like the other moved root
+    names and warns through ``warn_on_read`` below, once per name and process.
+    It stays out of ``__all__``.
     """
-    if name == "IntegerIndexedProperty":
-        warnings.warn(
-            "RsWaveform.IntegerIndexedProperty is deprecated and will be removed in "
-            "1.0; use RsWaveform.legacy.IndexedAccessor instead",
-            DeprecationWarning,
-            # The module type reads the name in its ``__getattribute__``, which adds
-            # a frame between this function and the caller.
-            stacklevel=3,
-        )
-        from .legacy import IntegerIndexedProperty
-
-        return IntegerIndexedProperty
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -168,6 +160,7 @@ warn_on_read(
         **dict.fromkeys(
             (
                 "IndexedAccessor",
+                "IntegerIndexedProperty",
                 "IqTar",
                 "Iqw",
                 "LoadInterface",

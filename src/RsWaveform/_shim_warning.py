@@ -18,9 +18,6 @@ name is not read by an attribute instruction of the caller:
   ``getattr``, ``hasattr``, ``dir``, ``vars`` and ``mock.patch``, and for
   ``from X import *``. The module aliases that 0.6.0 pickles need stay in 1.0.
 
-``inspect.getmembers(RsWaveform)`` is not silent, but not because of this module: it
-reads the deprecated ``IntegerIndexedProperty`` of the root, which warns on every read.
-
 Python's own ``warnings`` module skips the frames of the import system when it counts
 the ``stacklevel``, so ``from RsWaveform import Storage`` points at the importing line
 too.

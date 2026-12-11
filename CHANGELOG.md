@@ -431,14 +431,18 @@
   warns, and assigning it on the root still changes the spelling check. These three
   root names are removed in 1.0 without an alias.
 - `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` is replaced by
-  `IndexedAccessor`. Creating an `IntegerIndexedProperty`, or reading the name from the
-  package root, emits a `DeprecationWarning`. The name is not in `__all__`. It is removed in
-  1.0.
+  `IndexedAccessor`. Reading the name from the package root emits a
+  `DeprecationWarning` once per name and process; creating an
+  `IntegerIndexedProperty` warns on each creation. The name is not in `__all__`. It is
+  removed in 1.0.
 - `bool` keys on `wf.data` and `wf.meta` still select storage 1 or 0 as in 0.5.x, and now
   emit a `DeprecationWarning`. In 1.0 they raise `ValueError`; use an int.
 
 #### Fixed
 
+- `from RsWaveform import IntegerIndexedProperty` emitted its `DeprecationWarning`
+  twice. The name now warns once per name and process, like the other moved root
+  names, and reads through `getattr` or `hasattr` stay silent.
 - `typing.get_type_hints` works for the methods of the legacy classes. It raised
   `NameError` for `Path` before (also in 0.6.0), because the name was imported only for
   type checkers.
