@@ -501,22 +501,35 @@ A save warns when it loses information. The bytes of the file do not change.
 - `ClockNotStoredWarning` (a `UserWarning`): an iqw save got a clock other than 1 GHz.
   iqw stores no clock, so a load gives the default 1 GHz back. Save to iq.tar or npz to
   keep the clock.
+- `ZeroedSamplesWarning` (a `UserWarning`): a typed iq.tar save without `scale` divided
+  finite nonzero samples by `full_scale_volts` and stored them as 0, because they are
+  too small for the stored type. The message names `full_scale_volts`, their count and
+  the type. Use a smaller `full_scale_volts` to keep such values.
 
-Both classes import from the package root. The warning points at the line that calls
+All three classes import from the package root. The warning points at the line that calls
 `save`. A save of a collection warns once for all parts.
 
 ```python
 import warnings
 
 import numpy as np
-from RsWaveform import ClippingWarning, ClockNotStoredWarning, Waveform
+from RsWaveform import (
+    ClippingWarning,
+    ClockNotStoredWarning,
+    Waveform,
+    ZeroedSamplesWarning,
+)
 
 loud = Waveform(np.full(8, 2 + 0j, dtype=np.complex64), 1e6)
+tiny = Waveform(
+    np.array([1e-20 + 1j], dtype=np.complex64), 1e6, {"full_scale_volts": 1e30}
+)
 
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     loud.save("loud.wv")
     loud.save("loud.iqw")
+    tiny.save("tiny.iq.tar")
 print([item.category.__name__ for item in caught])
 
 with warnings.catch_warnings():
@@ -525,12 +538,14 @@ with warnings.catch_warnings():
 ```
 
 ```text
-['ClippingWarning', 'ClockNotStoredWarning']
+['ClippingWarning', 'ClockNotStoredWarning', 'ZeroedSamplesWarning']
 ```
 
 `write_many` and `convert` write each file to a staging directory first. They move the
-files to their targets after the warnings are emitted. With the filter `error`, the
-call raises and no target is created or replaced, as for a single save.
+files to their targets after the warnings are emitted. For `write_many` the three save
+warnings above come once for the call, from the calling thread, after every file is
+staged and before the first target is moved. With the filter `error`, the call raises
+and no target is created or replaced, as for a single save.
 
 ```python
 import os
@@ -558,8 +573,11 @@ False False
 ```
 
 A batch with a wv or iqw target needs room for a second copy of all files until the
-call ends. A batch of iq.tar and npz targets moves each file as soon as it is written.
-If the call is interrupted, the staging directories are removed.
+call ends. So does a batch with a typed iq.tar save without `scale` whose
+`full_scale_volts` is above 1 (only such a save can store values as 0): it stages every
+file before it moves the first one. Any other batch of iq.tar and npz targets moves
+each file as soon as it is written. If the call is interrupted, the staging directories
+are removed.
 
 ## npz layout and file metadata
 
@@ -631,8 +649,9 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
   not a number, such as `"abc"`, and a number that is not positive and finite. A `bool`,
   a complex number, a list, a tuple, a dict or an array with several elements raises
   `TypeError`. `None` means not set, and the factor is 1. Finite nonzero samples that the
-  division makes too small for the stored type are stored as 0, with a `UserWarning`
-  before anything is written.
+  division makes too small for the stored type are stored as 0, with a
+  `ZeroedSamplesWarning` before the archive is written (see
+  [Warnings on save and staging](#warnings-on-save-and-staging)).
 - iqw and npz store neither. They ignore `gain` and `scale` and warn.
 
 ```python
@@ -714,7 +733,8 @@ the 0.7 line.
 What the warning does:
 
 - It is issued once per name and process. It points at the line that reads the name and
-  names the replacement. The exception is `IntegerIndexedProperty`, see below.
+  names the replacement. The exception is creating an `IntegerIndexedProperty`, which
+  warns on each creation; see below.
 - It fires when your source reads the name as an attribute: `RsWaveform.Storage`,
   `from RsWaveform import Storage`, `from RsWaveform.storage import Storage`.
 - It stays silent for `import RsWaveform`, `import RsWaveform.legacy`, `getattr`,
@@ -769,10 +789,12 @@ column is what to use in new code, where the model has an equivalent.
 | `RsWaveform.META_IQTAR_DEFAULTS` | `RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS` | |
 | `RsWaveform._KNOWN_META_KEYS` | `RsWaveform.legacy.rswaveform._KNOWN_META_KEYS` | |
 
-`RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. It warns on every
-read, not once, and one `from RsWaveform import IntegerIndexedProperty` can emit the
-warning twice. The three constants are removed in 1.0 without an alias. Assigning to
-`RsWaveform._KNOWN_META_KEYS` still changes the spelling check of the legacy classes.
+`RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. Reading the name
+from the package root warns once per name and process, like the other moved root
+names, and `getattr`, `hasattr`, `dir` and `vars` stay silent. Creating an
+`IntegerIndexedProperty` warns on each creation. The three constants are removed in 1.0
+without an alias. Assigning to `RsWaveform._KNOWN_META_KEYS` still changes the spelling
+check of the legacy classes.
 
 The old modules are aliases of the modules in `RsWaveform.legacy`. Importing them is
 silent. Reading a name from them warns. A name of an old module that is not listed

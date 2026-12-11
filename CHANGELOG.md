@@ -214,8 +214,9 @@
   or `ValueError` before the first file is read. Without `as_type` the legacy loaders
   and the result are unchanged. `write_many` accepts `Waveform`, `MultiSegmentWaveform`
   and `MultiChannelWaveform` items next to the legacy items, also in one mixed list; a
-  model object has the bytes of a single `save` and is staged with the other files, so a
-  clipping or clock warning is emitted once for the call before any target is touched
+  model object has the bytes of a single `save` and is staged with the other files, so
+  the save warnings (clipping, a dropped clock, values stored as 0) are emitted once
+  for the call before any target is touched
   (with the filter `error` no file is created or replaced), and a format that cannot
   hold its type raises `TypeError` before the first file is written. Files written
   from legacy items keep their bytes, and so do the error and warning behavior of both
@@ -482,11 +483,8 @@
 
 #### Performance
 
-Two costs against 0.6.0, measured in a release acceptance run with 1M complex samples:
+One cost against 0.6.0, measured in a release acceptance run with 1M complex samples:
 
-- A wv save through the legacy classes is about 8% slower than in 0.6.0 (best of runs;
-  median about 3%) and its peak memory is about 16 bytes per sample higher, 96 MB
-  against 80 MB at 1M samples. This is under investigation.
 - `import RsWaveform` takes about 15 to 25 ms longer than in 0.6.0.
 
 ### 0.6.0 (2026-12-02)
