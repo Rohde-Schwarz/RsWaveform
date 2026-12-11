@@ -5,7 +5,9 @@ samples that the legacy loader reads, for every reference file. The tar member m
 and the ``DateTime`` element come from the ``date`` metadata (see
 ``test_iqtar_mtime.py``), so two saves of the same content are equal. The
 ``ScalingFactor`` is the ``full_scale_volts`` metadata in the model and the legacy
-``scalingfactor`` key; the legacy saver takes it from its ``scale`` argument.
+``scalingfactor`` key; the legacy saver takes it from its ``scale`` argument. Without
+``scale`` the adapter stores the samples divided by ``full_scale_volts``, so the file
+is the one the legacy saver writes for those divided samples.
 """
 
 import io
@@ -114,7 +116,11 @@ def _legacy_storage() -> ParentStorage:
 
 @pytest.mark.parametrize("scale", [1, 2, 2.5, 0.001, 1e-9])
 def test_full_scale_volts_is_the_scaling_factor_of_the_legacy_saver(scale):
-    expected = _legacy_bytes(_legacy_storage(), scale=scale)
+    stored = _legacy_storage()
+    samples = stored.storages[0].data
+    factor = np.float32(scale)
+    stored.storages[0].data = (samples.real / factor) + 1j * (samples.imag / factor)
+    expected = _legacy_bytes(stored, scale=scale)
     meta: Any = {"date": FIXED_DATE, "full_scale_volts": scale}
     waveform = Waveform(np.array([1 + 2j, -0.5 + 0.25j], np.complex64), 2e6, meta)
 
@@ -146,12 +152,15 @@ def test_a_bool_is_not_a_scale(value):
 def test_a_numeric_text_is_still_accepted_as_a_scale_like_the_legacy_saver():
     meta: Any = {"date": FIXED_DATE, "full_scale_volts": "2"}
     waveform = Waveform(np.ones(2, np.complex64), 1e6, meta)
+    number: Any = {"date": FIXED_DATE, "full_scale_volts": 2.0}
     as_text, as_number = io.BytesIO(), io.BytesIO()
 
     encode(as_text, waveform)
-    encode(as_number, waveform, scale=2.0)
+    encode(as_number, Waveform(np.ones(2, np.complex64), 1e6, number))
 
     assert as_text.getvalue() == as_number.getvalue()
+    as_text.seek(0)
+    np.testing.assert_array_equal(decode(as_text).iq, waveform.iq)
 
 
 @pytest.mark.parametrize("date", ["2020-01-01", "2020-01-01T00:00:00", 20200101, None])

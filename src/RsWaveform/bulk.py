@@ -139,7 +139,9 @@ def write_many(
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
     ``MultiChannelWaveform``, iqw holds ``Waveform`` and npz holds all three. For a
     model object, ``scale`` and ``gain`` have the meaning they have in ``save``: an
-    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object. The
+    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object and
+    stores the samples divided by it, so ``read_many`` gives them back within the
+    precision of the stored samples. The
     deprecated wv ``scale`` warns once for the call, whatever the number of items.
 
     Args:
@@ -166,19 +168,24 @@ def write_many(
             call warns once for all files, with the count and the peak of all of
             them, and names the number of files if more than one clipped.
         ClockNotStoredWarning: An iqw file got a clock other than 1 GHz, which iqw
-            cannot store. The call warns once for each such clock. Both warnings
-            point at the caller of ``write_many`` and change no byte of a file. All
-            files are written to staging directories first. The warnings are emitted
-            from the calling thread, also with ``workers`` above 1, after that and
-            before any file is moved to its target. With the filter ``error`` the
-            call raises and no target is touched. Silence one with
+            cannot store. The call warns once for each such clock.
+        UserWarning: iq.tar saves of model objects without ``scale`` stored finite
+            nonzero values as 0, because divided by ``full_scale_volts`` they are
+            too small for the stored type. The call warns once for all files. The
+            warnings point at the caller of ``write_many`` and change no byte of a
+            file. All files are written to staging directories first. The warnings
+            are emitted from the calling thread, also with ``workers`` above 1, after
+            that and before any file is moved to its target. With the filter
+            ``error`` the call raises and no target is touched. Silence one with
             ``warnings.filterwarnings("ignore", category=ClippingWarning)``.
 
     Note:
-        Disk use. When any target is a wv or an iqw file, the call stages every file
-        before it moves the first one, so it needs room for a second copy of all
-        files until the call ends, on the file system of each target (an overwritten
-        target is kept until its replacement is moved). A batch of iq.tar and npz
+        Disk use. When any target is a wv or an iqw file, or an iq.tar file of a
+        model object without ``scale`` whose ``full_scale_volts`` is above 1 (only
+        such a save can store values as 0), the call stages every file before it
+        moves the first one, so it needs room for a second copy of all files until
+        the call ends, on the file system of each target (an overwritten target is
+        kept until its replacement is moved). Any other batch of iq.tar and npz
         targets only moves each file as soon as it is written and needs no extra
         room for the other files.
 
@@ -218,9 +225,13 @@ def write_many(
     _check_model_types(targets, names, sources)
 
     notices = [SaveNotices() for _ in pairs]
-    # Only a wv or an iqw save can warn. Without such a target, each file can be moved
-    # as soon as it is written, so the call needs no room for all staged files.
-    hold = any(name in _WARNING_FORMATS for name in names)
+    # Only a wv or an iqw save, or an iq.tar save that divides by more than 1, can
+    # warn. Without such a target, each file can be moved as soon as it is written,
+    # so the call needs no room for all staged files.
+    hold = any(name in _WARNING_FORMATS for name in names) or any(
+        _divides_iqtar(name, source, options)
+        for name, source in zip(names, sources, strict=True)
+    )
 
     with StagedBatch(len(pairs)) as batch:
 
@@ -242,6 +253,19 @@ def write_many(
         errors = [(index, targets[index], error) for index, error in failures]
         raise WriteManyError(errors, len(pairs))
     return targets
+
+
+def _divides_iqtar(
+    name: str, source: ParentStorage | ModelObject, options: _WriteOptions
+) -> bool:
+    """Return whether an iq.tar save divides ``source`` by more than 1."""
+    if name != "iqtar" or not isinstance(source, (Waveform, MultiChannelWaveform)):
+        return False
+    if options.given_scale is not None:
+        return False
+    from .iqtar import _model
+
+    return _model.divides_by_more_than_one(source)
 
 
 def _emit_notices(notices: list[SaveNotices], failed: set[int]) -> None:
