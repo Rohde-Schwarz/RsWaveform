@@ -275,11 +275,17 @@ def save(
     multiplies the samples before they are stored, so the loaded samples are about
     ``gain`` times the originals; ``scale`` is deprecated for wv. An iqw file stores
     no clock, so a loaded iqw waveform has the default clock of 1 GHz unless ``load``
-    is given ``clock`` (a save with another clock warns, see below). An iq.tar save
-    without ``scale`` writes ``meta["full_scale_volts"]`` as the ``ScalingFactor`` and
-    stores the samples divided by it, so a loaded iq.tar waveform saves to a file that
-    loads with the same samples and the same ``full_scale_volts``. With ``scale`` the
-    samples are written unchanged and the next load multiplies them by ``scale``.
+    is given ``clock`` (a save with another clock warns, see below).
+
+    For iq.tar, ``Waveform.iq`` holds volts. ``save(w)`` writes
+    ``w.meta["full_scale_volts"]`` as the ``ScalingFactor`` and stores the samples
+    normalized by it (divided by it), so a loaded iq.tar waveform saves to a file that
+    loads with the same ``full_scale_volts`` and the same samples, within the precision
+    of the stored samples (float32 for float32 and integer payloads). A finite sample
+    that does not fit the stored type after the division raises ``ValueError``.
+    ``save(w, scale=w.meta["full_scale_volts"])`` instead writes the samples unchanged,
+    and so applies the factor a second time on the next load: ``scale`` is the factor
+    of samples that are stored as they are.
 
     A format can hold only some types: wv holds ``Waveform`` and
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and ``MultiChannelWaveform``,

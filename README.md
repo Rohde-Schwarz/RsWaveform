@@ -128,7 +128,7 @@ warnings.filterwarnings("ignore", category=ClippingWarning)
 warnings.filterwarnings("error", category=ClockNotStoredWarning)
 ```
 
-The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces the 0.5.x sample codes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.
+The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces the 0.5.x sample codes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. For the typed API an iq.tar `Waveform.iq` holds volts: `RsWaveform.save(w, path)` without `scale` writes `w.meta["full_scale_volts"]` and stores the samples normalized by it, so a loaded file saves and loads back with the same samples, within the precision of the stored samples, while `save(w, path, scale=w.meta["full_scale_volts"])` writes the samples unchanged and so applies the factor twice on the next load. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.
 
 ### Streaming, bulk writing and conversion
 

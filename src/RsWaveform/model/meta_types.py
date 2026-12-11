@@ -93,7 +93,7 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
     ``scalingfactor``. The legacy saver writes ``ScalingFactor`` from its ``scale``
     argument, not from this metadata. ``RsWaveform.save`` without ``scale`` writes
     ``full_scale_volts`` and stores the samples divided by it, so a load gives the
-    same samples back.
+    same samples back within the precision of the stored samples.
 
     Not stored: ``NumberOfChannels`` (the loader uses it for the number of storages),
     ``DataFilename`` (the loader reads the member it names), ``PreviewData`` (not read)

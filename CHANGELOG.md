@@ -62,9 +62,15 @@
 - Internal iq.tar adapter `RsWaveform.iqtar._model`, used by `iqtar.Load`,
   `iqtar.Save` and the public `load` and `save`: `decode` reads a `Waveform` or a
   `MultiChannelWaveform` (with an `offset`/`count` window for one channel), `encode`
-  writes either, and `read_meta` reads the metadata only. The bytes equal those of the
-  legacy saver for the same content, and the `ScalingFactor` is the `full_scale_volts`
-  metadata (or the `scale` argument of `encode`). The window uses the shared `offset` and
+  writes either, and `read_meta` reads the metadata only. With a `scale` argument, or
+  with a `full_scale_volts` of 1 or none, the bytes equal those of the legacy saver for
+  the same content. Otherwise `encode` writes `full_scale_volts` as the `ScalingFactor`
+  and stores the samples divided by it, so a decoded file encodes to a file that decodes
+  to the same samples within the precision of the stored samples (float32 for float32
+  and integer payloads), not with the factor applied twice; a `full_scale_volts` that
+  is not a positive, finite number, or that turns a finite sample into a value the
+  stored type cannot hold, raises `ValueError` before anything is written. The legacy
+  savers always pass `scale`, so their files are unchanged. The window uses the shared `offset` and
   `count` rule: a `bool` is rejected with `TypeError`, whereas the unchanged
   `load_in_chunks` reads `True` as 1. A value too large for a file position raises
   `ValueError` that names it, and a window past the end of the data is shorter. A file
@@ -429,12 +435,6 @@
 - Loading an encrypted `.wv` through a `wv.Load` subclass that overrides `_extract_iq` no
   longer logs a warning that the payload is not decrypted. The core cannot tell whether the
   override decrypts, so the message is now a debug record.
-- A typed iq.tar save (`RsWaveform.save`, `Waveform.save`, `write_many` of model
-  objects) of a loaded file no longer applies its `ScalingFactor` a second time on the
-  next load. Without `scale`, the save writes `full_scale_volts` and stores the samples
-  divided by it, so the load gives the same samples, clock and `full_scale_volts` back
-  without `scale=1`. An explicit `scale` still writes the samples unchanged. The legacy
-  savers and their files are unchanged.
 
 ### 0.6.0 (2026-12-02)
 
