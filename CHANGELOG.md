@@ -67,11 +67,14 @@
   the same content. Otherwise `encode` writes `full_scale_volts` as the `ScalingFactor`
   and stores the samples divided by it, so a decoded file encodes to a file that decodes
   to the same samples within the precision of the stored samples (float32 for float32
-  and integer payloads), not with the factor applied twice; a `full_scale_volts` that
-  is not a positive, finite number, or that turns a finite sample into a value the
-  stored type cannot hold, raises `ValueError` before anything is written. The legacy
-  savers always pass `scale`, so their files are unchanged. The window uses the shared `offset` and
-  `count` rule: a `bool` is rejected with `TypeError`, whereas the unchanged
+  and integer payloads), not with the factor applied twice. A `full_scale_volts` that
+  is not a positive, finite number, that is 0 or infinite at the precision of the
+  samples or of the stored type (such as one above the float32 maximum), or that turns
+  a finite sample into a value the stored type cannot hold, raises `ValueError` before
+  anything is written; one that is neither a real number nor a numeric text raises
+  `TypeError`. The legacy savers always pass `scale`, so their files are unchanged. The
+  window uses the shared `offset` and `count` rule: a `bool` is rejected with
+  `TypeError`, whereas the unchanged
   `load_in_chunks` reads `True` as 1. A value too large for a file position raises
   `ValueError` that names it, and a window past the end of the data is shorter. A file
   whose `Clock` is zero or negative does not load through the adapter, because a

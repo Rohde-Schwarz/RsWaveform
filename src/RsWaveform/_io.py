@@ -281,8 +281,11 @@ def save(
     ``w.meta["full_scale_volts"]`` as the ``ScalingFactor`` and stores the samples
     normalized by it (divided by it), so a loaded iq.tar waveform saves to a file that
     loads with the same ``full_scale_volts`` and the same samples, within the precision
-    of the stored samples (float32 for float32 and integer payloads). A finite sample
-    that does not fit the stored type after the division raises ``ValueError``.
+    of the stored samples (float32 for float32 and integer payloads). A
+    ``full_scale_volts`` that is 0 or infinite at the precision of the samples or of
+    the stored type (such as one above the float32 maximum), or that makes a finite
+    sample overflow, raises ``ValueError``; one that is neither a real number nor a
+    numeric text raises ``TypeError``.
     ``save(w, scale=w.meta["full_scale_volts"])`` instead writes the samples unchanged,
     and so applies the factor a second time on the next load: ``scale`` is the factor
     of samples that are stored as they are.
