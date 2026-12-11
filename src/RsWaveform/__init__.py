@@ -83,8 +83,8 @@ except PackageNotFoundError:
 
 
 def __dir__() -> list[str]:
-    """List the module names, including the deprecated ``IntegerIndexedProperty``."""
-    return sorted({*globals(), "IntegerIndexedProperty"})
+    """List the module names."""
+    return sorted(globals())
 
 
 def __getattr__(name: str) -> typing.Any:
