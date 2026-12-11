@@ -11,8 +11,8 @@ import pytest
 import RsWaveform
 from RsWaveform import WaveformItem, bulk, npz, wv
 from RsWaveform.errors import ClockNotStoredWarning, WriteManyError
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)
 
@@ -93,7 +93,7 @@ def test_waveform_item_date_overrides_the_call_date(tmp_path):
 
 
 def test_waveform_instance_is_saved_as_is_with_its_own_meta(tmp_path):
-    instance = RsWaveform.RsWaveform()
+    instance = RsWaveform.legacy.RsWaveform()
     instance.data[0] = _iq()
     instance.meta[0]["clock"] = 2e6
     instance.meta[0]["date"] = FIXED_DATE
@@ -106,7 +106,7 @@ def test_waveform_instance_is_saved_as_is_with_its_own_meta(tmp_path):
 
 
 def test_waveform_instance_is_not_modified_by_the_write(tmp_path):
-    instance = RsWaveform.RsWaveform()
+    instance = RsWaveform.legacy.RsWaveform()
     instance.data[0] = _iq()
     instance.meta[0]["clock"] = 1e6
     before = dict(instance.meta[0].items())
@@ -134,7 +134,7 @@ def test_multi_segment_instance_keeps_its_segments(tmp_path, name):
 
 
 def test_instances_and_items_mix_in_one_call(tmp_path):
-    instance = RsWaveform.RsWaveform()
+    instance = RsWaveform.legacy.RsWaveform()
     instance.data[0] = _iq(4)
     instance.meta[0]["clock"] = 1e6
     items: list = [
@@ -243,7 +243,7 @@ def test_target_must_be_a_path(tmp_path, target):
 
 
 def test_duplicate_targets_are_detected_for_items_and_instances(tmp_path):
-    instance = RsWaveform.RsWaveform()
+    instance = RsWaveform.legacy.RsWaveform()
     instance.meta[0]["clock"] = 1e6
     items: list = [
         (tmp_path / "same.npz", instance),
@@ -255,7 +255,7 @@ def test_duplicate_targets_are_detected_for_items_and_instances(tmp_path):
 
 
 def test_write_error_of_an_instance_is_collected(tmp_path):
-    bad = RsWaveform.RsWaveform()
+    bad = RsWaveform.legacy.RsWaveform()
     bad.data[0] = _iq()
     bad.meta[0]["clock"] = 0.0  # the wv saver refuses a clock of zero
     items: list = [(tmp_path / "ok.npz", _item()), (tmp_path / "x.wv", bad)]

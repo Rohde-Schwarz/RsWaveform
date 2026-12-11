@@ -9,7 +9,7 @@ import warnings
 import numpy as np
 import pytest
 
-from RsWaveform import IqTar, Iqw
+from RsWaveform.legacy import IqTar, Iqw
 from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 
 IQ = np.array([0.5 + 0.25j, -0.75 + 0.1j], dtype=np.complex64)

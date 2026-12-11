@@ -37,9 +37,13 @@ from RsWaveform.legacy import meta as legacy_meta
 from RsWaveform.legacy import rswaveform as legacy_module
 from RsWaveform.legacy.meta import defaults as legacy_defaults
 
+from ._deprecated import allow_deprecated_name
+
 # The tests read and patch the old root names on purpose; the warning of the old path
 # is covered by test_legacy_shims.py.
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+pytestmark = allow_deprecated_name(
+    "RsWaveform", "Iqw", "IqTar", "Storage", "ParentStorage"
+)
 
 DATETIME = "datetime"
 
@@ -200,6 +204,20 @@ def test_integer_indexed_property_stays_reachable_with_its_warning():
     assert alias is legacy.IntegerIndexedProperty
 
 
+@allow_deprecated_name(
+    "RsWaveform",
+    "Iqw",
+    "IqTar",
+    "ParentStorage",
+    "Storage",
+    "Meta",
+    "LoadInterface",
+    "SaveInterface",
+    "IndexedAccessor",
+    "META_WV_DEFAULTS",
+    "META_IQTAR_DEFAULTS",
+    "_KNOWN_META_KEYS",
+)
 def test_from_import_of_every_root_name_works():
     namespace: dict = {}
     names = [
@@ -357,6 +375,7 @@ def test_helper_names_are_not_kept_on_an_alias():
     assert not {"typing", "forward_to", "_target"} & set(vars(old))
 
 
+@allow_deprecated_name("parent_storage.forward_to", "parent_storage.datetime")
 def test_write_of_a_former_helper_name_is_visible_and_deletable(monkeypatch):
     old = _module("RsWaveform.parent_storage")
 
@@ -571,6 +590,7 @@ def _observe_namespace_patches(module: types.ModuleType, patch_tool: str) -> lis
 
 
 @pytest.mark.parametrize("patch_tool", ["patch.dict", "monkeypatch.setitem"])
+@allow_deprecated_name("parent_storage.datetime")
 def test_patching_the_namespace_acts_like_on_a_plain_module(patch_tool):
     old = _module("RsWaveform.parent_storage")
     plain = types.ModuleType("plain")
@@ -967,6 +987,7 @@ def test_storage_crosses_a_spawned_process_in_both_directions():
     assert received.meta["clock"] == 5e6
 
 
+@allow_deprecated_name("Meta", "meta.Meta")
 def test_meta_is_reachable_through_every_path_after_a_round_trip():
     meta = pickle.loads(pickle.dumps(legacy_meta.Meta(clock=1e6)))  # noqa: S301
     assert isinstance(meta, RsWaveform.meta.Meta)

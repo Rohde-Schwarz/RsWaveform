@@ -74,21 +74,11 @@ include = ["src", "tests"]
 allowed-unresolved-imports = ["numba"]
 
 [tool.pytest.ini_options]
-# A DeprecationWarning is an error, so a use of a deprecated name fails. The warning
-# of an old import path (``RsWaveform.Storage``) points at the code that reads the name.
-# The tests of the legacy contract and of the deprecation itself read the old names on
-# purpose, so that warning is ignored when the module that reads the name is a test
-# module or one of the scripts that tests import (they also run against 0.6.0, which
-# has no ``RsWaveform.legacy``). The library code that reads an old name of its own is
-# none of these, so its warning is still an error.
-# ``pytest.warns`` emits again the warnings that it does not match, and names their
-# module by file path, so the path of a test file counts as a test module too.
-filterwarnings = [
-    "error::DeprecationWarning",
-    'ignore:RsWaveform\..* is deprecated and will be removed in 1.0:DeprecationWarning:(tests\.|.*[/\\]tests[/\\]test_|scenarios|make_goldens|make_pickles_060)',
-    # The test of the deprecated ``IntegerIndexedProperty`` builds classes with it.
-    'ignore:IntegerIndexedProperty is deprecated:DeprecationWarning:tests\.test_integer_indexproperty',
-]
+# A DeprecationWarning is an error, so any use of a deprecated name fails, and so does a
+# deprecated name that the library reads itself. A test that reads a deprecated name on
+# purpose opts out for that name only, with ``allow_deprecated_name`` from
+# ``tests/_deprecated.py``.
+filterwarnings = ["error::DeprecationWarning"]
 
 [tool.coverage.run]
 source = ["RsWaveform"]

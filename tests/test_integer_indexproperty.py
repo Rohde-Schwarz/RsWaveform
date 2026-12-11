@@ -1,14 +1,31 @@
+import warnings
+
 import pytest
 
 import RsWaveform
-from RsWaveform.utility.integer_indexedproperty import IntegerIndexedProperty
+
+from ._deprecated import allowing_deprecated_name
+
+with allowing_deprecated_name("utility.integer_indexedproperty.IntegerIndexedProperty"):
+    from RsWaveform.utility.integer_indexedproperty import IntegerIndexedProperty
+
+
+def _indexed_property(function) -> IntegerIndexedProperty:
+    """Build the property of the test classes without the warning of its class."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message="IntegerIndexedProperty is deprecated",
+            category=DeprecationWarning,
+        )
+        return IntegerIndexedProperty(function)
 
 
 class DummyClass:
     def __init__(self, populate: int = 1):
         self._list = list(range(populate))
 
-    @IntegerIndexedProperty
+    @_indexed_property
     def content(self, index: int = 0) -> int:
         return self._list[index]
 
@@ -73,7 +90,7 @@ class Unsized:
     def __init__(self):
         self._list = [1, 2, 3]
 
-    @IntegerIndexedProperty
+    @_indexed_property
     def content(self, index: int) -> int:
         return self._list[index]
 

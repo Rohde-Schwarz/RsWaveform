@@ -10,15 +10,16 @@ import warnings
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, iqtar, wv
+from RsWaveform import iqtar, wv
 from RsWaveform.errors import (
     IqTarParseError,
     IqTarSpecWarning,
     WvParseError,
     WvSpecWarning,
 )
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 
 def _save(saver, clock: float = 1e6) -> bytes:

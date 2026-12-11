@@ -3,10 +3,10 @@ import typing
 
 import pytest
 
-from RsWaveform.meta import Meta
-from RsWaveform.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
-from RsWaveform.meta.meta_iqtar import MetaIqtar
-from RsWaveform.meta.meta_wv import MetaWv
+from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
+from RsWaveform.legacy.meta.meta_iqtar import MetaIqtar
+from RsWaveform.legacy.meta.meta_wv import MetaWv
 
 
 def test_dictionary_behavior_of_meta_class():

@@ -27,13 +27,13 @@ def test_streamed_file_equals_one_shot_save(tmp_path):
     with WvWriter(str(path), clock=1e6) as writer:
         for part in parts:
             writer.write(part)
-    one = RsWaveform.RsWaveform()
+    one = RsWaveform.legacy.RsWaveform()
     one.data[0] = data
     one.meta[0]["clock"] = 1e6
     expected = one.tobytes()
     streamed = path.read_bytes()
     np.testing.assert_array_equal(payload_codes(streamed), payload_codes(expected))
-    back = RsWaveform.RsWaveform(file=str(path))
+    back = RsWaveform.legacy.RsWaveform(file=str(path))
     assert len(back.data[0]) == 3000
     assert back.meta[0]["samples"] == 3000
 
@@ -43,7 +43,7 @@ def test_empty_stream_writes_zero_level_offs_and_loads_back(tmp_path):
     with WvWriter(str(path), clock=1e6):
         pass
     assert b"{LEVEL OFFS:0.000000,0.000000}" in path.read_bytes()
-    back = RsWaveform.RsWaveform(file=str(path))
+    back = RsWaveform.legacy.RsWaveform(file=str(path))
     assert len(back.data[0]) == 0
 
 
@@ -53,7 +53,7 @@ def test_level_offs_matches_one_shot_computation(tmp_path):
     with WvWriter(str(path), clock=1e6) as writer:
         for part in parts:
             writer.write(part)
-    back = RsWaveform.RsWaveform(file=str(path))
+    back = RsWaveform.legacy.RsWaveform(file=str(path))
     from RsWaveform.utility.dsp import calculate_peak, calculate_rms
 
     assert back.meta[0]["peak"] == pytest.approx(-calculate_peak(data), abs=1e-5)
@@ -102,7 +102,7 @@ def test_non_seekable_target_produces_loadable_file():
         writer.write(data[3:])
     raw = sink.getvalue()
     assert b"{WAVEFORM-17:#" in raw
-    back = RsWaveform.RsWaveform()
+    back = RsWaveform.legacy.RsWaveform()
     back.frombytes(raw)
     assert back.meta[0]["samples"] == 4
     np.testing.assert_allclose(back.data[0], data, atol=1e-4)
@@ -229,9 +229,9 @@ def test_writer_and_save_write_the_same_text_tags():
     """Both writers share one header layout, so their text tags must agree."""
     from datetime import datetime
 
-    from RsWaveform.meta import Meta
-    from RsWaveform.parent_storage import ParentStorage
-    from RsWaveform.storage import Storage
+    from RsWaveform.legacy.meta import Meta
+    from RsWaveform.legacy.parent_storage import ParentStorage
+    from RsWaveform.legacy.storage import Storage
     from RsWaveform.wv import Save
     from RsWaveform.wv._container import parse
 

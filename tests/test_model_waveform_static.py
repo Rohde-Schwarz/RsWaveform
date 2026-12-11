@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import numpy as np
 
-from RsWaveform.meta.defaults import DefaultClock
+from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.meta_types import WaveformMeta
 from RsWaveform.model.waveform import Waveform
 

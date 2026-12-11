@@ -7,6 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from ._deprecated import allow_deprecated_name
+
+# The scripts in `benchmarks/` read the old names of the legacy classes.
+pytestmark = allow_deprecated_name("IqTar", "RsWaveform", "storage.Storage")
+
 BENCHMARKS = Path(__file__).resolve().parents[1] / "benchmarks"
 
 

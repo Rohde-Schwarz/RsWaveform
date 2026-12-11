@@ -11,7 +11,7 @@ import re
 import numpy as np
 import pytest
 
-from RsWaveform.meta import Meta
+from RsWaveform.legacy.meta import Meta
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 
 

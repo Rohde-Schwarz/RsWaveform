@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from RsWaveform import iqtar, wv
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 
 def _iqtar_bytes() -> bytes:

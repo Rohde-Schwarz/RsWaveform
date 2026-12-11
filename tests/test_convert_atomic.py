@@ -20,7 +20,7 @@ class _PartialSaver(iqw.Save):
 
 @pytest.fixture
 def source(tmp_path):
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.array([0.5 + 0.25j, -0.1j], dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     path = tmp_path / "source.wv"

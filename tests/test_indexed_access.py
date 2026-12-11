@@ -4,7 +4,7 @@ import copy
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform
+from RsWaveform.legacy import RsWaveform
 from RsWaveform.utility.indexed_access import IndexedAccessor
 
 INVALID_KEYS = [1.5, 0.0, "0", None, np.int64(0)]
@@ -171,7 +171,7 @@ def test_bool_key_warning_points_at_caller(holder):
     assert record[0].filename == __file__
 
 
-# RsWaveform.data and RsWaveform.meta
+# RsWaveform.data and RsWaveform.legacy.meta
 
 
 @pytest.fixture

@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, iqtar, iqw
+from RsWaveform import iqtar, iqw
+from RsWaveform.legacy import RsWaveform
 from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
 
 IQ = np.array([0.5 + 0.25j, -0.75 + 0.1j], dtype=np.complex64)

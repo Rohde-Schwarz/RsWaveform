@@ -13,9 +13,10 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, WaveformItem, WvWriter, write_many
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform import WaveformItem, WvWriter, write_many
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 from RsWaveform.utility.dsp import calculate_peak, calculate_rms
 from RsWaveform.wv.save import Save
 

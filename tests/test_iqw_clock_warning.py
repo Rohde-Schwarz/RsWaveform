@@ -19,11 +19,11 @@ import numpy as np
 import pytest
 
 import RsWaveform
-from RsWaveform import Iqw, WaveformItem, errors, iqw
+from RsWaveform import WaveformItem, errors, iqw
 from RsWaveform.conversion import convert, wv2iqw
 from RsWaveform.errors import ClockNotStoredWarning
 from RsWaveform.iqw import _model
-from RsWaveform.legacy import ParentStorage, Storage
+from RsWaveform.legacy import Iqw, ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ, DefaultClock
 from RsWaveform.model.waveform import Waveform
 
@@ -400,7 +400,7 @@ def test_the_legacy_class_warns_at_the_caller_of_save(tmp_path):
 
 
 def test_the_legacy_class_tobytes_warns_at_its_caller():
-    waveform = RsWaveform.RsWaveform(save=iqw.Save)
+    waveform = RsWaveform.legacy.RsWaveform(save=iqw.Save)
     waveform.data[0] = SAMPLES
     waveform.meta[0]["clock"] = 1e6
     (warning,) = clock_warnings_from(waveform.tobytes)

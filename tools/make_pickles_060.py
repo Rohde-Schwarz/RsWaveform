@@ -24,9 +24,19 @@ from pathlib import Path
 import numpy as np
 
 import RsWaveform
-from RsWaveform.meta import Meta
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+
+try:
+    # Later releases: the classes live in ``RsWaveform.legacy``, and reading them from
+    # their old paths would warn.
+    from RsWaveform import legacy as classes
+    from RsWaveform.legacy import Meta, ParentStorage, Storage
+except ImportError:
+    # 0.6.0: the old paths are the only ones.
+    from RsWaveform.meta import Meta
+    from RsWaveform.parent_storage import ParentStorage
+    from RsWaveform.storage import Storage
+
+    classes = RsWaveform
 
 OUT = Path(__file__).resolve().parent.parent / "tests" / "data" / "pickles_060"
 TIMESTAMP = datetime(2026, 1, 2, 3, 4, 5)
@@ -72,9 +82,9 @@ def build_objects() -> dict[str, object]:
         "meta": Meta(),
         "meta_no_defaults": Meta(no_defaults=True, clock=3e6, comment="no defaults"),
         "parent_storage": _parent_storage(),
-        "rswaveform": _waveform(RsWaveform.RsWaveform),
-        "iqw": _waveform(RsWaveform.Iqw),
-        "iqtar": _waveform(RsWaveform.IqTar),
+        "rswaveform": _waveform(classes.RsWaveform),
+        "iqw": _waveform(classes.Iqw),
+        "iqtar": _waveform(classes.IqTar),
     }
 
 

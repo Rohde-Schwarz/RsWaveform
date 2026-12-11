@@ -6,8 +6,8 @@ import numpy as np
 
 import RsWaveform
 from RsWaveform import bulk, npz, wv
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 
 def _parent() -> ParentStorage:
@@ -36,4 +36,4 @@ def test_read_many_with_dtype_reads_npz_and_wv_alike(tmp_path):
         np.complex128,
         np.complex128,
     ]
-    assert isinstance(results[0], RsWaveform.ParentStorage)
+    assert isinstance(results[0], RsWaveform.legacy.ParentStorage)

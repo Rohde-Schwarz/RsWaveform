@@ -7,10 +7,11 @@ import io
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, WaveformItem
+from RsWaveform import WaveformItem
 from RsWaveform.bulk import write_many
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 from RsWaveform.wv.save import Save
 from RsWaveform.wv.writer import WvWriter
 

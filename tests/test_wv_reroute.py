@@ -18,7 +18,7 @@ import pytest
 from RsWaveform import codecs, wv
 from RsWaveform.errors import WvParseError
 from RsWaveform.legacy import Meta, ParentStorage, Storage
-from RsWaveform.meta.defaults import DefaultClock
+from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.waveform import Waveform
 from RsWaveform.wv import _model
 

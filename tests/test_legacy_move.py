@@ -31,6 +31,8 @@ from RsWaveform.legacy import meta as legacy_meta
 from RsWaveform.legacy.meta import defaults as legacy_defaults
 from RsWaveform.legacy.meta.meta_base import MetaBase
 
+from ._deprecated import allow_deprecated_name
+
 ROOT = Path(__file__).resolve().parents[1]
 PICKLES = Path(__file__).resolve().parent / "data" / "pickles_060"
 
@@ -114,6 +116,7 @@ def test_root_name_is_the_legacy_class(name):
     assert getattr(RsWaveform, name) is getattr(legacy, name)
 
 
+@allow_deprecated_name("Storage")
 def test_root_storage_is_the_legacy_storage():
     assert RsWaveform.Storage is RsWaveform.legacy.Storage
 
@@ -131,6 +134,7 @@ def test_old_submodule_stays_an_attribute_of_the_package(name):
     assert getattr(RsWaveform, name).__name__ == f"RsWaveform.{name}"
 
 
+@allow_deprecated_name("utility.integer_indexedproperty.IntegerIndexedProperty")
 def test_deprecated_integer_indexed_property_is_the_moved_class():
     from RsWaveform.utility.integer_indexedproperty import IntegerIndexedProperty
 
@@ -138,6 +142,9 @@ def test_deprecated_integer_indexed_property_is_the_moved_class():
     assert issubclass(IntegerIndexedProperty, legacy.IndexedAccessor)
 
 
+@allow_deprecated_name(
+    "meta.Meta", "parent_storage.ParentStorage", "storage.Storage", "RsWaveform", "Iqw"
+)
 def test_isinstance_holds_across_both_import_paths():
     from RsWaveform.meta import Meta
     from RsWaveform.parent_storage import ParentStorage
@@ -153,6 +160,7 @@ def test_isinstance_holds_across_both_import_paths():
     assert issubclass(legacy.IqTar, RsWaveform.RsWaveform)
 
 
+@allow_deprecated_name("load_interface.LoadInterface", "RsWaveform")
 def test_subclass_of_old_base_class_path_is_a_legacy_subclass():
     from RsWaveform.load_interface import LoadInterface as OldLoadInterface
 
@@ -265,6 +273,7 @@ def test_star_import_of_an_alias_gives_the_public_names():
     assert namespace["ParentStorage"] is legacy.ParentStorage
 
 
+@allow_deprecated_name("storage.encode_datetime", "storage.msgpack_import")
 def test_old_names_keep_working_for_a_module_level_constant():
     from RsWaveform.storage import encode_datetime, msgpack_import
 
@@ -272,6 +281,7 @@ def test_old_names_keep_working_for_a_module_level_constant():
     assert msgpack_import is legacy.storage.msgpack_import
 
 
+@allow_deprecated_name("parent_storage.datetime")
 def test_patching_an_alias_attribute_changes_the_real_module(monkeypatch):
     old = _module("RsWaveform.parent_storage")
 
@@ -328,6 +338,7 @@ def test_dunder_attribute_written_to_an_alias_stays_on_the_alias():
         old.__dict__.pop("__fixture_marker__", None)
 
 
+@allow_deprecated_name("meta.meta_wv.MetaWv", "meta.defaults.META_WV_DEFAULTS")
 def test_alias_package_keeps_its_old_submodules():
     from RsWaveform import meta
 
@@ -547,6 +558,7 @@ def test_060_pickle_loads_and_equals_the_expected_object(name, expected_objects)
     assert _same(loaded, expected_objects[expected_name])
 
 
+@allow_deprecated_name("Storage")
 def test_060_pickles_load_as_the_legacy_classes():
     def load(name):
         return pickle.loads((PICKLES / f"{name}.pkl").read_bytes())  # noqa: S301

@@ -16,10 +16,10 @@ import RsWaveform
 from RsWaveform import (
     MultiChannelWaveform,
     MultiSegmentWaveform,
-    ParentStorage,
     Waveform,
     WaveformItem,
 )
+from RsWaveform.legacy import ParentStorage
 
 Loaded = Waveform | MultiSegmentWaveform | MultiChannelWaveform
 

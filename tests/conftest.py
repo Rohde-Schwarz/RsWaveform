@@ -2,6 +2,8 @@ import os
 
 import pytest
 
+from ._deprecated import allow_deprecated_name, allowing_deprecated_name
+
 
 @pytest.fixture
 def reference_waveform_file_name(request) -> str:
@@ -74,3 +76,35 @@ def _forget_deprecated_names():
 
     _shim_warning.reset_record()
     yield
+
+
+# Two test files keep their text from the 0.6 line and read the old paths on purpose.
+# They are not edited, so the opt-out for exactly the names they read sits here: at
+# collection, where they import the old paths, and for each of their tests.
+_OLD_PATH_FILES = {
+    "test_compat_050.py": ("RsWaveform", "IqTar", "ParentStorage"),
+    "test_Storage.py": (
+        "meta.Meta",
+        "parent_storage.ParentStorage",
+        "storage.Storage",
+        "storage.encode_datetime",
+        "storage.msgpack_import",
+    ),
+}
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_make_collect_report(collector):
+    names = _OLD_PATH_FILES.get(collector.path.name) if collector.path else None
+    if isinstance(collector, pytest.Module) and names:
+        with allowing_deprecated_name(*names):
+            yield
+    else:
+        yield
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        names = _OLD_PATH_FILES.get(item.path.name)
+        if names:
+            item.add_marker(allow_deprecated_name(*names))

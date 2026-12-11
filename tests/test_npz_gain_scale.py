@@ -9,9 +9,10 @@ import warnings
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, WaveformItem, convert, npz, write_many
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform import WaveformItem, convert, npz, write_many
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 SAMPLES = np.array([0.5 + 0.25j, -0.75j, 0.1 - 0.9j], dtype=np.complex64)
 

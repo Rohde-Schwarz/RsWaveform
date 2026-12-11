@@ -17,11 +17,11 @@ import pytest
 from RsWaveform import npz, wv
 from RsWaveform.iqtar import Load as IqTarLoad
 from RsWaveform.iqtar import Save as IqTarSave
-from RsWaveform.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
+from RsWaveform.legacy.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 from RsWaveform.model.meta_mapping import meta_from_legacy, meta_to_legacy
 from RsWaveform.model.meta_types import IqTarMeta, WvsMeta
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data")
 SINGLE_SEGMENT_FILE = os.path.join(DATA_DIR, "dummy.wv")

@@ -7,9 +7,10 @@ import io
 import numpy as np
 import pytest
 
-from RsWaveform import RsWaveform, iqtar, wv
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage
+from RsWaveform import iqtar, wv
+from RsWaveform.legacy import RsWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage
 
 
 def _samples() -> np.ndarray:

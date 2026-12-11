@@ -11,7 +11,7 @@ import RsWaveform
 from RsWaveform import WaveformItem, bulk
 from RsWaveform.errors import BulkError, ReadManyError
 from RsWaveform.legacy.meta.defaults import DEFAULT_CLOCK_HZ
-from RsWaveform.parent_storage import ParentStorage
+from RsWaveform.legacy.parent_storage import ParentStorage
 
 FIXED_DATE = datetime(2026, 1, 2, 3, 4, 5)
 

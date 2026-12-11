@@ -11,7 +11,7 @@ LEGACY = {"allow_pickle": True}
 
 
 def _wf(**kwargs):
-    return RsWaveform.RsWaveform(npz.Load, npz.Save, **kwargs)
+    return RsWaveform.legacy.RsWaveform(npz.Load, npz.Save, **kwargs)
 
 
 def test_constructor_forwards_load_options(reference_npz_file_name):
@@ -55,7 +55,7 @@ def test_frombytes_forwards_options(reference_npz_file_name):
 
 
 def test_subclasses_accept_load_options(reference_iqtar_file_name):
-    wf = RsWaveform.IqTar(
+    wf = RsWaveform.legacy.IqTar(
         file=reference_iqtar_file_name, load_options={"strict": False}
     )
     assert len(wf.data[0]) > 0
