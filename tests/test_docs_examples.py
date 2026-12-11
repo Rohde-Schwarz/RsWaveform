@@ -619,7 +619,7 @@ def test_an_iqtar_save_needs_tell_and_not_seek():
     w = Waveform(np.ones(4, dtype=np.complex64), 1e6)
     writer = Writer()
 
-    RsWaveform.save(w, writer, format="iqtar")
+    RsWaveform.save(w, typing.cast("typing.Any", writer), format="iqtar")
     assert writer.size > 0
     with pytest.raises(AttributeError):
-        RsWaveform.save(w, WriteOnly(), format="iqtar")
+        RsWaveform.save(w, typing.cast("typing.Any", WriteOnly()), format="iqtar")
