@@ -215,8 +215,9 @@
   and the result are unchanged. `write_many` accepts `Waveform`, `MultiSegmentWaveform`
   and `MultiChannelWaveform` items next to the legacy items, also in one mixed list; a
   model object has the bytes of a single `save` and is staged with the other files, so
-  the save warnings (clipping, a dropped clock, values stored as 0) are emitted once
-  for the call before any target is touched
+  the save warnings are emitted before any target is touched (clipping and values
+  stored as 0 merge into one warning each for the call; a dropped clock warns once
+  per distinct clock)
   (with the filter `error` no file is created or replaced), and a format that cannot
   hold its type raises `TypeError` before the first file is written. Files written
   from legacy items keep their bytes, and so do the error and warning behavior of both

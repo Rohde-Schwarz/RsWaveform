@@ -43,8 +43,9 @@ DATA = Path(__file__).resolve().parent / "data"
 MIGRATION = ROOT / "MIGRATION.md"
 README = ROOT / "README.md"
 
-# The sections of the README whose Python blocks run: the quick start and the examples
-# of the legacy classes, which read and write small files.
+# The sections of the README whose Python blocks run: the quick start, the examples
+# of the legacy classes, and the streaming and bulk examples, which read and write
+# small files.
 README_SECTIONS = (
     "Quick start",
     "Legacy classes",
@@ -54,7 +55,9 @@ README_SECTIONS = (
     "Save iqw files (legacy classes)",
     "Load iqtar files (legacy classes)",
     "Save iqtar files (legacy classes)",
-    "Digital signal processing utilites",
+    "Digital signal processing utilities",
+    "Streaming, bulk writing and conversion",
+    "Bulk reading and writing",
 )
 
 FENCE = re.compile(r"^```(\S*)\s*$")

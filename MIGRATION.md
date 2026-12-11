@@ -542,9 +542,11 @@ with warnings.catch_warnings():
 ```
 
 `write_many` and `convert` write each file to a staging directory first. They move the
-files to their targets after the warnings are emitted. For `write_many` the three save
-warnings above come once for the call, from the calling thread, after every file is
-staged and before the first target is moved. With the filter `error`, the call raises
+files to their targets after the warnings are emitted. For `write_many` the save
+warnings above come from the calling thread, after every file is staged and before the
+first target is moved: clipping and zeroed-samples warnings merge into one each for
+the call, and a clock warning comes once per distinct clock that an iqw file drops.
+With the filter `error`, the call raises
 and no target is created or replaced, as for a single save.
 
 ```python
@@ -653,6 +655,9 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
   `ZeroedSamplesWarning` before the archive is written (see
   [Warnings on save and staging](#warnings-on-save-and-staging)).
 - iqw and npz store neither. They ignore `gain` and `scale` and warn.
+- iq.tar takes no `gain`: a typed save raises `TypeError` for it (it is not among the
+  options in the table above), while the legacy `IqTar.save` and a global `gain` of
+  `write_many` ignore it with a `UserWarning`.
 
 ```python
 import numpy as np
