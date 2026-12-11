@@ -342,6 +342,8 @@ def test_dunder_attribute_written_to_an_alias_stays_on_the_alias():
 def test_alias_package_keeps_its_old_submodules():
     from RsWaveform import meta
 
+    importlib.import_module("RsWaveform.meta.meta_wv")
+    importlib.import_module("RsWaveform.meta.defaults")
     assert meta.meta_wv.__name__ == "RsWaveform.meta.meta_wv"
     assert meta.meta_wv.MetaWv is legacy_meta.meta_wv.MetaWv
     assert meta.defaults.META_WV_DEFAULTS is legacy_defaults.META_WV_DEFAULTS

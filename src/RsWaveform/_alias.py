@@ -372,7 +372,16 @@ class _ForwardingModule(types.ModuleType):
 
 
 class _WarningModule(types.ModuleType):
-    """Module type that warns once when some names are read as attributes."""
+    """Module type that warns once when some names are read as attributes.
+
+    Cost: the type replaces the class of the package root, so every attribute read on
+    the root goes through ``__getattribute__`` in Python, not only the read of a
+    deprecated name. On Python 3.14 a root read takes about 0.11 to 0.12 us instead of
+    0.02 us on a plain module, and a deprecated name that already warned about 0.2 to
+    0.3 us. That is small next to the file I/O of ``load`` and ``save``, but a tight
+    loop of root reads such as ``RsWaveform.calculate_rms(x)`` on tiny arrays shows it;
+    ``from RsWaveform import calculate_rms`` once, or ``RsWaveform.legacy``, avoids it.
+    """
 
     _warn_targets: typing.Mapping[str, str]
 

@@ -88,7 +88,6 @@ def test_missing_mandatory_tag_warns_and_strict_raises():
 def test_clean_file_loads_without_warnings():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        warnings.simplefilter("ignore", DeprecationWarning)  # the old root name
         RsWaveform.legacy.RsWaveform().frombytes(make_wv_from_codes(CODES))
 
 
