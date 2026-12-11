@@ -1,6 +1,6 @@
 # RsWaveform
 
-[![Documentation Status](https://readthedocs.org/projects/rswaveform/badge/?version=latest)](https://rswaveform.readthedocs.io/en/latest/?badge=latest) [![Build Status](https://github.com/Rohde-Schwarz/RsWaveform/actions/workflows/tests.yml/badge.svg)](https://github.com/Rohde-Schwarz/RsWaveform/actions/) [![PyPI Versions](https://img.shields.io/pypi/pyversions/RsWaveform.svg)](https://pypi.python.org/pypi/RsWaveform) ![PyPI - Downloads](https://img.shields.io/pypi/dm/RsWaveform)  [![PyPI Status](https://img.shields.io/pypi/status/RsWaveform.svg)](https://pypi.python.org/pypi/RsWaveform) [![PyPI License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![Documentation Status](https://readthedocs.org/projects/rswaveform/badge/?version=latest)](https://rswaveform.readthedocs.io/en/latest/?badge=latest) [![Build Status](https://github.com/Rohde-Schwarz/RsWaveform/actions/workflows/tests.yml/badge.svg)](https://github.com/Rohde-Schwarz/RsWaveform/actions/) [![PyPI Versions](https://img.shields.io/pypi/pyversions/RsWaveform.svg)](https://pypi.python.org/pypi/RsWaveform) ![PyPI - Downloads](https://img.shields.io/pypi/dm/RsWaveform)  [![PyPI Status](https://img.shields.io/pypi/status/RsWaveform.svg)](https://pypi.python.org/pypi/RsWaveform) [![PyPI License](https://img.shields.io/badge/License-MIT-green)](https://github.com/Rohde-Schwarz/RsWaveform/blob/main/LICENSE)
 
 > Load, manipulate and save R&S waveform files
 
@@ -41,19 +41,80 @@ protection against malicious XML.
 
 To set up your environment, just run
 
-```py 
+```sh
 pip install -r requirements-dev.txt
 ```
 
 ## Usage
 
+### Quick start
+
+`RsWaveform.load` reads a wv, iqw, iq.tar or npz file and returns what it holds. `save` writes it. The format comes from the file suffix.
+
+```python
+import numpy as np
+import RsWaveform
+from RsWaveform import Waveform
+
+# A waveform: complex samples, the sample rate in Hz, and metadata.
+iq = (0.5 * np.exp(2j * np.pi * np.arange(1000) / 100)).astype(np.complex64)
+Waveform(iq, 1e6, {"comment": "tone"}).save("tone.wv")
+
+# Load it. The result is a Waveform, because the file holds one segment.
+w = RsWaveform.load("tone.wv")
+print(type(w).__name__, w.clock, w.meta["comment"])
+print(w.iq.dtype, len(w.iq))
+
+# Write the same waveform to other formats.
+w.save("tone.iq.tar")
+w.save("tone.npz")
+```
+
+The class that you call decides the type of the result. A file with several segments (wv) or channels (iq.tar) needs the matching collection:
+
+```python
+import RsWaveform
+from RsWaveform import MultiSegmentWaveform, Waveform
+
+single = Waveform.load("tests/data/dummy.wv")
+segments = MultiSegmentWaveform.load("tests/data/dummy_mwv.wv")
+print(len(segments), [part.clock for part in segments.parts])
+
+# Waveform.load raises RsWaveformError for a file with several segments.
+try:
+    Waveform.load("tests/data/dummy_mwv.wv")
+except RsWaveform.RsWaveformError as error:
+    print("several segments:", error)
+```
+
+Save a collection the same way, and use `MultiChannelWaveform` for iq.tar files with several channels:
+
+```python
+import numpy as np
+import RsWaveform
+from RsWaveform import MultiChannelWaveform, MultiSegmentWaveform, Waveform
+
+iq = np.zeros(8, dtype=np.complex64)
+first = Waveform(iq, 1e6)
+second = Waveform(iq[:4], 2e6)
+
+MultiSegmentWaveform([first, second]).save("segments.wv")  # segments may differ
+MultiChannelWaveform([first, first]).save("channels.iq.tar")  # channels may not
+print(type(RsWaveform.load("segments.wv")).__name__)
+print(type(RsWaveform.load("channels.iq.tar")).__name__)
+```
+
+`Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform` are dataclasses. `read_many(paths, as_type="auto")` loads many files as these types, and `write_many` accepts them. [MIGRATION.md](https://github.com/Rohde-Schwarz/RsWaveform/blob/main/MIGRATION.md) explains the metadata, the options of each format, `scale` versus `gain` and the deprecation timeline, and maps 0.6 code to the new API.
+
+### Legacy classes
+
 ```py
 import RsWaveform
 ```
 
-The classes `RsWaveform`, `Iqw` and `IqTar` (and `ParentStorage`, `Storage`, `Meta`, `LoadInterface`, `SaveInterface` and `IndexedAccessor`) live in `RsWaveform.legacy` and stay available. Reading them through the package root (`RsWaveform.Iqw`) or through the old modules (`RsWaveform.storage`, `RsWaveform.meta` and so on) emits a `DeprecationWarning` once per name, and those paths are removed in 1.0. The same holds for the root constants `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` (now in `RsWaveform.legacy.meta.defaults`) and the private `_KNOWN_META_KEYS` (now in `RsWaveform.legacy.rswaveform`). Importing `RsWaveform` and `RsWaveform.legacy` is silent. For new code use `RsWaveform.load` and `RsWaveform.save` with `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform`. The examples below use the new location of the legacy classes.
+The classes `RsWaveform`, `Iqw` and `IqTar` (and `ParentStorage`, `Storage`, `Meta`, `LoadInterface`, `SaveInterface` and `IndexedAccessor`) live in `RsWaveform.legacy` and stay available, with the behavior of 0.6. Reading them through the package root (`RsWaveform.Iqw`) or through the old modules (`RsWaveform.storage`, `RsWaveform.meta` and so on) emits a `DeprecationWarning` once per name, and those paths are removed in 1.0. The same holds for the root constants `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` (now in `RsWaveform.legacy.meta.defaults`) and the private `_KNOWN_META_KEYS` (now in `RsWaveform.legacy.rswaveform`). Importing `RsWaveform` and `RsWaveform.legacy` is silent. The `RsWaveform.legacy` package itself stays, frozen through 1.x, and is removed in 2.0; there is no 0.8 release. The examples below use the new location of the legacy classes and show their results as comments.
 
-### Load waveform files
+### Load waveform files (legacy classes)
 
 ```py
 import RsWaveform
@@ -63,28 +124,28 @@ wv = RsWaveform.legacy.RsWaveform(file=filename)
 # default loader + saver will be used which is currently a ".wv" type
 # This is the same as wv = RsWaveform.legacy.RsWaveform(load=RsWaveform.wv.Load, save=RsWaveform.wv.Save, file=filename)
 wv.data[0]
->> array([0.20001832+0.40000612j, 0.6000244 +0.80001223j], dtype=complex64)
+# array([0.20001832+0.40000612j, 0.6000244 +0.80001223j], dtype=complex64)
 wv.meta[0]
->> {
-    'type': 'SMU-WV',
-    'copyright': 'Rohde & Schwarz',
-    'comment': 'Test waveform file',
-    'clock': 100000000.0,
-    'marker': {'marker_list_1': [[0, 1], [32, 0], [63, 0]]},
-    'control_length': 2,
-    'control_list': array([[0, 1], [1, 0], [1, 0], [0, 1]], dtype=uint8),
-    'rms': 2.220703,
-    'peak': 0.0,
-    'samples': 2,
-    'reflevel': -20.0,
-    'date': datetime.datetime(2025, 7, 29, 9, 43, 51),
-    'encryption_flag': False,
-    'center_frequency': 1000000000.0,
-    'scalingfactor': 1
-}
+# {
+#     'type': 'SMU-WV',
+#     'copyright': 'Rohde & Schwarz',
+#     'comment': 'Test waveform file',
+#     'clock': 100000000.0,
+#     'marker': {'marker_list_1': [[0, 1], [32, 0], [63, 0]]},
+#     'control_length': 2,
+#     'control_list': array([[0, 1], [1, 0], [1, 0], [0, 1]], dtype=uint8),
+#     'rms': 2.220703,
+#     'peak': 0.0,
+#     'samples': 2,
+#     'reflevel': -20.0,
+#     'date': datetime.datetime(2025, 7, 29, 9, 43, 51),
+#     'encryption_flag': False,
+#     'center_frequency': 1000000000.0,
+#     'scalingfactor': 1
+# }
 ```
 
-### Save waveform files
+### Save waveform files (legacy classes)
 
 ```py
 import RsWaveform
@@ -129,19 +190,27 @@ warnings.filterwarnings("error", category=ClockNotStoredWarning)
 warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)
 ```
 
-The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces the 0.5.x sample codes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. For the typed API an iq.tar `Waveform.iq` holds volts: `RsWaveform.save(w, path)` without `scale` writes `w.meta["full_scale_volts"]` and stores the samples normalized by it, so a loaded file saves and loads back with the same samples, within the precision of the stored samples, while `save(w, path, scale=w.meta["full_scale_volts"])` writes the samples unchanged and so applies the factor twice on the next load. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.
+The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces the 0.5.x sample codes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. For the typed API an iq.tar `Waveform.iq` holds volts: `RsWaveform.save(w, path)` without `scale` writes `w.meta["full_scale_volts"]` and stores the samples normalized by it, so a loaded file saves and loads back with the same samples, within the precision of the stored samples, while `save(w, path, scale=w.meta["full_scale_volts"])` writes the samples unchanged and so applies the factor twice on the next load. iqw stores neither, so a typed save ignores `scale` and `gain` there with a `UserWarning`. A typed iq.tar save takes no `gain` and raises `TypeError` for it; the legacy `IqTar.save` and a global `gain` of `write_many` ignore it with a `UserWarning` instead.
 
 ### Streaming, bulk writing and conversion
 
-```py
-from RsWaveform import WvWriter, convert, write_many
+```python
+import numpy as np
+from RsWaveform import Waveform, WvWriter, convert, write_many
 
-with WvWriter("big.wv", clock=100e6) as writer:   # constant memory
+blocks = [np.zeros(1000, dtype=np.complex64), np.ones(1000, dtype=np.complex64)]
+with WvWriter("big.wv", clock=100e6) as writer:  # constant memory
     for block in blocks:
         writer.write(block)
 
+# convert needs an existing iqw file; save one first.
+Waveform(np.zeros(8, dtype=np.complex64), 1e9).save("capture.iqw")
 convert("capture.iqw", "capture.wv", clock=100e6)  # format from the suffix; iqw has no clock
-write_many(items, workers=4)                       # many files, shared header work
+
+items = [
+    (f"part{i}.npz", Waveform(np.zeros(8, dtype=np.complex64), 1e6)) for i in range(2)
+]
+write_many(items, workers=2)  # many files, shared header work
 ```
 
 `RsWaveform.legacy.RsWaveform().load_in_chunks(file, nr_samples, samples_offset)` reads a window of a wv file without reading the whole file.
@@ -152,23 +221,36 @@ write_many(items, workers=4)                       # many files, shared header w
 
 Every item is checked before the first write. A malformed item, a duplicate path or an unknown keyword argument (`TypeError`) raises without writing anything. `workers` runs the files on a thread pool, and results keep the input order. A failed file does not stop the batch: the call raises `WriteManyError` or `ReadManyError` (both `BulkError`, a `ValueError`) with `.errors` as `(index, target, exception)`, and `ReadManyError.results` holds the other loaded files.
 
-The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. The typed `save` of a `MultiSegmentWaveform` or `MultiChannelWaveform` to npz also records which of the two it is and its file meta data, so `load` returns the same type; `convert` and `write_many` of legacy items (`WaveformItem`, `RsWaveform`, `ParentStorage`) write the plain entries only; only the typed `save` writes `layout` and the file meta data, and `write_many` uses it for model objects (see below). iq.tar stores the segments as channels, which need the same number of samples. iqw stores neither meta data nor segments, so an iqw file holds one segment: saving a waveform with more than one segment raises `ValueError` and writes nothing, also in `write_many`. Save each segment to its own file. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
+The formats keep different parts of a multi-segment waveform. npz keeps each segment with its meta data, and wv writes one MWV file. The typed `save` of a `MultiSegmentWaveform` or `MultiChannelWaveform` to npz also records which of the two it is and its file meta data, so `load` returns the same type; `convert` and `write_many` of legacy items (`WaveformItem`, `RsWaveform`, `ParentStorage`) write the plain entries only; only the typed `save` writes `layout` and the file meta data, and `write_many` uses it for model objects (see below). A legacy item keeps that shape in iq.tar: its segments are stored as channels, which need the same number of samples. iqw stores neither meta data nor segments, so an iqw file holds one segment: saving a legacy waveform with more than one segment raises `ValueError` and writes nothing, also in `write_many` with a legacy item. The typed API is stricter: a `MultiSegmentWaveform` cannot be saved to iqw or iq.tar at all and raises `TypeError` (see below). Save each segment to its own file. npz keeps meta values of Python and numpy types, such as `complex`, `datetime64` and `timedelta64`, exactly, without pickle.
 
-```py
+```python
+import numpy as np
 from RsWaveform import WaveformItem, read_many, write_many
 
+samples_a = np.zeros(4, dtype=np.complex64)
+samples_b = np.full(4, 0.5 + 0j, dtype=np.complex64)
 wv_item: WaveformItem = {"data": samples_a, "meta": {"clock": 1e6}}
-paths = write_many([("a.wv", wv_item), ("b.iqw", {"data": samples_b})], workers=4)
-[a, b] = read_many(paths, workers=4)   # ParentStorage objects, input order
-a.storages[0].data                     # complex samples of a.wv
+paths = write_many(
+    [("a.wv", wv_item), ("b.iqw", {"data": samples_b, "meta": {"clock": 1e9}})],
+    workers=2,
+)
+[a, b] = read_many(paths, workers=2)  # ParentStorage objects, input order
+a.storages[0].data  # complex samples of a.wv
 
-write_many(zip(["a.npz", "b.npz"], [a, b]))   # keeps segments and meta data
+write_many(zip(["a.npz", "b.npz"], [a, b]))  # keeps segments and meta data
 ```
 
 To work with the typed model objects (`Waveform`, `MultiSegmentWaveform`, `MultiChannelWaveform`) instead, pass `as_type=` to `read_many`: a model type loads every file as that type, and `"auto"` (or `None`) gives what each file holds, as `load` does. Without `as_type` the result stays a list of `ParentStorage` objects. `write_many` accepts the model objects as items, mixed with the items above. A model object is written by the typed `save`, so a `MultiSegmentWaveform` or `MultiChannelWaveform` in an npz file has the `layout` and file meta data members and `read_many(..., as_type="auto")` gives back the same type, while a legacy item in the same call is written as plain entries without them. A format that cannot hold a type (for example iqw and a `MultiSegmentWaveform`) raises `TypeError` before anything is read or written.
 
-```py
-waveforms = read_many(paths, as_type="auto", workers=4)   # Waveform, MultiSegmentWaveform, ...
+```python
+import numpy as np
+from RsWaveform import read_many, write_many
+
+wv_item = {"data": np.zeros(4, dtype=np.complex64), "meta": {"clock": 1e6}}
+iqw_item = {"data": np.zeros(4, dtype=np.complex64), "meta": {"clock": 1e9}}
+paths = write_many([("a.wv", wv_item), ("b.iqw", iqw_item)])
+
+waveforms = read_many(paths, as_type="auto", workers=2)  # Waveform, MultiSegmentWaveform, ...
 write_many([("copy.npz", waveforms[0]), ("raw.wv", wv_item)])
 ```
 
@@ -193,7 +275,7 @@ Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` 
 
 Measured with `benchmarks/run.py` (1M samples, best of 7), 0.5.0 and 0.6.0 back to back on the same machine; see `benchmarks/results/before_full.json` and `after.json`. Timings vary by about 20% between runs. wv save is on par with 0.5.0 although it now also rounds half away from zero, clips and checks for non-finite values.
 
-### Load iqw files
+### Load iqw files (legacy classes)
 
 ```py
 import RsWaveform
@@ -205,10 +287,10 @@ iqw = RsWaveform.legacy.Iqw(
 # This is the same as iqw = RsWaveform.legacy.Iqw(load=RsWaveform.iqw.Load,
 # save=RsWaveform.iqw.Save, file=filename)
 iqw.data[0]
->> array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
+# array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
 ```
 
-### Save iqw files
+### Save iqw files (legacy classes)
 
 ```py
 import RsWaveform
@@ -222,7 +304,7 @@ iqw.data[0] = np.ones((2,)) + 1j * np.zeros((1,))
 iqw.save(r"someFileName.iqw")  # save to file
 ```
 
-### Load iqtar files
+### Load iqtar files (legacy classes)
 
 ```py
 import RsWaveform
@@ -235,31 +317,31 @@ iqtar = RsWaveform.legacy.IqTar(file=filename)
 # This is the same as iqtar = RsWaveform.legacy.IqTar(load=RsWaveform.iqtar.Load,
 # save=RsWaveform.iqtar.Save, file=filename)
 iqtar.data[0]
->> array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
+# array([0.2+0.4j, 0.6+0.8j], dtype=complex64)
 iqtar.meta[0]
->> {
-    'type': ('SMU-WV', 0),
-    'copyright': 'Rohde & Schwarz',
-    'comment': 'RS WaveForm, TheAE-RA',
-    'clock': 10000.0,
-    'marker': {},
-    'control_length': None,
-    'control_list': None,
-    'rms': None,
-    'peak': None,
-    'samples': 2,
-    'reflevel': None,
-    'date': datetime.datetime(2023, 3, 1, 10, 19, 37, 43312),
-    'scalingfactor': 1.0,
-    'datatype': 'float32',
-    'format': 'complex',
-    'name': 'Python iq.tar Writer (iqdata.py)',
-    'center_frequency': 1000000000.0
-}
+# {
+#     'type': ('SMU-WV', 0),
+#     'copyright': 'Rohde & Schwarz',
+#     'comment': 'RS WaveForm, TheAE-RA',
+#     'clock': 10000.0,
+#     'marker': {},
+#     'control_length': None,
+#     'control_list': None,
+#     'rms': None,
+#     'peak': None,
+#     'samples': 2,
+#     'reflevel': None,
+#     'date': datetime.datetime(2023, 3, 1, 10, 19, 37, 43312),
+#     'scalingfactor': 1.0,
+#     'datatype': 'float32',
+#     'format': 'complex',
+#     'name': 'Python iq.tar Writer (iqdata.py)',
+#     'center_frequency': 1000000000.0
+# }
 
 ```
 
-### Save iqtar files
+### Save iqtar files (legacy classes)
 
 ```py
 import RsWaveform
@@ -287,7 +369,7 @@ iqtar.meta[0].comment = 'RS WaveForm, TheAE-RA'
 iqtar.save("somefilename.iq.tar")
 ```
 
-### Digital signal processing utilites
+### Digital signal processing utilities
 
 The RsWaveform package provides also these convenience functions for digital
 signal processing
@@ -307,11 +389,11 @@ import numpy as np
 data = RsWaveform.normalize(np.ones((2,)) + 1j * np.zeros((1,)))
 
 RsWaveform.calculate_peak(data)
->> 0.0
+# 0.0
 RsWaveform.calculate_rms(data)
->> 0.0
+# 0.0
 RsWaveform.calculate_par(data)
->> 0.0
+# 0.0
 ```
 
 ## Contributing
