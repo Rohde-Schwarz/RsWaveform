@@ -54,7 +54,7 @@ other legacy names work the same way: `RsWaveform.legacy.Iqw`, `RsWaveform.legac
 | Save | `wf.data[0] = iq`, `wf.meta[0]["clock"] = 1e6`, `wf.save(path)` | `Waveform(iq, 1e6).save(path)` |
 | Many files | `read_many(paths)` gives `ParentStorage` objects | `read_many(paths, as_type="auto")` gives model objects |
 | wv level | `save(path, gain=0.5)` | `w.save(path, gain=0.5)` |
-| iq.tar volts | `save(path, scale=2.0)` | `meta["full_scale_volts"] = 2.0`, or `save(path, scale=2.0)` |
+| iq.tar volts | `save(path, scale=2.0)` | `save(path, scale=2.0)` for samples stored as they are; `meta["full_scale_volts"] = 2.0` for samples in volts, stored divided by it |
 
 You can move one call at a time. The legacy classes and the typed API read and write
 the same files.
@@ -601,7 +601,7 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
 | Format | Meaning of `scale` in 0.6 | Use in 0.7 |
 |---|---|---|
 | wv | the int16 full scale (deprecated) | `gain` in (0, 1] |
-| iq.tar | the full-scale voltage in volts | `meta["full_scale_volts"]`; `scale=` still works |
+| iq.tar | the full-scale voltage in volts | `meta["full_scale_volts"]` for samples in volts; `scale=` for samples stored as they are |
 | iqw | ignored, with a `UserWarning` | nothing |
 | npz | ignored, with a `UserWarning` | nothing |
 
@@ -610,12 +610,20 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
   `DeprecationWarning` and is removed in 1.0. There is no `gain` for
   `scale=32768`, because `gain` cannot exceed 1. A wv file gets no volts: the key
   `full_scale_volts` has no effect on a wv save.
-- iq.tar: the file stores a `ScalingFactor` in volts. The samples are written unchanged,
-  and a load multiplies them by the factor. A save writes `full_scale_volts` from the
-  metadata, or the `scale` argument if you pass one, or 1.
-- Because `load` already multiplied the samples, saving a loaded file again with its own
-  `full_scale_volts` applies the factor a second time on the next load. Pass `scale=1`
-  to write the loaded samples as they are.
+- iq.tar: the file stores a `ScalingFactor` in volts, and a load multiplies the stored
+  samples by it, so `Waveform.iq` holds volts. `save(w)` writes `full_scale_volts`
+  from the metadata, or 1, and stores the samples divided by it. `save(w, scale=s)`
+  writes `s` and the samples unchanged, as `scale` did in 0.6.
+- A loaded file therefore saves and loads back with the same `full_scale_volts` and the
+  same samples, within the precision of the stored samples (float32 for float32 and
+  integer payloads). Do not pass the loaded factor as `scale`:
+  `save(w, scale=w.meta["full_scale_volts"])` writes the samples unchanged and applies
+  the factor a second time on the next load. A `full_scale_volts` that is 0 or infinite
+  at the precision of the samples (such as one above the float32 maximum for `complex64`),
+  or that makes a finite sample overflow, raises `ValueError`; one that is neither a
+  real number nor a numeric text raises `TypeError`. Finite nonzero samples that the
+  division makes too small for the stored type are stored as 0, with a `UserWarning`
+  before anything is written.
 - iqw and npz store neither. They ignore `gain` and `scale` and warn.
 
 ```python
@@ -632,13 +640,18 @@ Waveform(iq, 1e6, {"full_scale_volts": 2.0}).save("volts.iq.tar")
 loaded = RsWaveform.load("volts.iq.tar")
 print(loaded.meta["full_scale_volts"], round(float(loaded.iq[0].real), 3))
 
-loaded.save("same.iq.tar", scale=1)
-print(round(float(RsWaveform.load("same.iq.tar").iq[0].real), 3))
+loaded.save("same.iq.tar")
+again = RsWaveform.load("same.iq.tar")
+print(again.meta["full_scale_volts"], round(float(again.iq[0].real), 3))
+
+loaded.save("twice.iq.tar", scale=loaded.meta["full_scale_volts"])
+print(round(float(RsWaveform.load("twice.iq.tar").iq[0].real), 3))
 ```
 
 ```text
 0.5
-2.0 2.0
+2.0 1.0
+2.0 1.0
 2.0
 ```
 
@@ -796,12 +809,14 @@ These warn on use and are removed in 1.0.
 
 ## Subclass hooks and codecs stay
 
-Code that subclasses the legacy `Load` and `Save` classes keeps working. The hooks and
-the codec contract are part of the legacy API. They stay through 1.x, and 0.7 emits no
-warning for them.
+Code that subclasses the legacy `Load` and `Save` classes keeps working, with one
+exception for iqw loading, listed below. The hooks and the codec contract are part of
+the legacy API. They stay through 1.x, and 0.7 emits no warning for them.
 
 The legacy classes bind the hooks and pass them into the format adapter, so an
-overriding subclass controls the payload as in 0.6. `RsWaveform.load` and
+overriding subclass controls the payload as in 0.6. This holds for the wv hooks and for
+`iqw.Save._prepare_data`. For iqw loading it holds only for `load_in_chunks`, see the
+last bullets. `RsWaveform.load` and
 `RsWaveform.save` do not call hooks. They decode and encode with the stock code and the
 registered codecs.
 
@@ -814,8 +829,13 @@ registered codecs.
   when it is not `"half_away"`. For another value it raises `TypeError` if the override
   has neither a `rounding` parameter nor `**kwargs`. An override replaces the encoding
   step, so the override must encrypt.
-- `iqw.Save._prepare_data(iq_samples)` and `iqw.Load._extract_iq(content)` work the
-  same way. `iqw.Load._extract_iq` is an instance method.
+- `iqw.Save._prepare_data(iq_samples)` works the same way: an override replaces the
+  encoding step.
+- `iqw.Load.load()` does not call an overridden `_extract_iq(content)` (an instance
+  method) or `_extract_data`. It decodes through the format adapter. It has done so
+  since 0.6.0; 0.5.0 called the overrides. `iqw.Load.load_in_chunks()` still calls
+  them. The decision on `load()` is open. If you rely on such an override, test it
+  against your version.
 - `wv.Load.load_in_chunks` still calls an override of `_extract_iq_chunks` until 1.0.
   The base method of it emits a `DeprecationWarning`.
 
@@ -893,8 +913,8 @@ True 0.5
 1. Run your tests with `-W error::DeprecationWarning`. Each warning names a replacement.
 2. Replace the old names with `RsWaveform.legacy.<name>`, or move to `RsWaveform.load`
    and `RsWaveform.save`.
-3. Replace `scale=` of wv saves with `gain=`. Check iq.tar saves of loaded files for
-   `scale=1`.
+3. Replace `scale=` of wv saves with `gain=`. Saves of loaded iq.tar files need no
+   `scale=1`; do not pass the loaded `full_scale_volts` as `scale`.
 4. If 0.6 must read your pickles, write them with 0.6, or stop using pickle for
    waveform data. Pickles written by 0.7 do not load on 0.6.
 5. Do this before you update to 1.0.

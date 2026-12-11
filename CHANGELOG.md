@@ -320,9 +320,10 @@
   `decode` gained an `extract_iq_chunks` keyword.
 - `iqw.Load`, `iqw.Save`, `npz.Load` and `npz.Save` now read and write through the iqw
   and npz adapters, and the duplicate decode and encode code is removed. Files and
-  results are the same, the hooks (`iqw.Load._extract_data`, `_extract_pairs` and
-  `_extract_iq`, `iqw.Save._prepare_data`) still control decoding and encoding, and
-  every warning keeps its category, text and caller. These differences remain:
+  results are the same, `iqw.Save._prepare_data` still controls encoding, and every
+  warning keeps its category, text and caller. `iqw.Load.load()` does not call an
+  overridden `_extract_iq` or `_extract_data`; it has not since 0.6.0, and 0.5.0 did.
+  Only `iqw.Load.load_in_chunks()` still calls the overrides. These differences remain:
   - `iqw.Load.load_in_chunks` checks the window before it opens the file, so an
     argument error now comes before `FileNotFoundError`. A negative `offset` raises
     `ValueError` (it raised `OSError` for a path, and a stream ignored it). A negative
@@ -453,6 +454,15 @@
 - Loading an encrypted `.wv` through a `wv.Load` subclass that overrides `_extract_iq` no
   longer logs a warning that the payload is not decrypted. The core cannot tell whether the
   override decrypts, so the message is now a debug record.
+
+#### Performance
+
+Two costs against 0.6.0, measured in a release acceptance run with 1M complex samples:
+
+- A wv save through the legacy classes is about 8% slower than in 0.6.0 (best of runs;
+  median about 3%) and its peak memory is about 16 bytes per sample higher, 96 MB
+  against 80 MB at 1M samples. This is under investigation.
+- `import RsWaveform` takes about 15 to 25 ms longer than in 0.6.0.
 
 ### 0.6.0 (2026-12-02)
 
