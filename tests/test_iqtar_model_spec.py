@@ -9,9 +9,10 @@ The contract of the private module ``RsWaveform.iqtar._model``:
   loader. ``offset`` and ``count`` read a window of a single-channel file.
 * ``read_meta`` returns the same file-level metadata without decoding samples.
 * ``encode`` writes the bytes the legacy saver writes for the same content. The
-  ScalingFactor is ``scale``, else the metadata ``full_scale_volts``, else 1. The
-  samples are never rescaled. Waveforms of other types raise ``TypeError`` and
-  nothing is written.
+  ScalingFactor is ``scale``, else the metadata ``full_scale_volts``, else 1. With
+  ``scale`` the samples are written unchanged; without it they are stored divided by
+  ``full_scale_volts``, so that ``decode`` returns them. Waveforms of other types
+  raise ``TypeError`` and nothing is written.
 * ``ADAPTER`` bundles the three functions as a ``FormatAdapter`` named ``iqtar``.
   Importing the module registers nothing and does not change the legacy classes.
 
@@ -190,6 +191,14 @@ def random_channels(
         (rng.standard_normal(length) + 1j * rng.standard_normal(length)).astype(dtype)
         for _ in range(count)
     ]
+
+
+def divided(chan: np.ndarray, value: float) -> np.ndarray:
+    """``chan`` divided by ``value`` part by part, at the precision of ``chan``."""
+    real = chan.real.dtype.type(value)
+    result = np.empty_like(chan)
+    result.real, result.imag = chan.real / real, chan.imag / real
+    return result
 
 
 def wire_payload(chans: list[np.ndarray], data_type: str, layout: str) -> bytes:
@@ -1680,10 +1689,11 @@ def test_encode_writes_the_bytes_of_the_legacy_saver(case):
 
 
 @pytest.mark.parametrize("scale", [None, 1, 2.5])
-def test_the_scale_argument_and_the_meta_value_give_the_same_bytes(scale):
+def test_the_meta_value_gives_the_bytes_of_the_argument_for_divided_samples(scale):
     chans = random_channels(2)
     value = 1.0 if scale is None else scale
-    by_argument = adapter_bytes(chans, {"date": FIXED_DATE}, scale=scale)
+    stored = [divided(c, value) for c in chans]
+    by_argument = adapter_bytes(stored, {"date": FIXED_DATE}, scale=scale)
     by_meta = adapter_bytes(
         chans, {"date": FIXED_DATE, "full_scale_volts": value}, scale=None
     )
@@ -1834,7 +1844,7 @@ def test_an_explicit_scale_wins_over_the_meta_of_a_multichannel_file():
     assert _scaling_text(buf.getvalue()) == "0.5"
 
 
-@pytest.mark.parametrize("scale", [None, 2.5, 4])
+@pytest.mark.parametrize("scale", [1, 2.5, 4])
 def test_the_samples_are_written_unchanged_whatever_the_scale(scale):
     chans = random_channels(1)
     content = adapter_bytes(
@@ -1844,14 +1854,14 @@ def test_the_samples_are_written_unchanged_whatever_the_scale(scale):
     assert payload == chans[0].astype("<c8").view("<f4").tobytes()
 
 
-def test_full_scale_volts_leaves_the_written_samples_alone_and_scales_on_decode():
+def test_full_scale_volts_divides_the_written_samples_and_decode_restores_them():
     chans = [np.array([1 + 1j, 0.5 - 2j, -3 + 0.25j], dtype=np.complex64)]
     content = adapter_bytes(chans, {"date": FIXED_DATE, "full_scale_volts": 2})
     assert members_of(content)["data.complex.1ch.float32"] == (
-        chans[0].view("<f4").tobytes()
+        divided(chans[0], 2).view("<f4").tobytes()
     )
     result = decode_without_warnings(io.BytesIO(content))
-    np.testing.assert_array_equal(result.iq, chans[0] * np.float32(2))
+    np.testing.assert_array_equal(result.iq, chans[0])
     assert result.meta["full_scale_volts"] == 2.0
 
 

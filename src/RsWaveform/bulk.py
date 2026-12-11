@@ -139,7 +139,8 @@ def write_many(
     ``MultiSegmentWaveform``, iq.tar holds ``Waveform`` and
     ``MultiChannelWaveform``, iqw holds ``Waveform`` and npz holds all three. For a
     model object, ``scale`` and ``gain`` have the meaning they have in ``save``: an
-    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object. The
+    iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object and
+    stores the samples divided by it, so ``read_many`` gives them back. The
     deprecated wv ``scale`` warns once for the call, whatever the number of items.
 
     Args:

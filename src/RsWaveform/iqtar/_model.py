@@ -11,7 +11,9 @@ the legacy view, so the two interfaces cannot differ. The XML and archive helper
 in ``load.py`` and ``save.py``.
 
 The ``ScalingFactor`` element of the file is the ``full_scale_volts`` key of the
-metadata. All metadata of an iq.tar file belongs to the whole file. It is the
+metadata. ``decode`` multiplies the stored samples by it, and ``encode`` without
+``scale`` divides by it, so a decoded waveform saves to a file that decodes to the
+same samples. All metadata of an iq.tar file belongs to the whole file. It is the
 ``meta`` of a ``Waveform`` and the file ``meta`` of a ``MultiChannelWaveform``, whose
 channels have empty metadata. Only the keys that the file holds are present: the
 default keys of the legacy ``Meta`` are not added. The legacy ``Load`` adds them.
@@ -210,26 +212,39 @@ def encode(
 ) -> None:
     """Write a ``Waveform`` or a ``MultiChannelWaveform`` as an iq.tar archive.
 
-    The samples are written unchanged, and several channels are interleaved by time.
-    The metadata keys that the file holds are those of the legacy ``Save``:
-    ``comment``, ``date``, ``name``, ``datatype`` and ``center_frequency``. The clock
-    is ``waveform.clock``, not a ``clock`` key. If ``date`` is missing or not a
-    ``datetime`` (a string, for example), the time of the call is used, so the bytes
-    depend on the clock time. Other keys are ignored, as the legacy ``Save`` ignores
-    them. This includes the legacy name ``scalingfactor``: use ``full_scale_volts``.
+    Several channels are interleaved by time. The metadata keys that the file holds
+    are those of the legacy ``Save``: ``comment``, ``date``, ``name``, ``datatype``
+    and ``center_frequency``. The clock is ``waveform.clock``, not a ``clock`` key.
+    If ``date`` is missing or not a ``datetime`` (a string, for example), the time of
+    the call is used, so the bytes depend on the clock time. Other keys are ignored,
+    as the legacy ``Save`` ignores them. This includes the legacy name
+    ``scalingfactor``: use ``full_scale_volts``.
 
     ``ScalingFactor``, the full-scale voltage, is ``scale`` if it is given, else the
     ``full_scale_volts`` metadata, else 1. A loader multiplies the samples by it.
-    ``decode`` has already done that, so writing decoded samples with their own
-    ``full_scale_volts`` applies the factor a second time on the next load; pass
-    ``scale=1`` to avoid that. A ``bool`` is refused for both. Like the legacy
-    ``Save``, the value goes through ``float()``, so a numeric text such as ``"2"``
-    is accepted as 2 V.
+
+    - Without ``scale`` the samples are taken as volts, as ``decode`` returns them:
+      they are stored divided by ``full_scale_volts``, part by part at their own
+      precision, so ``decode`` of the file gives the same samples and the same
+      ``full_scale_volts`` back. Saving a decoded waveform therefore writes the
+      factor that the load applied without applying it a second time. The round
+      trip is exact, with two exceptions: an integer payload is written as float32,
+      so an ``int32`` file read at ``complex128`` comes back within float32
+      precision, and a polar file is written as complex samples, which can change
+      the last bit once.
+    - With ``scale`` the samples are written unchanged and ``scale`` is the factor,
+      as the legacy ``Save`` does: the next load multiplies them by ``scale``.
+      ``scale=1`` writes the samples as they are with a factor of 1.
+
+    A ``bool`` is refused for both. Like the legacy ``Save``, the value goes through
+    ``float()``, so a numeric text such as ``"2"`` is accepted as 2 V.
 
     Args:
         target: Path or binary stream.
         waveform: A ``Waveform`` or ``MultiChannelWaveform``, or a subclass.
-        scale: The ``ScalingFactor`` in volts, or ``None`` for the metadata value.
+        scale: The ``ScalingFactor`` in volts for samples that are written
+            unchanged, or ``None`` for the metadata value with the samples stored
+            relative to it.
         legacy_block_layout: Store multichannel data channel after channel, as
             RsWaveform <= 0.5 did. Readers of the specification expect the
             time-interleaved default; use this only for 0.5.x tooling.
@@ -250,15 +265,19 @@ def encode(
     declared = view.storages[0].meta.get("scalingfactor")
     _refuse_bool("full_scale_volts", declared)
     _refuse_bool("scale", scale)
+    from_meta = scale is None
     if scale is None:
         scale = 1 if declared is None else declared
     factor = _scaling_factor_text(scale)
+    # The legacy savers always pass ``scale``: their samples must stay unchanged.
+    divisor = float(scale) if from_meta else 1.0
     _write_archive(
         target,
         view,
         legacy_block_layout,
         factor,
         Save() if _saver is None else _saver,
+        divisor,
     )
 
 
@@ -453,9 +472,14 @@ def _decode_samples(
 
 
 def _encode_channels(
-    data: ParentStorage, wire: str, legacy_block_layout: bool
+    data: ParentStorage, wire: str, legacy_block_layout: bool, divisor: float = 1.0
 ) -> bytes:
-    """Encode the channels time-interleaved, or block by block if legacy."""
+    """Encode the channels time-interleaved, or block by block if legacy.
+
+    The samples are divided by ``divisor`` at their own precision, the inverse of the
+    multiplication in ``_decode_samples``, so a decoded waveform encodes to samples
+    that decode to the same values again.
+    """
     # The channels have the same length: a ``MultiChannelWaveform`` requires it.
     channels = [np.asarray(s.data) for s in data.storages]
     if legacy_block_layout:
@@ -464,6 +488,13 @@ def _encode_channels(
         ordered = np.stack(channels, axis=1)
     else:
         ordered = channels[0]
+    if divisor != 1:
+        # Part by part: a complex division by a real number is not the exact inverse.
+        real = ordered.real.dtype.type(divisor)
+        scaled = np.empty_like(ordered)
+        scaled.real = ordered.real / real
+        scaled.imag = ordered.imag / real
+        ordered = scaled
     return encode_float_iq(ordered.reshape(-1), wire).tobytes()
 
 
@@ -473,10 +504,12 @@ def _write_archive(
     legacy_block_layout: bool,
     factor: str,
     saver: Save,
+    divisor: float = 1.0,
 ) -> None:
     """Assemble the archive in memory and write it: binary member, then XML member.
 
-    The XML comes from the ``_build_xml`` helper of ``saver``, the legacy saver.
+    The XML comes from the ``_build_xml`` helper of ``saver``, the legacy saver. The
+    samples are stored divided by ``divisor`` (see ``_encode_channels``).
     """
     data_type = str(data.storages[0].meta.get("datatype") or "float32").lower()
     if data_type not in _FLOAT_TYPES:
@@ -488,7 +521,9 @@ def _write_archive(
         stem = "data"
     binary_name = f"{stem}.complex.{channels}ch.{data_type}"
     xml_name = f"{stem}.xml"
-    binary = _encode_channels(data, _FLOAT_TYPES[data_type], legacy_block_layout)
+    binary = _encode_channels(
+        data, _FLOAT_TYPES[data_type], legacy_block_layout, divisor
+    )
     xml = saver._build_xml(data, data_type, binary_name, factor)
     warn_default_clock([data.storages[0].meta.get("clock")])
     date = data.storages[0].meta.get("date")

@@ -90,8 +90,10 @@ class IqTarMeta(CommonMeta, total=False, extra_items=Any):
     ``scalingfactor``, typed as ``full_scale_volts``) and ``CenterFrequency`` under
     ``UserData`` (as ``center_frequency``). ``full_scale_volts`` is the legacy
     ``scalingfactor`` key of ``Meta``; ``NpzMeta`` names the same value as
-    ``scalingfactor``. The saver writes ``ScalingFactor`` from its ``scale`` argument,
-    not from this metadata.
+    ``scalingfactor``. The legacy saver writes ``ScalingFactor`` from its ``scale``
+    argument, not from this metadata. ``RsWaveform.save`` without ``scale`` writes
+    ``full_scale_volts`` and stores the samples divided by it, so a load gives the
+    same samples back.
 
     Not stored: ``NumberOfChannels`` (the loader uses it for the number of storages),
     ``DataFilename`` (the loader reads the member it names), ``PreviewData`` (not read)

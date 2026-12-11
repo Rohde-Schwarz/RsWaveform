@@ -429,6 +429,12 @@
 - Loading an encrypted `.wv` through a `wv.Load` subclass that overrides `_extract_iq` no
   longer logs a warning that the payload is not decrypted. The core cannot tell whether the
   override decrypts, so the message is now a debug record.
+- A typed iq.tar save (`RsWaveform.save`, `Waveform.save`, `write_many` of model
+  objects) of a loaded file no longer applies its `ScalingFactor` a second time on the
+  next load. Without `scale`, the save writes `full_scale_volts` and stores the samples
+  divided by it, so the load gives the same samples, clock and `full_scale_volts` back
+  without `scale=1`. An explicit `scale` still writes the samples unchanged. The legacy
+  savers and their files are unchanged.
 
 ### 0.6.0 (2026-12-02)
 
