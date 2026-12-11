@@ -251,8 +251,8 @@ def encode(
     value goes through ``float()``, so a numeric text such as ``"2"`` is accepted as
     2 V, and ``None`` means not set (a factor of 1). A text that is not a number raises
     ``ValueError``. Any other object that is not a real number (a complex number, a
-    list, a tuple, a dict, an array that is not 0-d) raises ``TypeError`` that names
-    its type.
+    list, a tuple, a dict, an array with several elements) raises ``TypeError`` that
+    names its type.
 
     Args:
         target: Path or binary stream.

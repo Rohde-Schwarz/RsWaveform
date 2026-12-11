@@ -629,7 +629,7 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
   at the precision of the samples (such as one above the float32 maximum for `complex64`),
   or that makes a finite sample overflow, raises `ValueError`. So does a text that is
   not a number, such as `"abc"`, and a number that is not positive and finite. A `bool`,
-  a complex number, a list, a tuple, a dict or an array that is not 0-d raises
+  a complex number, a list, a tuple, a dict or an array with several elements raises
   `TypeError`. `None` means not set, and the factor is 1. Finite nonzero samples that the
   division makes too small for the stored type are stored as 0, with a `UserWarning`
   before anything is written.

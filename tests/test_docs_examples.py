@@ -541,7 +541,7 @@ def test_every_public_name_of_the_guide_is_exported_by_the_package():
         ([1], TypeError),
         ((1,), TypeError),
         ({"a": 1}, TypeError),
-        (np.array([2.0]), TypeError),
+        (np.array([1.0, 2.0]), TypeError),
         (None, None),
         ("2", None),
         (np.array(2.0), None),
