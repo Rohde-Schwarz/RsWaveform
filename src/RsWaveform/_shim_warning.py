@@ -15,8 +15,11 @@ name is not read by an attribute instruction of the caller:
 - Unpickling a 0.6.0 pickle resolves the old module paths from C code or from the
   pickle module. The caller of the attribute read is then a function call, so loading
   stays silent, and it does not use up the warning of a name. The same holds for
-  ``getattr``, ``hasattr``, ``dir``, ``vars``, ``inspect`` and ``mock.patch``, and for
+  ``getattr``, ``hasattr``, ``dir``, ``vars`` and ``mock.patch``, and for
   ``from X import *``. The module aliases that 0.6.0 pickles need stay in 1.0.
+
+``inspect.getmembers(RsWaveform)`` is not silent, but not because of this module: it
+reads the deprecated ``IntegerIndexedProperty`` of the root, which warns on every read.
 
 Python's own ``warnings`` module skips the frames of the import system when it counts
 the ``stacklevel``, so ``from RsWaveform import Storage`` points at the importing line
@@ -30,9 +33,12 @@ import threading
 import types
 import typing
 import warnings
-from opcode import opname
+from opcode import opmap, opname
 
 _ATTRIBUTE_READS = frozenset({"LOAD_ATTR", "LOAD_METHOD", "IMPORT_FROM"})
+
+# The filler entries that follow an instruction with an inline cache (3.11 and later).
+_CACHE = opmap.get("CACHE")
 
 # The old names that have a different replacement than ``RsWaveform.legacy.<name>``.
 _REPLACEMENTS = {"IntegerIndexedProperty": "RsWaveform.legacy.IndexedAccessor"}
@@ -54,6 +60,9 @@ _NEW_API = {
     "Meta": "the typed metadata in Waveform.meta",
 }
 
+# A name is recorded before the warning is issued. Under an error filter, a second
+# thread that reads the same name between the record and the removal after the error
+# reads without a warning, so one concurrent read can escape the error.
 _warned: set[tuple[str, str]] = set()
 _lock = threading.Lock()
 
@@ -65,9 +74,18 @@ def reset_record() -> None:
 
 
 def _reads_an_attribute(frame: types.FrameType) -> bool:
-    """Tell whether ``frame`` is executing an instruction that reads an attribute."""
+    """Tell whether ``frame`` is executing an instruction that reads an attribute.
+
+    Once the interpreter has specialized an instruction (in 3.12, after it ran a few
+    times), the position of the frame points at the last cache entry that follows the
+    instruction, so the check steps back over those entries first.
+    """
+    code = frame.f_code.co_code
+    index = frame.f_lasti
     try:
-        return opname[frame.f_code.co_code[frame.f_lasti]] in _ATTRIBUTE_READS
+        while _CACHE is not None and index > 0 and code[index] == _CACHE:
+            index -= 2
+        return opname[code[index]] in _ATTRIBUTE_READS
     except IndexError:
         return False
 

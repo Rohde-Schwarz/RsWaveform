@@ -35,7 +35,7 @@ from ._deprecated import allow_deprecated_name
 ROOT = Path(__file__).resolve().parents[1]
 PICKLES = Path(__file__).resolve().parent / "data" / "pickles_060"
 
-# The class names that the package root serves through a module ``__getattr__``.
+# The class names that reading the package root warns about.
 ROOT_NAMES = [
     "RsWaveform",
     "Iqw",
@@ -283,6 +283,45 @@ def test_threads_reading_one_name_give_one_warning(record):
         thread.join()
 
     assert len(deprecations(record)) == 1
+
+
+# One read site, run many times ####################################################
+
+# Each function reads a name at one place in the source, so that the interpreter can
+# optimize the instruction after it ran a few times, as it does for code in a loop.
+
+
+def _read_a_root_class():
+    return RsWaveform.Storage
+
+
+def _read_a_root_constant():
+    return RsWaveform.META_WV_DEFAULTS
+
+
+def _read_an_alias_class():
+    return importlib.import_module("RsWaveform.storage").Storage
+
+
+ONE_SITE_READS = [_read_a_root_class, _read_a_root_constant, _read_an_alias_class]
+
+
+@pytest.mark.parametrize("read", ONE_SITE_READS, ids=lambda read: read.__name__)
+def test_a_read_site_warns_after_each_reset_however_often_it_ran(read, record):
+    for _ in range(8):
+        _shim_warning.reset_record()
+        read()
+
+    assert len(deprecations(record)) == 8
+
+
+@pytest.mark.parametrize("read", ONE_SITE_READS, ids=lambda read: read.__name__)
+def test_an_error_filter_raises_at_every_read_of_one_site(read):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        for _ in range(8):
+            with pytest.raises(DeprecationWarning, match="is deprecated"):
+                read()
 
 
 # Where the warning points ###########################################################
