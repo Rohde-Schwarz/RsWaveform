@@ -80,10 +80,19 @@
   before anything is written; one that is neither a real number nor a numeric text
   raises `TypeError`. The stored type is checked per value, not per factor, because a
   float32 payload can hold `complex128` samples divided by a factor beyond the float32
-  range. Finite nonzero samples that the division makes too small for the stored type
-  are stored as 0 with a `UserWarning` that names `full_scale_volts`, their count and
-  the type; it comes once per save, and for `write_many` before any target moves. The
-  legacy savers always pass `scale`, so their files are unchanged. The
+  range. A file whose factor and values need `complex128` loads correctly only at
+  `complex128`: a load at `complex64` multiplies at float32 precision and can give
+  infinite or NaN samples for it. Finite nonzero samples that the division makes too
+  small for the stored type are stored as 0 with a `ZeroedSamplesWarning` (a
+  `UserWarning`, new in `RsWaveform.errors`, and in `RsWaveform.__all__`) that names
+  `full_scale_volts`, their count and the type; it comes once per save, and for
+  `write_many` before any target moves. Such a save also makes `write_many` stage the
+  whole batch before it moves the first file, even for a batch of iq.tar and npz
+  targets, when an iq.tar model object with a `full_scale_volts` above 1 and no
+  `scale` is in it (only such a save can store values as 0); the batch then needs
+  room for a second copy of all files until the call ends (see the `write_many`
+  staging entry below). The legacy savers always pass `scale`, so their files are
+  unchanged. The
   window uses the shared `offset` and `count` rule: a `bool` is rejected with
   `TypeError`, whereas the unchanged
   `load_in_chunks` reads `True` as 1. A value too large for a file position raises
@@ -383,7 +392,9 @@
   line inside the package; a `WvWriter` in a `with` block points at the `with` line.
   A value is clipped when its code, after the gain and the rounding, lies beyond the
   int16 range, so a value that maps to 32767 or -32768 does not warn. The bytes of
-  the file are unchanged. To silence it:
+  the file are unchanged. The check keeps only the values beyond the range, so a save
+  in which only a few values clip takes about the memory and the time of one that
+  does not; a save in which most values clip takes more memory. To silence it:
   `warnings.filterwarnings("ignore", category=ClippingWarning)`.
 - A save to iqw whose clock is not 1 GHz, the clock that a loaded iqw file has, now
   emits a `ClockNotStoredWarning` (a `UserWarning`, new in `RsWaveform.errors`, and in
@@ -395,25 +406,32 @@
   string, a complex number, an array, and any value whose `float()` fails with any
   exception stay silent, and a complex clock raises no `ComplexWarning`. The bytes are
   unchanged. To silence it:
-  `warnings.filterwarnings("ignore", category=ClockNotStoredWarning)`. Both warning
-  classes import from the root: `from RsWaveform import ClippingWarning,
-  ClockNotStoredWarning`.
-- The root `__all__` now ends with `ClippingWarning` and `ClockNotStoredWarning`. The
-  contract test of the root names (`tests/test_legacy_root_compat.py`) pinned the
-  list of 0.6.0 plus the public model names; it now expects these two names after
-  them, and the order of the earlier names is unchanged. The classes are also in the
-  API documentation.
+  `warnings.filterwarnings("ignore", category=ClockNotStoredWarning)`.
+- A typed iq.tar save without `scale` whose division by `full_scale_volts` stores
+  finite nonzero samples as 0 now emits a `ZeroedSamplesWarning` instead of a plain
+  `UserWarning` (a `UserWarning`, new in `RsWaveform.errors`, and in
+  `RsWaveform.__all__`); see the iq.tar adapter entry above. To silence it:
+  `warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)`. All three
+  warning classes import from the root: `from RsWaveform import ClippingWarning,
+  ClockNotStoredWarning, ZeroedSamplesWarning`.
+- The root `__all__` now ends with `ClippingWarning`, `ClockNotStoredWarning` and
+  `ZeroedSamplesWarning`. The contract test of the root names
+  (`tests/test_legacy_root_compat.py`) pinned the list of 0.6.0 plus the public model
+  names; it now expects these three names after them, and the order of the earlier
+  names is unchanged. The classes are also in the API documentation.
 - `write_many` and `convert` now write each file to a staging directory first and move
   the files to their targets after the save warnings are emitted. With a warning
   filter set to `error`, the call raises and no target is created or replaced, as for
   a single save. Before, the files were moved one by one as they were written. A file
   that cannot be written or moved is still reported in `WriteManyError`, and the
   others are written.
-  - `write_many` stages the files only when a target is a wv or an iqw file, the only
-    formats that can warn. A batch of iq.tar and npz targets moves each file as soon as
-    it is written, as before. A batch with a wv or iqw target needs room for a second
-    copy of all files until the call ends, on the file system of each target, and an
-    overwritten target is kept until its replacement is moved.
+  - `write_many` stages the files only when a target is a wv or an iqw file, or an
+    iq.tar file of a model object without `scale` whose `full_scale_volts` is above 1
+    (only such a save can store values as 0 and warn). A batch of iq.tar and npz
+    targets without such an item moves each file as soon as it is written, as before.
+    A batch with a wv or iqw target, or with such an iq.tar item, needs room for a
+    second copy of all files until the call ends, on the file system of each target,
+    and an overwritten target is kept until its replacement is moved.
   - When the call is stopped by `KeyboardInterrupt` or any other exception, all
     staging directories are removed before the exception leaves the call, and no
     `ResourceWarning` is emitted. A file that was already moved stays written; a file
@@ -443,14 +461,18 @@
   warns, and assigning it on the root still changes the spelling check. These three
   root names are removed in 1.0 without an alias.
 - `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` is replaced by
-  `IndexedAccessor`. Creating an `IntegerIndexedProperty`, or reading the name from the
-  package root, emits a `DeprecationWarning`. The name is not in `__all__`. It is removed in
-  1.0.
+  `IndexedAccessor`. Reading the name from the package root emits a
+  `DeprecationWarning` once per name and process; creating an
+  `IntegerIndexedProperty` warns on each creation. The name is not in `__all__`. It is
+  removed in 1.0.
 - `bool` keys on `wf.data` and `wf.meta` still select storage 1 or 0 as in 0.5.x, and now
   emit a `DeprecationWarning`. In 1.0 they raise `ValueError`; use an int.
 
 #### Fixed
 
+- `from RsWaveform import IntegerIndexedProperty` emitted its `DeprecationWarning`
+  twice. The name now warns once per name and process, like the other moved root
+  names, and reads through `getattr` or `hasattr` stay silent.
 - `typing.get_type_hints` works for the methods of the legacy classes. It raised
   `NameError` for `Path` before (also in 0.6.0), because the name was imported only for
   type checkers.

@@ -177,16 +177,17 @@ converts these keys to the waveform file's `MARKER LIST 1` tags.
 
 ### Scaling, errors and validation
 
-Full scale is +-1.0 = +-32767 (the wv specification). To write smaller codes, pass `gain` in (0, 1], for example `save(..., gain=0.5)`; passing `gain` together with `scale` raises `ValueError`. Samples beyond full scale are clipped, and the save then warns once with `ClippingWarning` (a `UserWarning`; silence it with `warnings.filterwarnings("ignore", category=ClippingWarning)`). Saving to iqw drops the clock, because iqw stores none; a clock other than 1 GHz, the clock of a loaded iqw file, warns with `ClockNotStoredWarning`. Both warnings point at the line that calls `save`. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
+Full scale is +-1.0 = +-32767 (the wv specification). To write smaller codes, pass `gain` in (0, 1], for example `save(..., gain=0.5)`; passing `gain` together with `scale` raises `ValueError`. Samples beyond full scale are clipped, and the save then warns once with `ClippingWarning` (a `UserWarning`; silence it with `warnings.filterwarnings("ignore", category=ClippingWarning)`). Saving to iqw drops the clock, because iqw stores none; a clock other than 1 GHz, the clock of a loaded iqw file, warns with `ClockNotStoredWarning`. A typed iq.tar save without `scale` stores finite nonzero samples that are too small for the stored type, after division by `full_scale_volts`, as 0 and warns with `ZeroedSamplesWarning` (a `UserWarning`; silence it with `warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)`). All warnings point at the line that calls `save`. Loading returns `complex64`; pass `dtype=np.complex128` for double precision. Malformed files raise `WvParseError` / `IqTarParseError` (both `ValueError`); spec deviations warn with `WvSpecWarning` / `IqTarSpecWarning`, or raise with `strict=True`. Unknown wv tags are kept in `meta["unknown_tags"]`.
 
 Import the warning classes from the package root and filter them as needed:
 
 ```python
 import warnings
-from RsWaveform import ClippingWarning, ClockNotStoredWarning
+from RsWaveform import ClippingWarning, ClockNotStoredWarning, ZeroedSamplesWarning
 
 warnings.filterwarnings("ignore", category=ClippingWarning)
 warnings.filterwarnings("error", category=ClockNotStoredWarning)
+warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)
 ```
 
 The `scale` keyword means one thing per format. For `.wv` it is the deprecated int16 full scale (`DeprecationWarning`; `save(..., scale=32768, rounding="half_even")` still reproduces the 0.5.x sample codes). For iq.tar it is the full-scale voltage, written as `<ScalingFactor unit="V">` in volts; the samples are written unchanged and loading multiplies them by it. For the typed API an iq.tar `Waveform.iq` holds volts: `RsWaveform.save(w, path)` without `scale` writes `w.meta["full_scale_volts"]` and stores the samples normalized by it, so a loaded file saves and loads back with the same samples, within the precision of the stored samples, while `save(w, path, scale=w.meta["full_scale_volts"])` writes the samples unchanged and so applies the factor twice on the next load. iqw stores neither, so `scale` and `gain` are ignored there with a `UserWarning`, and iq.tar ignores `gain` the same way.

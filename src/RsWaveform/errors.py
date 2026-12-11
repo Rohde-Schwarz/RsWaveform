@@ -106,3 +106,14 @@ class ClockNotStoredWarning(UserWarning):
     the validation of the clock. Save to iq.tar or npz to keep the clock. Silence it
     with ``warnings.filterwarnings("ignore", category=ClockNotStoredWarning)``.
     """
+
+
+class ZeroedSamplesWarning(UserWarning):
+    """An iq.tar save stored finite nonzero values as 0.
+
+    A typed save without ``scale`` divides the samples by ``full_scale_volts``; a
+    finite nonzero value that is too small for the stored type then becomes 0 and
+    loads back as 0. Use a smaller ``full_scale_volts`` to keep such values.
+    Silence it with
+    ``warnings.filterwarnings("ignore", category=ZeroedSamplesWarning)``.
+    """

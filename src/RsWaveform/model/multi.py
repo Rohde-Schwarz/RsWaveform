@@ -231,7 +231,10 @@ class _WaveformCollection:
         Warns:
             ClippingWarning: A wv save clipped samples beyond full scale.
             ClockNotStoredWarning: An iqw save got a clock other than 1 GHz, which iqw
-                cannot store. Both warnings point at the line that calls ``save``.
+                cannot store.
+            ZeroedSamplesWarning: An iq.tar save without ``scale`` stored finite
+                nonzero values as 0. All warnings point at the line that calls
+                ``save``.
 
         See ``RsWaveform.save`` for the other errors and for the options.
         """

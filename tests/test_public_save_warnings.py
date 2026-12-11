@@ -1,4 +1,4 @@
-"""The public ``save`` reports both warnings at the line of the caller.
+"""The public ``save`` reports all three warnings at the line of the caller.
 
 ``RsWaveform.save`` and the ``save`` methods of the model classes reach the encoders
 through several library frames. The warnings must still point at the user's code, with
@@ -25,7 +25,11 @@ from RsWaveform import (
     MultiSegmentWaveform,
     Waveform,
 )
-from RsWaveform.errors import ClippingWarning, ClockNotStoredWarning
+from RsWaveform.errors import (
+    ClippingWarning,
+    ClockNotStoredWarning,
+    ZeroedSamplesWarning,
+)
 
 THIS_FILE = Path(__file__).resolve()
 LOUD = np.array([1.5 + 0.0j, 0.2 + 2.0j, -0.1 - 0.1j], dtype=np.complex64)
@@ -38,6 +42,14 @@ def loud() -> Waveform:
 
 def slow_clock() -> Waveform:
     return Waveform(QUIET, 2e6)
+
+
+def zeroed() -> Waveform:
+    return Waveform(
+        np.array([1e-20 + 1j], dtype=np.complex64),
+        1e6,
+        {"full_scale_volts": 1e30},
+    )
 
 
 def where(warning: warnings.WarningMessage) -> tuple[Path, int]:
@@ -113,6 +125,26 @@ def test_the_clock_warning_points_at_the_caller_of_a_public_save(tmp_path, entry
 
 
 @pytest.mark.parametrize("kind", ["path", "stream"])
+@pytest.mark.parametrize(
+    "entry", [e for _, e in ENTRY_POINTS], ids=[n for n, _ in ENTRY_POINTS]
+)
+def test_the_zeroed_warning_points_at_the_caller_of_a_public_save(
+    tmp_path, entry, kind
+):
+    if kind == "path":
+        target, options = str(tmp_path / "zeroed.iq.tar"), {}
+    else:
+        target, options = io.BytesIO(), {"format": "iqtar"}
+    lines: list[int] = []
+
+    def call():
+        entry(lines, zeroed(), target, **options)
+
+    (warning,) = of(ZeroedSamplesWarning, caught_from(call))
+    assert where(warning) == (THIS_FILE, lines[0])
+
+
+@pytest.mark.parametrize("kind", ["path", "stream"])
 def test_a_multi_segment_save_warns_at_the_caller(tmp_path, kind):
     segments = MultiSegmentWaveform([loud(), Waveform(LOUD * 2, 1e6)])
     target, options = save_to(kind, tmp_path, "segments.wv")
@@ -170,6 +202,8 @@ def test_an_error_filter_leaves_no_file_and_no_staging_directory(tmp_path, entry
             entry([], loud(), tmp_path / "loud.wv")
         with pytest.raises(ClockNotStoredWarning):
             entry([], slow_clock(), tmp_path / "slow.iqw")
+        with pytest.raises(ZeroedSamplesWarning):
+            entry([], zeroed(), tmp_path / "zeroed.iq.tar")
     assert list(tmp_path.iterdir()) == []
 
 

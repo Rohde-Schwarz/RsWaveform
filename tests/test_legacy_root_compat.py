@@ -41,9 +41,7 @@ from ._deprecated import allow_deprecated_name, allowing_deprecated_name
 
 # The tests read and patch the old root names on purpose; the warning of the old path
 # is covered by test_legacy_shims.py.
-pytestmark = allow_deprecated_name(
-    "RsWaveform", "Iqw", "IqTar", "Storage", "ParentStorage"
-)
+pytestmark = allow_deprecated_name("RsWaveform", "Iqw", "IqTar", "ParentStorage")
 
 DATETIME = "datetime"
 
@@ -156,7 +154,7 @@ def test_dir_lists_every_root_name_of_060():
     assert set(ROOT_NAMES_060) <= set(dir(RsWaveform))
 
 
-def test_all_keeps_060_names_in_order_then_adds_model_api_and_two_warnings():
+def test_all_keeps_060_names_in_order_then_adds_model_api_and_three_warnings():
     assert RsWaveform.__all__[: len(ALL_060)] == ALL_060
     assert RsWaveform.__all__[len(ALL_060) :] == [
         "load",
@@ -168,6 +166,7 @@ def test_all_keeps_060_names_in_order_then_adds_model_api_and_two_warnings():
         "WaveformFileError",
         "ClippingWarning",
         "ClockNotStoredWarning",
+        "ZeroedSamplesWarning",
     ]
 
 
@@ -209,11 +208,9 @@ def test_integer_indexed_property_stays_reachable_with_its_warning():
     "Iqw",
     "IqTar",
     "ParentStorage",
-    "Storage",
     "Meta",
     "LoadInterface",
     "SaveInterface",
-    "IndexedAccessor",
     "META_WV_DEFAULTS",
     "META_IQTAR_DEFAULTS",
     "_KNOWN_META_KEYS",
@@ -989,7 +986,7 @@ def test_storage_crosses_a_spawned_process_in_both_directions():
     assert received.meta["clock"] == 5e6
 
 
-@allow_deprecated_name("Meta", "meta.Meta")
+@allow_deprecated_name("meta.Meta")
 def test_meta_is_reachable_through_every_path_after_a_round_trip():
     meta = pickle.loads(pickle.dumps(legacy_meta.Meta(clock=1e6)))  # noqa: S301
     assert isinstance(meta, RsWaveform.meta.Meta)
