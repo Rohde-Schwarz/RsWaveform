@@ -522,3 +522,104 @@ def test_every_public_name_of_the_guide_is_exported_by_the_package():
     for name in ROOT_ALIASES:
         assert name in RsWaveform.__all__
         assert f"`{name}`" in text
+
+
+# Claims about errors and defaults ####################################################
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        ("abc", ValueError),
+        ("", ValueError),
+        (0, ValueError),
+        (-1.0, ValueError),
+        (float("nan"), ValueError),
+        (True, TypeError),
+        (1 + 2j, TypeError),
+        (np.complex64(1 + 1j), TypeError),
+        ([1], TypeError),
+        ((1,), TypeError),
+        ({"a": 1}, TypeError),
+        (np.array([2.0]), TypeError),
+        (None, None),
+        ("2", None),
+        (np.array(2.0), None),
+    ],
+    ids=repr,
+)
+def test_full_scale_volts_error_types_are_the_documented_ones(value, error):
+    w = Waveform(np.ones(4, dtype=np.complex64), 1e6, {"full_scale_volts": value})
+
+    if error is None:
+        RsWaveform.save(w, io.BytesIO(), format="iqtar")
+    else:
+        with pytest.raises(error):
+            RsWaveform.save(w, io.BytesIO(), format="iqtar")
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_read_many_tells_an_omitted_as_type_from_none(tmp_path):
+    path = tmp_path / "a.wv"
+    Waveform(np.ones(4, dtype=np.complex64), 1e6).save(path)
+
+    [omitted] = RsWaveform.read_many([path])
+    [explicit] = RsWaveform.read_many([path], as_type=None)
+
+    assert type(omitted).__name__ == "ParentStorage"
+    assert type(explicit) is Waveform
+
+
+@pytest.mark.parametrize(
+    ("format_name", "data", "outcome"),
+    [
+        ("wv", b"", "WvParseError"),
+        ("iqtar", b"", "WaveformFileError"),
+        ("npz", b"", "WaveformFileError"),
+        ("iqw", b"", "loads"),
+        ("iqw", bytes(range(9)), "WaveformFileError"),
+        ("iqw", bytes(range(16)), "loads"),
+    ],
+)
+def test_unreadable_files_raise_the_documented_errors(format_name, data, outcome):
+    if outcome == "loads":
+        RsWaveform.load(io.BytesIO(data), format=format_name)
+        return
+    with pytest.raises(RsWaveform.RsWaveformError) as raised:
+        RsWaveform.load(io.BytesIO(data), format=format_name)
+    assert type(raised.value).__name__ == outcome
+    assert isinstance(raised.value, ValueError)
+
+
+def test_an_iqtar_save_needs_tell_and_not_seek():
+    class Writer:
+        def __init__(self):
+            self.size = 0
+
+        def write(self, data):
+            self.size += len(data)
+            return len(data)
+
+        def flush(self):
+            pass
+
+        def seekable(self):
+            return False
+
+        def tell(self):
+            return self.size
+
+        def seek(self, *args):
+            raise io.UnsupportedOperation("seek")
+
+    class WriteOnly:
+        def write(self, data):
+            return len(data)
+
+    w = Waveform(np.ones(4, dtype=np.complex64), 1e6)
+    writer = Writer()
+
+    RsWaveform.save(w, writer, format="iqtar")
+    assert writer.size > 0
+    with pytest.raises(AttributeError):
+        RsWaveform.save(w, WriteOnly(), format="iqtar")
