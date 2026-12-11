@@ -20,7 +20,7 @@ import warnings
 
 import numpy as np
 
-from ..errors import ClippingWarning, ClockNotStoredWarning
+from ..errors import ClippingWarning, ClockNotStoredWarning, ZeroedSamplesWarning
 from ..formats.int16_iq import ClipSummary
 from ..legacy.meta.defaults import DEFAULT_CLOCK_HZ
 
@@ -82,7 +82,9 @@ class SaveNotices:
             )
         if self.zeroed:
             warnings.warn(
-                zeroed_message(self.zeroed), UserWarning, stacklevel=stacklevel
+                zeroed_message(self.zeroed),
+                ZeroedSamplesWarning,
+                stacklevel=stacklevel,
             )
 
 
@@ -142,6 +144,15 @@ def zeroed_message(zeroed: dict[tuple[float, str], int]) -> str:
             )
             + ")"
         )
+    if total == 1:
+        # A total of 1 has one entry, so ``what`` names its one factor and type.
+        ((full_scale_volts, dtype),) = zeroed
+        return (
+            "1 finite nonzero sample value divided by "
+            f"full_scale_volts {full_scale_volts!r} is too small for {dtype} "
+            "and is stored as 0; it loads back as 0. "
+            "Use a smaller full_scale_volts to keep it."
+        )
     return (
         f"{total} finite nonzero sample values divided by {what} and are stored as 0; "
         "they load back as 0. Use a smaller full_scale_volts to keep them."
@@ -154,15 +165,14 @@ def report_zeroed(
     """Warn about values that one iq.tar save stored as 0, or hand them to the scope.
 
     ``stacklevel`` counts from this function: 1 is this function, 2 its caller.
+    The caller only calls this for a count above zero.
     """
-    if not count:
-        return
     held = _scope.get()
     if held is not None:
         held.add_zeroed(full_scale_volts, dtype, count)
         return
     message = zeroed_message({(full_scale_volts, dtype): count})
-    warnings.warn(message, UserWarning, stacklevel=stacklevel)
+    warnings.warn(message, ZeroedSamplesWarning, stacklevel=stacklevel)
 
 
 def iqw_clock_message(clock: float) -> str:

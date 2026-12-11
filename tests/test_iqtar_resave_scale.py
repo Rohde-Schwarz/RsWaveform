@@ -8,8 +8,8 @@ stores the samples divided by it, so the next load returns the same clock, the s
 load each round once, so a value can come back one unit in the last place off. A
 ``full_scale_volts`` that the samples cannot hold, or that makes finite samples
 overflow, raises ``ValueError`` before anything is written; finite nonzero samples that
-it makes too small for the stored type are stored as 0 with one ``UserWarning`` before
-anything is written.
+it makes too small for the stored type are stored as 0 with one
+``ZeroedSamplesWarning`` (a ``UserWarning``) before anything is written.
 
 An explicit ``scale`` keeps its meaning: the samples are written unchanged and
 ``scale`` is the factor. The legacy savers (``iqtar.Save``, ``IqTar``, ``convert`` and
@@ -606,7 +606,42 @@ def test_a_complex_full_scale_volts_is_refused_by_the_method_and_write_many(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_an_array_complex_full_scale_volts_is_refused_with_a_named_type_error(tmp_path):
+    # Pinned on its own (the scalar cases above share one test): an array
+    # complex factor must be refused with a TypeError that names
+    # ``full_scale_volts``, and without a ComplexWarning from a conversion
+    # that discards the imaginary part, whatever path refuses it.
+    value = np.array(2 + 0j)
+    waveform = Waveform(
+        np.ones(4, np.complex64),
+        1e6,
+        {"date": FIXED_DATE, "full_scale_volts": value},
+    )
+    message = (
+        "full_scale_volts must be a real number or a numeric text, "
+        f"not {type(value).__name__}"
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(TypeError) as raised:
+            waveform.save(tmp_path / "array.iq.tar")
+
+    assert [w for w in caught if w.category.__name__ == "ComplexWarning"] == []
+    assert isinstance(raised.value, TypeError)
+    assert "full_scale_volts" in str(raised.value)
+    assert str(raised.value) == message
+    assert list(tmp_path.iterdir()) == []
+
+
 def _zeroed_message(count: int, factor: float, name: str) -> str:
+    if count == 1:
+        return (
+            "1 finite nonzero sample value divided by "
+            f"full_scale_volts {factor!r} is too small for {name} "
+            "and is stored as 0; it loads back as 0. "
+            "Use a smaller full_scale_volts to keep it."
+        )
     return (
         f"{count} finite nonzero sample values divided by full_scale_volts {factor!r} "
         f"are too small for {name} and are stored as 0; they load back as 0. Use a "
@@ -615,7 +650,7 @@ def _zeroed_message(count: int, factor: float, name: str) -> str:
 
 
 def _zero_warnings(caught: list[warnings.WarningMessage]) -> list[Any]:
-    return [w for w in caught if "are stored as 0" in str(w.message)]
+    return [w for w in caught if "stored as 0" in str(w.message)]
 
 
 # (sample dtype, full_scale_volts, datatype, samples, values stored as 0, type)
@@ -651,7 +686,7 @@ def test_values_stored_as_0_warn_once_at_the_caller(
         line += 2
 
     (warning,) = caught
-    assert warning.category is UserWarning
+    assert warning.category is RsWaveform.ZeroedSamplesWarning
     assert str(warning.message) == _zeroed_message(count * channels, factor, name)
     assert (Path(warning.filename).resolve(), warning.lineno) == (THIS_FILE, line)
     loaded = _loaded(buffer.getvalue(), dtype=dtype)
@@ -674,14 +709,97 @@ def test_a_zero_warning_as_an_error_writes_nothing(tmp_path):
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        with pytest.raises(UserWarning, match="are stored as 0"):
+        with pytest.raises(UserWarning, match="stored as 0"):
             RsWaveform.save(waveform, buffer, format="iqtar")
-        with pytest.raises(UserWarning, match="are stored as 0"):
+        with pytest.raises(UserWarning, match="stored as 0"):
             RsWaveform.save(waveform, target)
 
     assert buffer.getvalue() == b""
     assert target.read_bytes() == b"before"
     assert [p.name for p in tmp_path.iterdir()] == ["kept.iq.tar"]
+
+
+def test_zeroed_samples_warning_is_exported_and_a_user_warning():
+    from RsWaveform.errors import ZeroedSamplesWarning
+
+    assert issubclass(RsWaveform.ZeroedSamplesWarning, UserWarning)
+    assert RsWaveform.ZeroedSamplesWarning is ZeroedSamplesWarning
+    assert "ZeroedSamplesWarning" in RsWaveform.__all__
+
+
+def test_filterwarnings_by_zeroed_samples_warning_silences_it():
+    waveform = _waveform(np.complex64, 1e30, (1e-20, 1))
+    buffer = io.BytesIO()
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.filterwarnings("ignore", category=RsWaveform.ZeroedSamplesWarning)
+        RsWaveform.save(waveform, buffer, format="iqtar")
+
+    assert caught == []
+    assert _loaded(buffer.getvalue()).iq[0] == 0
+
+
+def test_one_value_stored_as_0_uses_the_singular_in_the_message():
+    waveform = _waveform(np.complex64, 1e30, (1e-20 + 1j,))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        RsWaveform.save(waveform, io.BytesIO(), format="iqtar")
+
+    (warning,) = _zero_warnings(caught)
+    assert str(warning.message) == _zeroed_message(1, 1e30, "float32")
+    assert str(warning.message).startswith("1 finite nonzero sample value divided by ")
+
+
+def _unwritable_waveform() -> Waveform:
+    meta: Any = {
+        "date": FIXED_DATE,
+        "full_scale_volts": 1e30,
+        "comment": "a\x00b",
+    }
+    return Waveform(np.array([1e-20, 1], np.complex64), 1e6, meta)
+
+
+def test_a_save_that_fails_in_the_xml_does_not_warn_about_values_stored_as_0(tmp_path):
+    waveform = _unwritable_waveform()
+    target = tmp_path / "failed.iq.tar"
+    target.write_bytes(b"before")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(ValueError, match="XML 1.0"):
+            RsWaveform.save(waveform, target)
+
+    assert _zero_warnings(caught) == []
+    assert target.read_bytes() == b"before"
+
+    # The false warning must not hide the real error as an exception either.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        with pytest.raises(ValueError, match="XML 1.0"):
+            RsWaveform.save(waveform, io.BytesIO(), format="iqtar")
+
+
+def test_write_many_drops_the_zero_notice_of_a_failed_item(tmp_path):
+    good_target = tmp_path / "good.iq.tar"
+    bad_target = tmp_path / "bad.iq.tar"
+    bad_target.write_bytes(b"before")
+    items = [
+        (good_target, _waveform(np.complex64, 0.5, (0.25, 1))),
+        (bad_target, _unwritable_waveform()),
+    ]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(RsWaveform.WriteManyError) as raised:
+            RsWaveform.write_many(items)
+
+    ((_index, _target, error),) = raised.value.errors
+    assert isinstance(error, ValueError)
+    assert "XML 1.0" in str(error)
+    assert _zero_warnings(caught) == []
+    assert bad_target.read_bytes() == b"before"
+    assert good_target.exists()
 
 
 @pytest.mark.parametrize(
@@ -751,7 +869,7 @@ def test_write_many_moves_no_target_when_the_zero_warning_is_an_error(
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        with pytest.raises(UserWarning, match="are stored as 0"):
+        with pytest.raises(UserWarning, match="stored as 0"):
             RsWaveform.write_many(items, workers=workers)
 
     assert [t.read_bytes() for t in targets] == [b"before", b"before"]

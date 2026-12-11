@@ -47,6 +47,7 @@ from .errors import (  # noqa: F401
     WriteManyError,
     WvParseError,
     WvSpecWarning,
+    ZeroedSamplesWarning,
 )
 from .legacy import (  # noqa: F401
     IndexedAccessor,
@@ -143,6 +144,7 @@ __all__ = [
     "WaveformFileError",
     "ClippingWarning",
     "ClockNotStoredWarning",
+    "ZeroedSamplesWarning",
 ]
 
 # The legacy classes read these names from their own module now. In 0.6.0 they read
