@@ -10,11 +10,15 @@ call ``RsWaveform.load`` and ``RsWaveform.save``.
 """
 
 import operator
+import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, SupportsIndex, cast
 
-from typing_extensions import Self
+if sys.version_info >= (3, 11):
+    from typing import Self
+else:
+    from typing_extensions import Self
 
 from .._types import PathOrStream
 from ..utility.stacklevel import transparent
