@@ -9,12 +9,17 @@ logic: ``load`` and ``save`` call ``RsWaveform.load`` and ``RsWaveform.save``.
 
 import math
 import numbers
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from typing_extensions import Self
+
+if sys.version_info >= (3, 11):
+    from typing import Self
+else:
+    from typing_extensions import Self
 
 from .._types import PathOrStream
 from ..utility.stacklevel import transparent

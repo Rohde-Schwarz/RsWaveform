@@ -462,14 +462,25 @@ def test_model_and_meta_types_are_not_in_package_all():
 _IMPORT_ROOT_ONLY = (
     "import sys\n"
     "import RsWaveform\n"
-    "assert 'RsWaveform.model' in sys.modules\n"
-    "assert RsWaveform.model.waveform.Waveform is RsWaveform.Waveform\n"
+    "for module in ('RsWaveform.model.waveform', 'RsWaveform.model.multi',\n"
+    "               'RsWaveform._io', 'RsWaveform.bulk', 'RsWaveform.wv.bulk',\n"
+    "               'typing_extensions'):\n"
+    "    assert module not in sys.modules, module\n"
+    "assert 'Waveform' in dir(RsWaveform)\n"
+    "assert 'load' in dir(RsWaveform)\n"
+    "assert 'write_many' in dir(RsWaveform.wv)\n"
+    "assert callable(RsWaveform.wv.write_many)\n"
+    "waveform = RsWaveform.Waveform\n"
+    "import RsWaveform.model.waveform as model_waveform\n"
+    "assert waveform is model_waveform.Waveform\n"
+    "assert RsWaveform.load is RsWaveform.__dict__['load']\n"
 )
 
 
-def test_importing_the_root_package_imports_the_model():
-    # Checked in a fresh process: importing RsWaveform.model in this test module
-    # would set the package attribute and hide a regression.
+def test_importing_the_root_package_keeps_the_typed_interface_lazy():
+    # Checked in a fresh process: importing the model in this test module would
+    # set the package attribute and hide a regression. Reading a typed name at
+    # the root imports it on first use and caches it in the namespace.
     result = subprocess.run(  # noqa: S603 - fixed code, interpreter of this run
         [sys.executable, "-c", _IMPORT_ROOT_ONLY],
         capture_output=True,

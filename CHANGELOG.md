@@ -241,6 +241,12 @@
 
 #### Changed
 
+- Importing the package root no longer imports the typed model, `load` and `save`, or
+  the bulk functions; reading `Waveform`, `MultiSegmentWaveform`,
+  `MultiChannelWaveform`, `WaveformLike`, `load`, `save`, `read_many`, `write_many` or
+  `WaveformItem` at the root imports them on first use, as does reading
+  `RsWaveform.wv.write_many`. Names, values and warnings are unchanged; only the
+  import-time module set and the cost of the first typed call move.
 - The `indexedproperty` dependency is dropped. `wf.data` and `wf.meta` use the new
   `RsWaveform.legacy.IndexedAccessor`. Out-of-range keys still raise
   `IndexError`, with a message that includes the index and the number of items.
