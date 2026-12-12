@@ -261,8 +261,13 @@
   the bulk functions; reading `Waveform`, `MultiSegmentWaveform`,
   `MultiChannelWaveform`, `WaveformLike`, `load`, `save`, `read_many`, `write_many` or
   `WaveformItem` at the root imports them on first use, as does reading
-  `RsWaveform.wv.write_many`. Names, values and warnings are unchanged; only the
-  import-time module set and the cost of the first typed call move.
+  `RsWaveform.wv.write_many` or the `model`, `bulk`, `_io`, `_registry`, `_types` or
+  `_window` submodule attributes. The names, their identities, `__all__`, `dir()`
+  output, star imports, pickling and the deprecation warnings are as before,
+  including submodule attributes read before any typed name. Two differences stay:
+  a lazy name is absent from `vars()` until first read (`hasattr` counts as a read
+  and imports it), and `del RsWaveform.Waveform` followed by a read imports and
+  restores the name instead of raising `AttributeError`.
 - The `indexedproperty` dependency is dropped. `wf.data` and `wf.meta` use the new
   `RsWaveform.legacy.IndexedAccessor`. Out-of-range keys still raise
   `IndexError`, with a message that includes the index and the number of items.

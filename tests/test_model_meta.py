@@ -490,6 +490,101 @@ def test_importing_the_root_package_keeps_the_typed_interface_lazy():
     assert result.returncode == 0, result.stderr
 
 
+def _run_fresh(code: str) -> None:
+    result = subprocess.run(  # noqa: S603 - fixed code, interpreter of this run
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+_LAZY_SUBMODULE_ACCESS = (
+    "import sys\n"
+    "import RsWaveform\n"
+    "absent = ('RsWaveform.model.waveform', 'RsWaveform.model.multi',\n"
+    "          'RsWaveform._io', 'RsWaveform._registry', 'RsWaveform._types',\n"
+    "          'RsWaveform._window', 'RsWaveform.bulk', 'RsWaveform.wv.bulk')\n"
+    "for module in absent:\n"
+    "    assert module not in sys.modules, module\n"
+    "assert 'Waveform' not in vars(RsWaveform)\n"
+    "assert RsWaveform.model is sys.modules['RsWaveform.model']\n"
+    "assert 'RsWaveform.model.waveform' not in sys.modules\n"
+    "assert RsWaveform._registry.__name__ == 'RsWaveform._registry'\n"
+    "assert RsWaveform._types.__name__ == 'RsWaveform._types'\n"
+    "assert RsWaveform._window.__name__ == 'RsWaveform._window'\n"
+    "assert RsWaveform.bulk is sys.modules['RsWaveform.bulk']\n"
+    "assert RsWaveform._io.__name__ == 'RsWaveform._io'\n"
+    "assert RsWaveform.wv.bulk.__name__ == 'RsWaveform.wv.bulk'\n"
+    "assert callable(RsWaveform.wv.write_many)\n"
+    "assert set(RsWaveform.__all__) <= set(dir(RsWaveform))\n"
+    "assert set(RsWaveform.wv.__all__) <= set(dir(RsWaveform.wv))\n"
+)
+
+
+def test_lazy_submodule_attributes_resolve_before_first_typed_access():
+    # Submodule attributes that an eager root import attached resolve on
+    # read, in a fresh process where nothing typed was accessed yet.
+    _run_fresh(_LAZY_SUBMODULE_ACCESS)
+
+
+_STAR_IMPORT = (
+    "from RsWaveform import *\n"
+    "assert callable(load) and callable(save)\n"
+    "assert callable(read_many) and callable(write_many)\n"
+    "assert Waveform.__name__ == 'Waveform'\n"
+    "assert RsWaveform.__name__ == 'RsWaveform'\n"
+)
+
+
+def test_star_import_resolves_the_lazy_names():
+    _run_fresh(_STAR_IMPORT)
+
+
+_PICKLE_ROUND_TRIP = (
+    "import pickle\n"
+    "import numpy as np\n"
+    "import RsWaveform\n"
+    "waveform = RsWaveform.Waveform(\n"
+    "    np.array([1 + 2j, 3 + 4j], dtype=np.complex64), 1e9)\n"
+    "restored = pickle.loads(pickle.dumps(waveform))\n"
+    "assert restored == waveform\n"
+    "assert restored.iq.tolist() == waveform.iq.tolist()\n"
+)
+
+
+def test_waveform_pickle_round_trip_in_a_fresh_process():
+    _run_fresh(_PICKLE_ROUND_TRIP)
+
+
+_FIRST_ACCESS_RACE = (
+    "import threading\n"
+    "import RsWaveform\n"
+    "barrier = threading.Barrier(8)\n"
+    "results = [None] * 8\n"
+    "errors = []\n"
+    "def read(index):\n"
+    "    try:\n"
+    "        barrier.wait(timeout=30)\n"
+    "        results[index] = RsWaveform.Waveform\n"
+    "    except Exception as exc:\n"
+    "        errors.append(exc)\n"
+    "threads = [threading.Thread(target=read, args=(i,)) for i in range(8)]\n"
+    "for thread in threads:\n"
+    "    thread.start()\n"
+    "for thread in threads:\n"
+    "    thread.join()\n"
+    "assert not errors, errors\n"
+    "assert all(item is results[0] for item in results)\n"
+    "assert results[0].__name__ == 'Waveform'\n"
+)
+
+
+def test_first_lazy_access_is_thread_safe():
+    _run_fresh(_FIRST_ACCESS_RACE)
+
+
 def test_renamed_key_collision_with_rename_target_raises_for_iqtar():
     legacy = Meta(no_defaults=True, scalingfactor=2.5, full_scale_volts=1.0)
     with pytest.raises(ValueError, match="'full_scale_volts'"):

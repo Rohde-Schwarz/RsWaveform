@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import typing
 
 from .load import Load
@@ -15,21 +16,27 @@ __all__ = ["Load", "Save", "WvWriter", "write_many"]
 
 
 def __dir__() -> list[str]:
-    """List the module names."""
-    return sorted({*globals(), "write_many"})
+    """List the module names, including the lazy ones, without importing them."""
+    private = {"typing", "importlib", "annotations", "__dir__", "__getattr__"}
+    return sorted({*(globals().keys() - private), "write_many", "bulk"})
 
 
 def __getattr__(name: str) -> typing.Any:
-    """Import ``write_many`` on first read; raise for any other name.
+    """Import ``write_many`` or the ``bulk`` submodule on first read.
 
     ``write_many`` lives in ``.bulk``, which imports the global bulk module.
     Importing it here would pull that module in with every import of this
-    package, including the root package import, so the name is cached in the
-    namespace only when code first reads it.
+    package, including the root package import, so both names are cached in
+    the namespace only when code first reads them. Any other name raises
+    ``AttributeError``.
     """
-    if name != "write_many":
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from .bulk import write_many
+    if name == "write_many":
+        from .bulk import write_many
 
-    globals()[name] = write_many
-    return write_many
+        globals()[name] = write_many
+        return write_many
+    if name == "bulk":
+        bulk = importlib.import_module(".bulk", __package__)
+        globals()[name] = bulk
+        return bulk
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

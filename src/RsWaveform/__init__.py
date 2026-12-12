@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import importlib
+import importlib as _importlib
 import io  # noqa: F401 - a name of the 0.6.0 root namespace
 import typing
 import warnings  # noqa: F401 - a name of the 0.6.0 root namespace
@@ -94,6 +94,11 @@ _LAZY_NAMES = {
     "WaveformLike": (".model.protocol", "WaveformLike"),
 }
 
+# Submodules that an eager root import used to attach as attributes. Reading
+# one imports it on first use, as reading a lazy name does, so attribute
+# access behaves as it did when the root imported them all.
+_LAZY_SUBMODULES = frozenset({"model", "bulk", "_io", "_registry", "_types", "_window"})
+
 __version__ = "unknown"
 try:
     __version__ = version(__package__)  # ty: ignore[invalid-argument-type]
@@ -103,24 +108,29 @@ except PackageNotFoundError:
 
 
 def __dir__() -> list[str]:
-    """List the module names."""
-    return sorted({*_LAZY_NAMES, *globals()})
+    """List the module names, including the lazy ones, without importing them."""
+    private = {"_importlib", "_LAZY_NAMES", "_LAZY_SUBMODULES"}
+    return sorted({*_LAZY_NAMES, *_LAZY_SUBMODULES, *(globals().keys() - private)})
 
 
 def __getattr__(name: str) -> typing.Any:
-    """Import a typed-interface name on first read; raise for any other name.
+    """Import a typed-interface name or submodule on first read.
 
-    The names in ``_LAZY_NAMES`` are cached in the namespace once imported, so
-    later reads are plain module reads. ``IntegerIndexedProperty`` is not among
+    The names in ``_LAZY_NAMES`` and ``_LAZY_SUBMODULES`` are cached in the
+    namespace once imported, so later reads are plain module reads. Any other
+    name raises ``AttributeError``. ``IntegerIndexedProperty`` is not among
     them: it lives in the namespace like the other moved root names and warns
     through ``warn_on_read`` below, once per name and process. It stays out of
     ``__all__``.
     """
     target = _LAZY_NAMES.get(name)
-    if target is None:
+    if target is not None:
+        module_name, attribute = target
+        value = getattr(_importlib.import_module(module_name, __package__), attribute)
+    elif name in _LAZY_SUBMODULES:
+        value = _importlib.import_module(f".{name}", __package__)
+    else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    module_name, attribute = target
-    value = getattr(importlib.import_module(module_name, __package__), attribute)
     globals()[name] = value
     return value
 
