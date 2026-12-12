@@ -312,9 +312,13 @@ These hooks stay supported through 1.x. Their current behavior is the contract.
   for a `rounding` parameter or `**kwargs`, and raises `TypeError` if neither exists.
   When a subclass overrides it, the core does not encrypt, so the override must encrypt.
 - `iqw.Save._prepare_data(iq_samples)` is honored when a subclass overrides it.
-  `iqw.Load._extract_iq(content)` is an instance method.
+  `iqw.Load._extract_iq(content)` is an instance method. `iqw.Load.load()` does not call
+  an overridden `_extract_iq` or `_extract_data` (it has not since 0.6.0; 0.5.0 did),
+  and only `iqw.Load.load_in_chunks()` calls the overrides. The decision on `load()` is
+  open.
 - The legacy classes bind the hooks and pass them into the adapter (`decode(...,
-  extract_iq=...)`, `encode(..., prepare_data=...)`). An overriding subclass controls the
+  extract_iq=...)`, `encode(..., prepare_data=...)`). An overriding wv subclass, or an
+  iqw subclass that overrides `_prepare_data`, controls the
   payload as before, and the hooks add no second path.
 
 Not part of the contract: the private `wv.Load` helpers in the 0.6.0 changelog. The base
