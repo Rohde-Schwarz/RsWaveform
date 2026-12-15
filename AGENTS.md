@@ -38,7 +38,7 @@ checklist in CONTRIBUTING.md applies; in addition:
   the PyPI page), minor (style, naming, wording).
 - **Check these risks in every change to a format package:**
   - Byte identity: files saved before and after the change match, or the difference
-    is intended and listed under "Breaking changes".
+    is intended and listed under Changed, marked as a breaking change.
   - Sample scaling and clipping (wv full scale 32767, `gain`, iq.tar `ScalingFactor`),
     clock handling (default 1 GHz with warning, invalid clocks raise), segment and
     channel order, metadata round trip.
@@ -65,4 +65,4 @@ checklist in CONTRIBUTING.md applies; in addition:
 - Never push to `main`, never merge your own pull request, never create tags or
   releases unless a maintainer explicitly asks.
 - Released CHANGELOG sections are history; add new entries only to the top
-  `### X.Y.Z (unreleased)` section, and open one if the top section is dated.
+  `## [Unreleased]` section.

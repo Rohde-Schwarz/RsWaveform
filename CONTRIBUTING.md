@@ -54,8 +54,9 @@ CI runs the same tox envs:
 
 - **Backwards compatibility first.** 0.5.x behavior is the baseline. A change that
   makes an existing file load or save differently needs a test, a CHANGELOG entry under
-  "Breaking changes" with the workaround, and a deprecation path where possible
-  (`DeprecationWarning` with `stacklevel=2`, naming the replacement).
+  "Changed" (marked as a breaking change) with the workaround, and a deprecation
+  path where possible (`DeprecationWarning` with `stacklevel=2`, naming the
+  replacement).
 - `tests/test_compat_050.py` and the golden files in `tests/goldens/` pin byte-exact
   0.5.0 output. Goldens are never regenerated to make a test pass;
   `tools/make_goldens.py` refuses to run against builds other than 0.5.x.
@@ -85,8 +86,9 @@ CI runs the same tox envs:
 
 - Work on a feature branch and use Conventional Commits (`feat:`, `fix:`, `docs:`,
   `test:`, `ci:`, `build(deps):`). Open one pull request against `main`.
-- Add a CHANGELOG entry under the top `### X.Y.Z (unreleased)` section for every
-  user-visible change; open that section if the top one is already dated. Keep README examples runnable against `tests/data`.
+- Add a CHANGELOG entry under `## [Unreleased]` for every user-visible change,
+  under Added, Changed, Deprecated, Removed, Fixed or Security. Keep README
+  examples runnable against `tests/data`.
 - CI (`tests`, `linting`, `security` workflows and CodeQL) must be green, and at least one code
   owner approves.
 - Merge with "Create a merge commit" or "Squash and merge"; GitHub cannot rebase
@@ -118,7 +120,8 @@ Before approving, reviewers check for:
 
 Maintainers only.
 
-1. Date the top CHANGELOG section (`### X.Y.Z (YYYY-MM-DD)`) via a pull request.
+1. Date the top CHANGELOG section (`## [X.Y.Z] - YYYY-MM-DD`, moving it out of
+   `## [Unreleased]`) via a pull request, and update the link references below it.
 2. CI on `main` is green and the README examples run.
 3. Create a GitHub release with tag `X.Y.Z` (no `v` prefix). The version comes from
    the tag (setuptools-scm); `.github/workflows/python-publish.yml` builds and publishes
