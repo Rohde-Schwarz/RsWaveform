@@ -21,23 +21,29 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
 - Add `RsWaveform.load(source)` and `RsWaveform.save(waveform, target)`, with
   `Waveform`, `MultiSegmentWaveform`, `MultiChannelWaveform` and `WaveformLike`
   exported from the package root. The `load` classmethods and `save` methods
-  of the three types do the same; `load` returns the type that the file holds.
+  of the three types do the same; `load` returns the type that the file holds,
+  and a classmethod `load` returns the class it is called on. `Waveform.load`
+  of a multi-part file raises `RsWaveformError` naming the collection to use.
 - Add the typed containers: a `Waveform` holds `iq` (a 1-D complex array, kept
   without a copy; masked arrays are rejected), `clock` (finite and above zero)
   and `meta` (a dict). Collections hold their parts in the read-only tuple
-  `parts` (`Waveform.parts` is `(self,)`) and support `len()`, iteration and
+  `parts` (the constructor keyword `parts=` takes a list or a tuple;
+  `Waveform.parts` is `(self,)`) and support `len()`, iteration and
   integer indexing; a slice or a `bool` index raises `TypeError`. Segments may
   differ in length and clock; channels must share one length and one clock
   (compared as float64), or the constructor and `join()` raise `ValueError`.
   `split()` merges the file metadata into each part; a part's own key wins.
-  Equality compares samples, clock and metadata by value; NaN equals NaN.
+  Equality compares samples, clock and metadata by value; NaN equals NaN, and
+  in nested containers a list and a tuple are not equal.
 - Each format holds fixed types: wv `Waveform` and `MultiSegmentWaveform`,
   iqw `Waveform`, iq.tar `Waveform` and `MultiChannelWaveform`, npz all three.
   Loading or saving a type that a format cannot hold raises `TypeError` naming
   the accepted types, before anything is written.
-- `load` and `save` take a `str`, a path or a binary stream. The format comes
-  from the suffix or `format=` (case-insensitive; a stream needs it) and format
-  options (`dtype`, `strict`, `offset`, `count`, `gain`, ...) are passed on; an
+- `load(source, ...)` and `save(waveform, target, ...)` take their first
+  arguments positionally only. They take a `str`, a path or a binary stream.
+  The format comes from the suffix or `format=` (case-insensitive; a stream
+  needs it) and format options (`dtype`, `strict`, `offset`, `count`, `gain`,
+  ...) are passed on; an
   unknown option raises `TypeError` naming the format and its options.
   `offset`, `count` and `dtype` are checked before the file is opened.
 - A path is written atomically through a staged file (a symbolic link is
@@ -55,12 +61,17 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
   the root) and the dependency `typing_extensions>=4.13`. At run time `meta`
   is a plain dict; unknown keys stay in it (npz writes them back, wv and iq.tar
   drop keys they cannot store). See `MIGRATION.md` for which keys a collection
-  load puts on the collection and which on each part.
+  load puts on the collection and which on each part. For wv, the typed names
+  include `filename` (written as `MWV_SEGMENT_FILES` in a multi-segment file),
+  `rms`, `peak` and a `marker_mode` dict (keys 1 to 4); mapping from legacy
+  `Meta` still accepts `level_offs` (also spelled `level offs`, with
+  `level_offs` taking precedence) and `marker_mode_1` to `marker_mode_4`.
 - The sample rate is the `clock` field in every format: a typed load puts no
   `clock` key in `meta`, a save writes the field and ignores a `clock` key in
   `meta`, and `dataclasses.replace(w, clock=...)` changes the saved clock. A
   typed load rejects a clock that is not finite and above zero (wv:
-  `WvParseError`); the legacy loaders still accept such files.
+  `WvParseError`); the legacy loaders still accept such files. The adapters'
+  `read_meta` still returns a `clock` key.
 - Add iq.tar `full_scale_volts` for the typed API: a save without `scale`
   writes it as the `ScalingFactor` and stores the samples divided by it, so
   the file loads back with the same samples within the stored precision.
@@ -69,7 +80,9 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
   next load. A factor that is not positive and finite, or that overflows the
   stored type, raises `ValueError` before writing; a `bool` or complex number
   raises `TypeError` and a non-numeric text `ValueError`, while numeric text
-  such as `"2"` is accepted. The legacy savers always pass `scale`.
+  such as `"2"` is accepted. The legacy savers always pass `scale`. A public
+  save also invents no default `UserData` (such as a 1 GHz `CenterFrequency`,
+  which the legacy saver adds); it writes only the keys the waveform holds.
 - Add npz `layout` and `file_meta`: `save` of a collection writes `layout`
   (`segments` or `channels`) and the file metadata, and `load` returns the
   same collection type, also for one entry. Files without `layout` load as
@@ -77,7 +90,11 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
   0.6.x readers ignore the new members (same samples and clocks, only the
   per-entry metadata); this version's legacy readers merge `file_meta` back
   into every entry of a file with a known `layout`. Legacy writers do not
-  write the members, so their files are unchanged.
+  write the members, so their files are unchanged. A `file_meta` member that
+  is not text, or holds more than 64 Mi characters, raises `WaveformFileError`.
+  An explicit `as_type` still wins and is checked, and `Waveform.load` of a
+  one-entry collection file merges `file_meta` into the waveform, without a
+  `clock` key of the file.
 - Add `read_many(..., as_type=...)` (a model type, or `"auto"`/`None` for what
   each file holds, as `load` does) and model items for `write_many`, also mixed
   with legacy items in one call. Without `as_type`, `read_many` is unchanged.
@@ -87,11 +104,16 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
   a wv save clipped samples beyond full scale. The message names the count of
   clipped values, the largest magnitude in times full scale and the remedy
   (`gain` below 1, or scaling down); a value mapping to 32767 or -32768 does
-  not warn, and the file bytes are unchanged.
+  not warn, and the file bytes are unchanged. It comes from the typed and
+  legacy `save`/`tobytes`, `wv.Save`, the wv adapter `encode`,
+  `formats.encode_int16_iq`, and `WvWriter` (once, when it closes).
 - Add `ClockNotStoredWarning` (a `UserWarning`, from the root and
   `RsWaveform.errors`): a save to iqw got a clock other than 1 GHz, which iqw
   does not store and a load therefore replaces with 1 GHz. The message names
   the clock and suggests iq.tar or npz; a lossless round trip stays silent.
+  It also stays silent for a missing or default clock and for non-finite,
+  `bool`, string, complex or array clocks. Silence a warning class with
+  `warnings.filterwarnings("ignore", category=ClockNotStoredWarning)`.
 - Add `ZeroedSamplesWarning` (a `UserWarning`, from the root and
   `RsWaveform.errors`): a typed iq.tar save without `scale` divided finite
   nonzero samples by `full_scale_volts` and stored them as 0. The message
@@ -151,7 +173,8 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
   for a path and every stream. A failing encode of `iqw.Save`/`npz.Save`
   (without an overridden `iqw.Save._write`/`_write_data`) leaves no file;
   `npz.Save` accepts a plain `dict` as `meta`, and `iqw.Save` no longer reads
-  the storage `meta`.
+  the storage `meta`. With an overridden `_write`/`_write_data`, a failing
+  iqw encode instead leaves the opened file (empty or partial) behind.
 - `npz.Load` of a non-npz file now raises `ValueError` ("is not an npz
   archive"), an entry with non-numeric `i`/`q` values raises `TypeError`
   naming the entry, and a pickled file with several entries or one empty
