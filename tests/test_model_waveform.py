@@ -10,6 +10,8 @@ import copy
 import dataclasses
 import math
 import pickle
+import subprocess
+import sys
 from typing import Any
 
 import numpy as np
@@ -154,6 +156,23 @@ def test_rejects_a_masked_array_because_the_mask_would_be_lost():
 
     with pytest.raises(TypeError, match="masked array"):
         Waveform(samples, 1e9)
+
+
+def test_plain_array_construction_does_not_import_numpy_ma():
+    """Checking a plain array must not pull in the masked-array submodule.
+
+    ``np.ma`` is a lazy numpy submodule; touching it imports masked-array
+    support and slows down the first load of every file.
+    """
+    code = (
+        "import sys\n"
+        "import numpy as np\n"
+        "from RsWaveform.model.waveform import Waveform\n"
+        "Waveform(np.zeros(4, dtype=np.complex64), 1e9)\n"
+        "assert 'numpy.ma' not in sys.modules, 'numpy.ma imported'\n"
+    )
+
+    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603 - fixed code, test interpreter
 
 
 def test_accepts_a_memmap_and_keeps_it_as_is(tmp_path):

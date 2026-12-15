@@ -214,7 +214,9 @@ def _check_iq(iq: object) -> None:
     """Raise if ``iq`` is not a one-dimensional complex numpy array."""
     if not isinstance(iq, np.ndarray):
         raise TypeError(f"iq must be a numpy.ndarray, got {type(iq).__name__}")
-    if isinstance(iq, np.ma.MaskedArray):
+    # Exact arrays skip the masked check: touching ``np.ma`` would lazily
+    # import the whole masked-array submodule on the first load of a file.
+    if type(iq) is not np.ndarray and isinstance(iq, np.ma.MaskedArray):
         raise TypeError(
             "iq must not be a numpy masked array; the encoders drop the mask"
         )
