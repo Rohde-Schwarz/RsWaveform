@@ -106,23 +106,6 @@ These come from the full run of the current build (`0.7.json`), not from the foc
 
 The typed iq.tar save was 21 percent slower than the legacy one in this run, and the typed iqw save 8.6 percent slower by the best time (1.7 percent by the median). The other typed scenarios were within 3.5 percent of their legacy counterparts. Why the typed iq.tar save is slower has not been investigated.
 
-### Import time and first load: 0.7.0 compared with 0.6.0
-
-A separate measurement of import time and of the first load in a process, on a dev-vm (Python 3.12.3, NumPy 2.5.5, pinned to one CPU core, 30 alternating fresh processes per build and format, medians; lower is better). These are measured values on that machine, not a guarantee for other machines or versions:
-
-- `import RsWaveform`: parity with 0.6.0 (39.3 to 41.5 ms against 39.9 to 41.8 ms).
-- First load of a file in a process, about 4 ms longer than in 0.6.0, because the typed modules are imported on first use instead of at import:
-
-  | Format | 0.7.0 (ms) | 0.6.0 (ms) |
-  |--------|-----------:|-----------:|
-  | wv | 5.1 | 1.2 |
-  | iqw | 4.0 | 0.2 |
-  | iq.tar | 4.7 | 0.6 |
-  | npz | 5.4 | 0.9 |
-
-- Second and later loads and all saves: the same as 0.6.0 within noise. A wv save of 1M samples took the same time and the same peak memory (64 MB).
-- Small known slowdowns against 0.6.0: `read_many` of 20 small files about 0.3 ms in total (about 10% slower); loading 200 small wv files one by one about 3.4 ms in total (about 13% slower); a wv save that clips about 1.8 ms per 1M samples (about 8% slower).
-
 ### 0.7.0 compared with 0.6.0: import, first load, and small files
 
 These numbers were measured on a dev-vm, not on the shared machine above:
