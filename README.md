@@ -273,7 +273,7 @@ Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` 
 | iq.tar load, 2 channels | 650 ms | 26 ms |
 | iq.tar save, 2 channels | 910 ms | 54 ms |
 
-Measured with `benchmarks/run.py` (1M samples, best of 7), 0.5.0 and 0.6.0 back to back on the same machine; see `benchmarks/results/before_full.json` and `after.json`. Timings vary by about 20% between runs. wv save is on par with 0.5.0 although it now also rounds half away from zero, clips and checks for non-finite values.
+Measured with `benchmarks/run.py` (1M samples, best of 7), 0.5.0 and 0.6.0 back to back on the same machine; see `benchmarks/results/before_full.json` and `after.json`. Timings vary by about 20% between runs. wv save is on par with 0.5.0 although it now also rounds half away from zero, clips and checks for non-finite values. For 0.7.0 against 0.6.0, see the measurement note in `benchmarks/README.md`. For 0.7.0 against 0.6.0 — import time, the first load in a process, and loads of many small files — see `benchmarks/README.md`.
 
 ### Load iqw files (legacy classes)
 
