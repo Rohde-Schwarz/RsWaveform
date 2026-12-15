@@ -1,9 +1,18 @@
 """Configuration file for Sphinx documentation builder."""
 
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as get_package_version
+
 project = "RsWaveform"
 copyright = "Rohde & Schwarz GmbH & Co. KG 2024-present"
 author = "Rohde & Schwarz GmbH & Co. KG"
-release = version = "0.1.0"
+
+try:
+    release = get_package_version("RsWaveform")
+except PackageNotFoundError:
+    # Match the setuptools-scm fallback version in pyproject.toml.
+    release = "0.0.0"
+version = ".".join(release.split(".")[:2])
 
 extensions = [
     "sphinx.ext.autodoc",  # Automatically documents modules etc.
