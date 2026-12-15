@@ -136,13 +136,19 @@ through 1.x and is removed in 2.0, and no 0.8 is planned.
   or the bulk functions; reading a typed root name imports it on first use.
   Names, identities, `__all__`, `dir()`, star imports, pickling and warnings
   are as before, except that a lazy name is absent from `vars()` until first
-  read and `del RsWaveform.Waveform` followed by a read restores the name. The
-  typed root names are imported on first use, so `import RsWaveform` is faster
-  than before that change; the first load of an iq.tar, iqw or npz file in a
-  process takes a few milliseconds longer than in 0.6.0, because the format
-  module is imported on first use.
+  read and `del RsWaveform.Waveform` followed by a read restores the name.
+  Import time is unchanged: `import RsWaveform` takes about as long as in
+  0.6.0. The first load of a file in a process (wv, iq.tar, iqw or npz) takes
+  about 5 ms longer than in 0.6.0, because the typed modules are imported on
+  first use instead of at import (the first `Waveform` construction no longer
+  imports `numpy.ma`). Second and later loads and all saves are as fast as in
+  0.6.0 within noise; a wv save of 1M samples takes the same time and the
+  same peak memory (64 MB).
 - A wv save whose samples clip only in a few values needs the same memory as
   one without clipping; a save in which most values clip needs more memory.
+- Loading many small files is a little slower than in 0.6.0: `read_many` of
+  20 small files takes about 10% longer (+0.3 ms in total), and loading 200
+  small wv files one by one about 13% longer (+3.4 ms in total).
 - `from RsWaveform import *` now binds `load` and `save`, replacing
   `numpy.load`/`numpy.save` after `from numpy import *`. `RsWaveform.io` stays
   the standard library module, as in 0.6.0.
