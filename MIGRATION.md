@@ -406,6 +406,13 @@ looks like a file with several parts of the same format.
 A `Waveform` loaded from a file with one part keeps all keys in its `meta`. A key that
 the part has wins when `split()` merges the file metadata.
 
+For wv, the typed metadata names `filename` for a multi-segment file (the saver writes
+it as `MWV_SEGMENT_FILES`), `rms` and `peak` for the levels, and a `marker_mode` dict
+with keys 1 to 4 (int-like strings such as `"1"` are also accepted). When metadata is
+mapped from a legacy `Meta`, the legacy spellings `level_offs` (also `level offs`;
+`level_offs` takes precedence when its key is present) and `marker_mode_1` to
+`marker_mode_4` are still accepted.
+
 ```python
 import RsWaveform
 from RsWaveform import MultiSegmentWaveform
@@ -500,7 +507,8 @@ A save warns when it loses information. The bytes of the file do not change.
   message names the number of clipped values, the peak in times full scale and the fix.
 - `ClockNotStoredWarning` (a `UserWarning`): an iqw save got a clock other than 1 GHz.
   iqw stores no clock, so a load gives the default 1 GHz back. Save to iq.tar or npz to
-  keep the clock.
+  keep the clock. It stays silent for a missing or default clock and for non-finite,
+  `bool`, string, complex or array clocks.
 - `ZeroedSamplesWarning` (a `UserWarning`): a typed iq.tar save without `scale` divided
   finite nonzero samples by `full_scale_volts` and stored them as 0, because they are
   too small for the stored type. The message names `full_scale_volts`, their count and
@@ -593,7 +601,8 @@ members next to the entries:
 `load` returns the same collection type for such a file, also for a file with one entry,
 with the file metadata on the collection. An explicit `as_type` still wins and is
 checked (channels need equal lengths and clocks). An unknown `layout` value gives a
-`UserWarning` and loads like a file without one.
+`UserWarning` and loads like a file without one. A `file_meta` that is not text, or
+that holds more than 64 Mi characters, raises `WaveformFileError`.
 
 ```python
 import numpy as np
@@ -867,7 +876,9 @@ registered codecs.
   has neither a `rounding` parameter nor `**kwargs`. An override replaces the encoding
   step, so the override must encrypt.
 - `iqw.Save._prepare_data(iq_samples)` works the same way: an override replaces the
-  encoding step.
+  encoding step. With an overridden `iqw.Save._write` or `_write_data`, a failing
+  encode instead leaves the opened file (empty or partial) behind, as it did before;
+  without such an override a failing encode leaves no file.
 - `iqw.Load.load()` does not call an overridden `_extract_iq(content)` (an instance
   method) or `_extract_data`. It decodes through the format adapter. It has done so
   since 0.6.0; 0.5.0 called the overrides. `iqw.Load.load_in_chunks()` still calls
