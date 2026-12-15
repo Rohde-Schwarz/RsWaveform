@@ -54,8 +54,9 @@ CI runs the same tox envs:
 
 - **Backwards compatibility first.** 0.5.x behavior is the baseline. A change that
   makes an existing file load or save differently needs a test, a CHANGELOG entry under
-  "Changed" (marked as a breaking change) with the workaround, and a deprecation path where possible
-  (`DeprecationWarning` with `stacklevel=2`, naming the replacement).
+  "Changed" (marked as a breaking change) with the workaround, and a deprecation
+  path where possible (`DeprecationWarning` with `stacklevel=2`, naming the
+  replacement).
 - `tests/test_compat_050.py` and the golden files in `tests/goldens/` pin byte-exact
   0.5.0 output. Goldens are never regenerated to make a test pass;
   `tools/make_goldens.py` refuses to run against builds other than 0.5.x.
@@ -86,7 +87,8 @@ CI runs the same tox envs:
 - Work on a feature branch and use Conventional Commits (`feat:`, `fix:`, `docs:`,
   `test:`, `ci:`, `build(deps):`). Open one pull request against `main`.
 - Add a CHANGELOG entry under `## [Unreleased]` for every user-visible change,
-  under Added, Changed, Deprecated, Removed, Fixed or Security. Keep README examples runnable against `tests/data`.
+  under Added, Changed, Deprecated, Removed, Fixed or Security. Keep README
+  examples runnable against `tests/data`.
 - CI (`tests`, `linting`, `security` workflows and CodeQL) must be green, and at least one code
   owner approves.
 - Merge with "Create a merge commit" or "Squash and merge"; GitHub cannot rebase
