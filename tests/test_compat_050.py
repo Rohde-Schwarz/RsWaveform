@@ -49,15 +49,15 @@ def test_format_modules_expose_load_and_save_classes():
 
 
 def test_constructor_and_save_signatures():
-    params = list(inspect.signature(RsWaveform.RsWaveform.__init__).parameters)
+    params = list(inspect.signature(RsWaveform.legacy.RsWaveform.__init__).parameters)
     assert params[:7] == ["self", "load", "save", "file", "nr_samples",
                           "samples_offset", "only_meta_data"]  # fmt: skip
-    save_params = list(inspect.signature(RsWaveform.RsWaveform.save).parameters)
+    save_params = list(inspect.signature(RsWaveform.legacy.RsWaveform.save).parameters)
     assert save_params[:3] == ["self", "file", "scale"]  # extra options are additive
 
 
 def test_wv_load_shape_dtype_and_meta(reference_waveform_file_name):
-    wf = RsWaveform.RsWaveform(file=reference_waveform_file_name)
+    wf = RsWaveform.legacy.RsWaveform(file=reference_waveform_file_name)
     assert wf.data[0].dtype == np.complex64
     assert WV_META_KEYS <= set(wf.meta[0].keys())
     assert wf.meta[0]["clock"] == 100e6
@@ -65,20 +65,20 @@ def test_wv_load_shape_dtype_and_meta(reference_waveform_file_name):
 
 
 def test_mwv_load_segments(reference_waveform_mwv_file_name):
-    wf = RsWaveform.RsWaveform(file=reference_waveform_mwv_file_name)
+    wf = RsWaveform.legacy.RsWaveform(file=reference_waveform_mwv_file_name)
     assert len(wf.parent_storage.storages) == 2
     assert wf.meta[1]["clock"] == 200e6
 
 
 def test_iqtar_load_meta_keys(reference_iqtar_file_name):
-    wf = RsWaveform.IqTar(file=reference_iqtar_file_name)
+    wf = RsWaveform.legacy.IqTar(file=reference_iqtar_file_name)
     assert wf.data[0].dtype == np.complex64
     assert {"clock", "scalingfactor", "datatype", "format"} <= set(wf.meta[0].keys())
 
 
 def test_tobytes_frombytes_roundtrip_shape(reference_waveform_file_name):
-    wf = RsWaveform.RsWaveform(file=reference_waveform_file_name)
-    other = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform(file=reference_waveform_file_name)
+    other = RsWaveform.legacy.RsWaveform()
     other.frombytes(wf.tobytes())
     assert other.data[0].shape == wf.data[0].shape
     assert other.meta[0]["clock"] == wf.meta[0]["clock"]
@@ -86,7 +86,7 @@ def test_tobytes_frombytes_roundtrip_shape(reference_waveform_file_name):
 
 def test_io_objects_accepted(reference_waveform_file_name):
     with open(reference_waveform_file_name, "rb") as fh:
-        wf = RsWaveform.RsWaveform(file=io.BytesIO(fh.read()))
+        wf = RsWaveform.legacy.RsWaveform(file=io.BytesIO(fh.read()))
     assert len(wf.data[0]) == 2
 
 
@@ -124,12 +124,12 @@ def test_legacy_subclass_hooks_still_drive_load_and_save():
                 tags["waveform"] = raw.astype(np.int16).tobytes()
             return WvLoad._extract_iq(tags)
 
-    wf = RsWaveform.RsWaveform(load=LegacyLoad, save=LegacySave)
+    wf = RsWaveform.legacy.RsWaveform(load=LegacyLoad, save=LegacySave)
     wf.data[0] = np.array([0.25 + 0.5j, -0.5 + 0.0j], dtype=np.complex64)
     wf.meta[0]["clock"] = 1e6
     content = wf.tobytes()
     assert b"{WWAVEFORM-" in content
-    other = RsWaveform.RsWaveform(load=LegacyLoad, save=LegacySave)
+    other = RsWaveform.legacy.RsWaveform(load=LegacyLoad, save=LegacySave)
     other.frombytes(content)
     np.testing.assert_allclose(other.data[0], wf.data[0], atol=1e-4)
 
@@ -173,7 +173,7 @@ def test_shimmed_helpers_keep_their_050_results():
 
 
 def _chunk_file() -> io.BytesIO:
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.linspace(-0.5, 0.5, 20).astype(np.complex64)
     wf.meta[0]["clock"] = 1e6
     return io.BytesIO(wf.tobytes())
@@ -218,7 +218,7 @@ def test_0_5_save_recipe_reproduces_the_0_5_sample_codes(reference_waveform_file
     applies the 32767 full scale, so the codes move by one LSB.
     """
     codes = payload_codes(Path(reference_waveform_file_name).read_bytes())
-    wf = RsWaveform.RsWaveform()
+    wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = (codes[:, 0] + 1j * codes[:, 1]) / 32768.0
     wf.meta[0]["clock"] = 1e6
     with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
@@ -265,7 +265,7 @@ def test_legacy_prepare_data_override_rejects_non_default_rounding():
         def _prepare_data(data, scale=32768):  # ty: ignore[incompatible-method-override]
             return WvSave._prepare_data(data, scale)
 
-    parent = RsWaveform.ParentStorage()
+    parent = RsWaveform.legacy.ParentStorage()
     parent.storages[0].data = np.ones(4, dtype=np.complex64)
     parent.storages[0].meta["clock"] = 1e6
     with pytest.raises(TypeError, match="without a 'rounding' parameter"):

@@ -534,7 +534,7 @@ _STAR_IMPORT = (
     "assert callable(load) and callable(save)\n"
     "assert callable(read_many) and callable(write_many)\n"
     "assert Waveform.__name__ == 'Waveform'\n"
-    "assert RsWaveform.__name__ == 'RsWaveform'\n"
+    "assert 'RsWaveform' not in globals()\n"
 )
 
 

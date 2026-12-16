@@ -7,6 +7,19 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking change:** The names that 0.7 deprecated at the package root are removed:
+  `RsWaveform.RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`, `Meta`,
+  `LoadInterface`, `SaveInterface`, `IndexedAccessor`, `IntegerIndexedProperty`, and the
+  constants `META_WV_DEFAULTS`, `META_IQTAR_DEFAULTS` and `_KNOWN_META_KEYS`. Reading one
+  as an attribute raises `AttributeError`, and `from RsWaveform import ...` raises
+  `ImportError`. Both name the replacement in `RsWaveform.legacy`.
+- **Breaking change:** The old module paths `RsWaveform.storage`, `parent_storage`,
+  `load_interface`, `save_interface`, `meta` and `utility.integer_indexedproperty` raise
+  on the same reads of their names. Use the same name from `RsWaveform.legacy`. Importing
+  these modules, and loading 0.6.0 and 0.7 pickles, stays silent.
+
 ## [0.7.0] - 2026-12-15
 
 RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new

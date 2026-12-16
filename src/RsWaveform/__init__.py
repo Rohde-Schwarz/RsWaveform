@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib as _importlib
 import io  # noqa: F401 - a name of the 0.6.0 root namespace
+import sys as _sys
 import typing
 import warnings  # noqa: F401 - a name of the 0.6.0 root namespace
 from importlib.metadata import PackageNotFoundError, version
@@ -15,7 +16,7 @@ import numpy as np  # noqa: F401 - a name of the 0.6.0 root namespace
 # isort: split
 from . import legacy  # noqa: F401, I001
 
-from ._alias import forward_writes, warn_on_read
+from ._alias import forward_writes, reject_on_read
 
 # isort: split
 # The old module paths keep their submodule attributes (``RsWaveform.storage``) by
@@ -108,9 +109,16 @@ except PackageNotFoundError:
 
 
 def __dir__() -> list[str]:
-    """List the module names, including the lazy ones, without importing them."""
-    private = {"_importlib", "_LAZY_NAMES", "_LAZY_SUBMODULES"}
-    return sorted({*_LAZY_NAMES, *_LAZY_SUBMODULES, *(globals().keys() - private)})
+    """List the module names, including the lazy ones, without importing them.
+
+    The removed names of 0.6.0 stay in the namespace for unpickling, but they are not
+    listed.
+    """
+    private = {"_importlib", "_sys", "_LAZY_NAMES", "_LAZY_SUBMODULES"}
+    removed = set(getattr(type(_sys.modules[__name__]), "_removed_targets", {}))
+    return sorted(
+        {*_LAZY_NAMES, *_LAZY_SUBMODULES, *(globals().keys() - private - removed)}
+    )
 
 
 def __getattr__(name: str) -> typing.Any:
@@ -118,10 +126,9 @@ def __getattr__(name: str) -> typing.Any:
 
     The names in ``_LAZY_NAMES`` and ``_LAZY_SUBMODULES`` are cached in the
     namespace once imported, so later reads are plain module reads. Any other
-    name raises ``AttributeError``. ``IntegerIndexedProperty`` is not among
-    them: it lives in the namespace like the other moved root names and warns
-    through ``warn_on_read`` below, once per name and process. It stays out of
-    ``__all__``.
+    name raises ``AttributeError``. The removed names of 0.6.0 (``Storage`` and so on)
+    are not among them: they stay in the namespace for unpickling, and reading one as an
+    attribute raises through ``reject_on_read`` below. They stay out of ``__all__``.
     """
     target = _LAZY_NAMES.get(name)
     if target is not None:
@@ -136,9 +143,6 @@ def __getattr__(name: str) -> typing.Any:
 
 
 __all__ = [
-    "RsWaveform",
-    "Iqw",
-    "IqTar",
     "load_interface",
     "save_interface",
     "calculate_par",
@@ -189,9 +193,10 @@ forward_writes(
     ),
 )
 
-# Reading a name that moved to ``RsWaveform.legacy`` through the package root warns
-# once. The names stay in the namespace, so writes, deletes and patches work as before.
-warn_on_read(
+# Reading a name that 1.0 removed from the package root as an attribute raises, and
+# the hint names its replacement. The names stay in the namespace for unpickling, so
+# writes, deletes and reads through a function call work as before.
+reject_on_read(
     __name__,
     {
         **dict.fromkeys(

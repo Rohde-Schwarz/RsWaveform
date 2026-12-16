@@ -3,11 +3,7 @@ import warnings
 import pytest
 
 import RsWaveform
-
-from ._deprecated import allowing_deprecated_name
-
-with allowing_deprecated_name("utility.integer_indexedproperty.IntegerIndexedProperty"):
-    from RsWaveform.utility.integer_indexedproperty import IntegerIndexedProperty
+from RsWaveform.legacy import IntegerIndexedProperty
 
 
 def _indexed_property(function) -> IntegerIndexedProperty:
@@ -39,17 +35,14 @@ def test_alias_emits_deprecation_warning():
         IntegerIndexedProperty(lambda self, index: index)
 
 
-def test_package_root_attribute_returns_alias_and_warns():
-    with pytest.warns(DeprecationWarning, match="IntegerIndexedProperty") as record:
-        alias = RsWaveform.IntegerIndexedProperty
-    assert alias is IntegerIndexedProperty
-    assert record[0].filename == __file__
+def test_package_root_attribute_raises_with_the_hint():
+    with pytest.raises(AttributeError, match=r"RsWaveform\.legacy\.IndexedAccessor"):
+        _ = RsWaveform.IntegerIndexedProperty
 
 
-def test_package_root_from_import_returns_alias_and_warns():
-    with pytest.warns(DeprecationWarning, match="IntegerIndexedProperty"):
-        from RsWaveform import IntegerIndexedProperty as root_alias
-    assert root_alias is IntegerIndexedProperty
+def test_package_root_from_import_raises_import_error_with_the_hint():
+    with pytest.raises(ImportError, match=r"use RsWaveform\.legacy\.IndexedAccessor"):
+        from RsWaveform import IntegerIndexedProperty  # noqa: F401
 
 
 def test_package_root_alias_is_not_in_all():

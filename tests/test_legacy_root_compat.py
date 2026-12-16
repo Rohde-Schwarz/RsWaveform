@@ -37,12 +37,6 @@ from RsWaveform.legacy import meta as legacy_meta
 from RsWaveform.legacy import rswaveform as legacy_module
 from RsWaveform.legacy.meta import defaults as legacy_defaults
 
-from ._deprecated import allow_deprecated_name, allowing_deprecated_name
-
-# The tests read and patch the old root names on purpose; the warning of the old path
-# is covered by test_legacy_shims.py.
-pytestmark = allow_deprecated_name("RsWaveform", "Iqw", "IqTar", "ParentStorage")
-
 DATETIME = "datetime"
 
 
@@ -52,6 +46,21 @@ def _module(name: str) -> types.ModuleType:
 
 
 PICKLES = Path(__file__).resolve().parent / "data" / "pickles_060"
+
+# The 0.6.0 root names that 1.0 removes. Unpickling resolves them; source code does not.
+REMOVED_060_ROOT_NAMES = {
+    "IntegerIndexedProperty",
+    "IqTar",
+    "Iqw",
+    "LoadInterface",
+    "META_IQTAR_DEFAULTS",
+    "META_WV_DEFAULTS",
+    "Meta",
+    "ParentStorage",
+    "RsWaveform",
+    "SaveInterface",
+    "_KNOWN_META_KEYS",
+}
 
 # ``dir(RsWaveform)`` of the 0.6.0 release, without dunders.
 ROOT_NAMES_060 = [
@@ -111,9 +120,6 @@ ROOT_NAMES_060 = [
     "wv",
 ]
 ALL_060 = [
-    "RsWaveform",
-    "Iqw",
-    "IqTar",
     "load_interface",
     "save_interface",
     "calculate_par",
@@ -150,11 +156,14 @@ def test_every_root_name_of_060_still_exists():
     assert missing == []
 
 
-def test_dir_lists_every_root_name_of_060():
-    assert set(ROOT_NAMES_060) <= set(dir(RsWaveform))
+def test_dir_lists_the_root_names_of_060_that_1_0_keeps_and_hides_the_removed_ones():
+    listed = set(dir(RsWaveform))
+
+    assert set(ROOT_NAMES_060) - REMOVED_060_ROOT_NAMES <= listed
+    assert not REMOVED_060_ROOT_NAMES & listed
 
 
-def test_all_keeps_060_names_in_order_then_adds_model_api_and_three_warnings():
+def test_all_keeps_060_public_names_in_order_then_adds_the_model_api():
     assert RsWaveform.__all__[: len(ALL_060)] == ALL_060
     assert RsWaveform.__all__[len(ALL_060) :] == [
         "load",
@@ -197,31 +206,19 @@ def test_root_submodule_names_are_the_old_module_paths():
     assert RsWaveform.load_interface.__name__ == "RsWaveform.load_interface"
 
 
-def test_integer_indexed_property_stays_reachable_with_its_warning():
-    with pytest.warns(DeprecationWarning, match="RsWaveform.legacy.IndexedAccessor"):
-        alias = RsWaveform.IntegerIndexedProperty
+def test_integer_indexed_property_is_removed_for_source_code_and_kept_for_pickles():
+    with pytest.raises(AttributeError, match=r"RsWaveform\.legacy\.IndexedAccessor"):
+        RsWaveform.IntegerIndexedProperty  # noqa: B018
+    alias = getattr(RsWaveform, "IntegerIndexedProperty")  # noqa: B009 - silent read
     assert alias is legacy.IntegerIndexedProperty
 
 
-@allow_deprecated_name(
-    "RsWaveform",
-    "Iqw",
-    "IqTar",
-    "ParentStorage",
-    "Meta",
-    "LoadInterface",
-    "SaveInterface",
-    "META_WV_DEFAULTS",
-    "META_IQTAR_DEFAULTS",
-    "_KNOWN_META_KEYS",
-)
-def test_from_import_of_every_root_name_works():
+def test_from_import_of_the_root_names_that_1_0_keeps_works():
     namespace: dict = {}
-    names = [
-        n for n in ROOT_NAMES_060 if n not in {"IntegerIndexedProperty", "annotations"}
-    ]
+    names = [n for n in ROOT_NAMES_060 if n not in REMOVED_060_ROOT_NAMES]
     exec(f"from RsWaveform import {', '.join(names)}", namespace)  # noqa: S102
-    assert namespace["META_WV_DEFAULTS"] is legacy_defaults.META_WV_DEFAULTS
+    assert namespace["convert"] is RsWaveform.convert
+    assert namespace["wv"] is RsWaveform.wv
 
 
 # Patching the root names ############################################################
@@ -232,12 +229,12 @@ def test_patching_root_parent_storage_changes_what_a_waveform_builds(monkeypatch
         pass
 
     monkeypatch.setattr(RsWaveform, "ParentStorage", FakeParentStorage)
-    assert type(RsWaveform.RsWaveform().parent_storage) is FakeParentStorage
-    assert type(RsWaveform.Iqw().parent_storage) is FakeParentStorage
-    assert type(RsWaveform.IqTar().parent_storage) is FakeParentStorage
+    assert type(legacy.RsWaveform().parent_storage) is FakeParentStorage
+    assert type(legacy.Iqw().parent_storage) is FakeParentStorage
+    assert type(legacy.IqTar().parent_storage) is FakeParentStorage
     monkeypatch.undo()
-    assert RsWaveform.ParentStorage is legacy.ParentStorage
-    assert type(RsWaveform.RsWaveform().parent_storage) is legacy.ParentStorage
+    assert getattr(RsWaveform, "ParentStorage") is legacy.ParentStorage  # noqa: B009 - silent read
+    assert type(legacy.RsWaveform().parent_storage) is legacy.ParentStorage
 
 
 def test_patching_root_load_interface_changes_the_loader_check(monkeypatch):
@@ -245,15 +242,15 @@ def test_patching_root_load_interface_changes_the_loader_check(monkeypatch):
         pass
 
     with pytest.raises(ValueError, match="Loader is not of type"):
-        RsWaveform.RsWaveform(load=NotALoader)  # ty: ignore[invalid-argument-type]
+        legacy.RsWaveform(load=NotALoader)  # ty: ignore[invalid-argument-type]
     monkeypatch.setattr(RsWaveform, "LoadInterface", object)
     assert isinstance(
-        RsWaveform.RsWaveform(load=NotALoader).loader,  # ty: ignore[invalid-argument-type]
+        legacy.RsWaveform(load=NotALoader).loader,  # ty: ignore[invalid-argument-type]
         NotALoader,
     )
     monkeypatch.undo()
     with pytest.raises(ValueError, match="Loader is not of type"):
-        RsWaveform.RsWaveform(load=NotALoader)  # ty: ignore[invalid-argument-type]
+        legacy.RsWaveform(load=NotALoader)  # ty: ignore[invalid-argument-type]
 
 
 def test_patching_root_save_interface_changes_the_saver_check(monkeypatch):
@@ -261,30 +258,28 @@ def test_patching_root_save_interface_changes_the_saver_check(monkeypatch):
         pass
 
     with pytest.raises(ValueError, match="Saver is not of type"):
-        RsWaveform.RsWaveform(save=NotASaver)  # ty: ignore[invalid-argument-type]
+        legacy.RsWaveform(save=NotASaver)  # ty: ignore[invalid-argument-type]
     monkeypatch.setattr(RsWaveform, "SaveInterface", object)
     assert isinstance(
-        RsWaveform.RsWaveform(save=NotASaver).saver,  # ty: ignore[invalid-argument-type]
+        legacy.RsWaveform(save=NotASaver).saver,  # ty: ignore[invalid-argument-type]
         NotASaver,
     )
     monkeypatch.undo()
     with pytest.raises(ValueError, match="Saver is not of type"):
-        RsWaveform.RsWaveform(save=NotASaver)  # ty: ignore[invalid-argument-type]
+        legacy.RsWaveform(save=NotASaver)  # ty: ignore[invalid-argument-type]
 
 
 def test_patching_root_known_meta_keys_changes_the_spelling_check(monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with allowing_deprecated_name("RsWaveform"):
-            RsWaveform.RsWaveform(clock=1e6)
+        legacy.RsWaveform(clock=1e6)
     monkeypatch.setattr(RsWaveform, "_KNOWN_META_KEYS", frozenset({"comment"}))
     with pytest.warns(UserWarning, match="clock"):
-        RsWaveform.RsWaveform(clock=1e6)
+        legacy.RsWaveform(clock=1e6)
     monkeypatch.undo()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with allowing_deprecated_name("RsWaveform"):
-            RsWaveform.RsWaveform(clock=1e6)
+        legacy.RsWaveform(clock=1e6)
 
 
 def test_patching_root_io_changes_how_bytes_are_written(monkeypatch):
@@ -295,12 +290,12 @@ def test_patching_root_io_changes_how_bytes_are_written(monkeypatch):
 
     monkeypatch.setattr(RsWaveform, "io", FakeIo)
     with pytest.raises(RuntimeError, match="patched io"):
-        RsWaveform.RsWaveform().tobytes()
+        legacy.RsWaveform().tobytes()
     monkeypatch.undo()
     assert RsWaveform.io is io
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        assert RsWaveform.RsWaveform().tobytes().startswith(b"{TYPE")
+        assert legacy.RsWaveform().tobytes().startswith(b"{TYPE")
 
 
 def test_patching_root_warnings_changes_the_warning_call(monkeypatch):
@@ -312,11 +307,11 @@ def test_patching_root_warnings_changes_the_warning_call(monkeypatch):
             calls.append(args[0])
 
     monkeypatch.setattr(RsWaveform, "warnings", FakeWarnings)
-    RsWaveform.RsWaveform(not_a_known_key=1)
+    legacy.RsWaveform(not_a_known_key=1)
     assert len(calls) == 1
     monkeypatch.undo()
     with pytest.warns(UserWarning, match="not_a_known_key"):
-        RsWaveform.RsWaveform(not_a_known_key=1)
+        legacy.RsWaveform(not_a_known_key=1)
 
 
 @pytest.mark.parametrize(
@@ -339,7 +334,7 @@ def test_patching_root_meta_does_not_change_the_waveform_like_in_060(monkeypatch
         pass
 
     monkeypatch.setattr(RsWaveform, "Meta", FakeMeta)
-    assert isinstance(RsWaveform.RsWaveform().meta[0], legacy.Meta)
+    assert isinstance(legacy.RsWaveform().meta[0], legacy.Meta)
 
 
 def test_patching_an_unrelated_root_name_stays_local(monkeypatch):
@@ -374,12 +369,11 @@ def test_helper_names_are_not_kept_on_an_alias():
     assert not {"typing", "forward_to", "_target"} & set(vars(old))
 
 
-@allow_deprecated_name("parent_storage.forward_to", "parent_storage.datetime")
 def test_write_of_a_former_helper_name_is_visible_and_deletable(monkeypatch):
     old = _module("RsWaveform.parent_storage")
 
     monkeypatch.setattr(old, "forward_to", 1, raising=False)
-    assert old.forward_to == 1
+    assert getattr(old, "forward_to") == 1  # noqa: B009 - silent read
     assert vars(legacy.parent_storage)["forward_to"] == 1
     monkeypatch.undo()
     assert not hasattr(old, "forward_to")
@@ -589,7 +583,6 @@ def _observe_namespace_patches(module: types.ModuleType, patch_tool: str) -> lis
 
 
 @pytest.mark.parametrize("patch_tool", ["patch.dict", "monkeypatch.setitem"])
-@allow_deprecated_name("parent_storage.datetime")
 def test_patching_the_namespace_acts_like_on_a_plain_module(patch_tool):
     old = _module("RsWaveform.parent_storage")
     plain = types.ModuleType("plain")
@@ -600,7 +593,7 @@ def test_patching_the_namespace_acts_like_on_a_plain_module(patch_tool):
     actual = _observe_namespace_patches(old, patch_tool)
 
     assert actual == expected == ["patched", 1, False, False]
-    assert old.datetime is original
+    assert getattr(old, DATETIME) is original
     assert legacy.parent_storage.datetime is original
     assert not hasattr(legacy.parent_storage, "extra_name")
 
@@ -986,8 +979,7 @@ def test_storage_crosses_a_spawned_process_in_both_directions():
     assert received.meta["clock"] == 5e6
 
 
-@allow_deprecated_name("meta.Meta")
 def test_meta_is_reachable_through_every_path_after_a_round_trip():
     meta = pickle.loads(pickle.dumps(legacy_meta.Meta(clock=1e6)))  # noqa: S301
-    assert isinstance(meta, RsWaveform.meta.Meta)
+    assert isinstance(meta, getattr(RsWaveform.meta, "Meta"))  # noqa: B009 - silent read
     assert meta["clock"] == 1e6
