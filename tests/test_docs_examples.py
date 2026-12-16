@@ -293,7 +293,6 @@ def test_the_root_names_that_were_removed_are_in_the_table():
 
     missing = {f"RsWaveform.{name}" for name in removed} - documented
     assert not missing
-    assert "RsWaveform.IntegerIndexedProperty" in documented
 
 
 ALIAS_MODULES = [

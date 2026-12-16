@@ -756,7 +756,6 @@ the same reads now raise:
   resolvable, and `hasattr` and `getattr` still see them although reading them in source
   raises. The old modules keep their removed names for the same reason, so
   `hasattr(RsWaveform.storage, "Storage")` is `True`.
-
 ```python
 import RsWaveform
 
@@ -789,13 +788,12 @@ is what to use in new code, where the model has an equivalent.
 | `RsWaveform.LoadInterface` | `RsWaveform.legacy.LoadInterface` | |
 | `RsWaveform.SaveInterface` | `RsWaveform.legacy.SaveInterface` | |
 | `RsWaveform.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
-| `RsWaveform.IntegerIndexedProperty` | `RsWaveform.legacy.IndexedAccessor` | |
 | `RsWaveform.META_WV_DEFAULTS` | `RsWaveform.legacy.meta.defaults.META_WV_DEFAULTS` | |
 | `RsWaveform.META_IQTAR_DEFAULTS` | `RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS` | |
 | `RsWaveform._KNOWN_META_KEYS` | `RsWaveform.legacy.rswaveform._KNOWN_META_KEYS` | |
 
-`RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. Creating an
-`IntegerIndexedProperty` in `RsWaveform.legacy` still warns on each creation.
+`RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. It is removed in 1.0,
+without an alias; use `RsWaveform.legacy.IndexedAccessor`.
 
 The old modules are aliases of the modules in `RsWaveform.legacy`. Importing them is
 silent. Reading a name from them raises `AttributeError`, and `from <module> import *`
@@ -832,8 +830,6 @@ name in `RsWaveform.legacy.rswaveform` instead.
 | `RsWaveform.save_interface.warn_gain_ignored` | `RsWaveform.legacy.save_interface.warn_gain_ignored` | |
 | `RsWaveform.save_interface.warn_gain_and_scale_ignored` | `RsWaveform.legacy.save_interface.warn_gain_and_scale_ignored` | |
 | `RsWaveform.utility.integer_indexedproperty.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
-| `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` | `RsWaveform.legacy.IndexedAccessor` | |
-
 ### Other deprecations that stay from 0.6
 
 These warn on use and are removed in 1.0.
@@ -841,6 +837,7 @@ These warn on use and are removed in 1.0.
 | Deprecated | Use instead |
 |---|---|
 | `scale=` of a wv save (`save`, `WvWriter`, `write_many`, `convert`) | `gain=`, or neither for full scale |
+| `IntegerIndexedProperty`, from the root or from `utility.integer_indexedproperty` | `IndexedAccessor` from `RsWaveform.legacy` |
 | a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `TypeError`) |
 | the module `utility.fake_jit` of the package | nothing: RsWaveform no longer uses numba |
 | the private `wv.Load` helpers of 0.5 and 0.6 (`_extract_pairs`, `_fix_to_double`, `_extract_iq_chunks` and the regular-expression helpers) | `_extract_iq` for a payload hook, or a codec |
