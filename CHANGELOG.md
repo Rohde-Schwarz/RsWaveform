@@ -41,6 +41,9 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   `_get_regex_mwv_comment_tokens`, `_create_regex_mwv_comment_pattern` and
   `_extract_mwv_comments` are removed. Override `_extract_iq` for a payload hook;
   `wv.Load.load_in_chunks` no longer calls an `_extract_iq_chunks` override.
+- **Breaking change:** The alias `IntegerIndexedProperty` is removed, from the package
+  root, from `RsWaveform.legacy` and from `RsWaveform.utility.integer_indexedproperty`.
+  Use `RsWaveform.legacy.IndexedAccessor` instead.
 
 ## [0.7.0] - 2026-12-15
 >RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
