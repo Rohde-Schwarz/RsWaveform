@@ -258,6 +258,59 @@ write_many([("copy.npz", waveforms[0]), ("raw.wv", wv_item)])
 
 Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` entry-point group (or with `RsWaveform.codecs.register_codec`). A codec provides `tags`, `api_version = 1`, `decode(payload, tags)` and `encode(payload, meta)`. If no codec is installed for a tag, loading raises `CodecNotFoundError`.
 
+### Register a file format
+
+`RsWaveform.registry.register_format` adds a file format. `load`, `save` and `convert` then use its name: `format=` for `load` and `save`, and `source_format=` or `target_format=` for `convert`. A format is a decoder, an encoder, a metadata reader and the model types it can hold. A registered format has no suffix, so pass its name. A name that is already taken raises `ValueError`; a built-in name (`wv`, `iqw`, `iqtar`, `npz`) needs `replace=True`. The registration lasts for the process.
+
+The example registers a text format: a `clock` line and one `real imag` line per sample.
+
+```python
+import numpy as np
+import RsWaveform
+from RsWaveform import Waveform, registry
+
+
+def read_samples(path):
+    with open(path, encoding="utf-8") as file:
+        clock = float(file.readline().removeprefix("clock "))
+        samples = [complex(*map(float, line.split())) for line in file]
+    return Waveform(np.array(samples, dtype=np.complex128), clock)
+
+
+def write_samples(path, waveform):
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(f"clock {float(waveform.clock)!r}\n")
+        for value in waveform.iq:
+            file.write(f"{float(value.real)!r} {float(value.imag)!r}\n")
+
+
+def read_samples_meta(path):
+    with open(path, encoding="utf-8") as file:
+        return {"clock": float(file.readline().removeprefix("clock "))}
+
+
+registry.register_format(
+    "samples",
+    accepted_types=(Waveform,),
+    decode=read_samples,
+    encode=write_samples,
+    read_meta=read_samples_meta,
+)
+
+tone = Waveform(np.full(4, 0.5, dtype=np.complex64), 1e6)
+tone.save("tone.samples", format="samples")
+loaded = RsWaveform.load("tone.samples", format="samples")
+print(loaded.clock, len(loaded.iq))
+
+RsWaveform.convert("tone.samples", "tone.wv", source_format="samples", target_format="wv")
+print(type(RsWaveform.load("tone.wv")).__name__)
+```
+
+```text
+1000000.0 4
+Waveform
+```
+
 ### Performance
 
 1M samples, best of 7 (`python benchmarks/run.py --label <name> --repeat 7`):

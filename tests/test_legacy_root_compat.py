@@ -167,6 +167,7 @@ def test_all_keeps_060_names_in_order_then_adds_model_api_and_three_warnings():
         "ClippingWarning",
         "ClockNotStoredWarning",
         "ZeroedSamplesWarning",
+        "registry",
     ]
 
 

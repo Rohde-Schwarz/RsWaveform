@@ -1,0 +1,332 @@
+"""Behavior of ``RsWaveform.registry.register_format``, the public format registry.
+
+A third-party format is defined in this file with the public API only: a text file
+with a ``clock`` line and one ``real imag`` line per sample. It must round-trip through
+``RsWaveform.load``, ``RsWaveform.save`` and ``convert``. Each test removes the formats
+it registered, so the other tests see the built-in formats only.
+"""
+
+import inspect
+import subprocess
+import sys
+from collections.abc import Generator
+from typing import Any
+
+import numpy as np
+import pytest
+
+import RsWaveform
+from RsWaveform import _registry, registry
+from RsWaveform.conversion import convert
+from RsWaveform.errors import ClippingWarning
+from RsWaveform.model.multi import MultiSegmentWaveform
+from RsWaveform.model.waveform import Waveform
+
+FORMAT = "samples"
+
+
+def _decode(source: str) -> Waveform:
+    with open(source, encoding="utf-8") as file:
+        header, *lines = file.read().splitlines()
+    clock = float(header.removeprefix("clock "))
+    iq = [complex(*map(float, line.split())) for line in lines]
+    return Waveform(np.array(iq, dtype=np.complex128), clock)
+
+
+def _encode(target: str, waveform: Waveform) -> None:
+    lines = [f"clock {float(waveform.clock)!r}"]
+    lines += [f"{float(value.real)!r} {float(value.imag)!r}" for value in waveform.iq]
+    with open(target, "w", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+
+
+def _read_meta(source: str) -> dict[str, Any]:
+    with open(source, encoding="utf-8") as file:
+        header = file.readline()
+    return {"clock": float(header.removeprefix("clock "))}
+
+
+def _register_samples(**overrides: Any) -> None:
+    arguments: dict[str, Any] = {
+        "accepted_types": (Waveform,),
+        "decode": _decode,
+        "encode": _encode,
+        "read_meta": _read_meta,
+    }
+    arguments.update(overrides)
+    registry.register_format(FORMAT, **arguments)
+
+
+@pytest.fixture
+def formats() -> Generator[None]:
+    """Remove every format that a test registers, also a replaced built-in name."""
+    before = set(_registry.adapter_names())
+    yield
+    for name in set(_registry.adapter_names()) - before:
+        _registry.unregister_adapter(name)
+
+
+@pytest.fixture
+def samples(formats: None) -> None:
+    _register_samples()
+
+
+def _waveform(clock: float = 2e6) -> Waveform:
+    """Return 32 seeded samples that stay inside full scale, so wv does not clip."""
+    rng = np.random.default_rng(7)
+    iq = 0.25 * (rng.standard_normal(32) + 1j * rng.standard_normal(32))
+    return Waveform(iq.astype(np.complex128), clock)
+
+
+# Public surface ######################################################################
+
+
+def test_the_registry_module_is_public_and_documented():
+    assert registry.__all__ == ["register_format"]
+    assert registry.__doc__
+    assert registry.register_format.__doc__
+
+
+def test_register_format_takes_the_format_by_keyword_except_its_name():
+    parameters = inspect.signature(registry.register_format).parameters
+
+    assert list(parameters) == [
+        "name",
+        "accepted_types",
+        "decode",
+        "encode",
+        "read_meta",
+        "replace",
+    ]
+    assert parameters["replace"].default is False
+    for name in list(parameters)[1:]:
+        assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY, name
+
+
+def test_the_private_adapter_and_its_lookup_are_not_public():
+    for name in ("FormatAdapter", "get_adapter", "unregister_adapter", "adapter_names"):
+        assert not hasattr(registry, name), name
+
+
+def test_the_registry_is_exported_by_the_package_root():
+    assert "registry" in RsWaveform.__all__
+    assert RsWaveform.registry is registry
+    assert "registry" in dir(RsWaveform)
+
+
+def test_importing_the_package_does_not_import_the_registry():
+    code = (
+        "import sys\n"
+        "import RsWaveform\n"
+        "assert 'RsWaveform.registry' not in sys.modules\n"
+        "assert 'RsWaveform._registry' not in sys.modules\n"
+        "from RsWaveform import registry\n"
+        "assert callable(registry.register_format)\n"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed code, interpreter of this run
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+# Round trips ##########################################################################
+
+
+def test_a_third_party_format_round_trips_through_load_and_save(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+    original = _waveform()
+
+    original.save(path, format=FORMAT)
+    loaded = RsWaveform.load(path, format=FORMAT, as_type=Waveform)
+
+    assert type(loaded) is Waveform
+    assert loaded.clock == original.clock
+    assert np.array_equal(loaded.iq, original.iq)
+
+
+def test_a_third_party_format_can_be_read_as_a_chosen_model_type(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+    _waveform().save(path, format=FORMAT)
+
+    loaded = RsWaveform.load(path, format=FORMAT, as_type=Waveform)
+
+    assert type(loaded) is Waveform
+
+
+def test_a_third_party_format_is_written_only_for_the_types_it_accepts(
+    tmp_path, samples
+):
+    path = tmp_path / "segments.samples"
+    segments = MultiSegmentWaveform([_waveform(), _waveform(1e6)])
+
+    with pytest.raises(TypeError, match="samples files cannot hold"):
+        RsWaveform.save(segments, path, format=FORMAT)
+
+    assert not path.exists()
+
+
+def test_an_option_the_third_party_format_does_not_take_is_refused(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+
+    with pytest.raises(TypeError, match="samples save does not take 'gain'"):
+        RsWaveform.save(_waveform(), path, format=FORMAT, gain=0.5)
+
+
+# convert ##############################################################################
+
+
+def test_convert_moves_samples_from_a_built_in_format_and_back(tmp_path, samples):
+    wv_path = tmp_path / "tone.wv"
+    samples_path = tmp_path / "tone.samples"
+    back_path = tmp_path / "back.wv"
+    Waveform(_waveform().iq.astype(np.complex64), 1e6).save(wv_path)
+    expected = RsWaveform.load(wv_path, as_type=Waveform)
+
+    convert(wv_path, samples_path, target_format=FORMAT)
+    via_samples = RsWaveform.load(samples_path, format=FORMAT, as_type=Waveform)
+    convert(samples_path, back_path, source_format=FORMAT, target_format="wv")
+    back = RsWaveform.load(back_path, as_type=Waveform)
+
+    assert via_samples.clock == expected.clock
+    assert np.array_equal(via_samples.iq, expected.iq)
+    assert back.clock == expected.clock
+    assert np.allclose(back.iq, expected.iq, atol=1e-4, rtol=0)
+
+
+def test_convert_applies_its_metadata_to_a_built_in_target(tmp_path, samples):
+    samples_path = tmp_path / "tone.samples"
+    wv_path = tmp_path / "tone.wv"
+    _waveform().save(samples_path, format=FORMAT)
+
+    convert(
+        samples_path,
+        wv_path,
+        source_format=FORMAT,
+        target_format="wv",
+        comment="converted",
+    )
+
+    assert RsWaveform.load(wv_path, as_type=Waveform).meta["comment"] == "converted"
+
+
+def test_convert_warns_at_the_caller_for_a_clipped_built_in_target(tmp_path, samples):
+    samples_path = tmp_path / "loud.samples"
+    wv_path = tmp_path / "loud.wv"
+    _encode(str(samples_path), Waveform(np.full(4, 3 + 0j, dtype=np.complex128), 1e6))
+
+    with pytest.warns(ClippingWarning) as caught:
+        convert(samples_path, wv_path, source_format=FORMAT, target_format="wv")
+
+    assert caught[0].filename == __file__
+
+
+def test_convert_still_refuses_a_name_that_is_neither_built_in_nor_registered(
+    tmp_path, samples
+):
+    samples_path = tmp_path / "tone.samples"
+    out_path = tmp_path / "out.bin"
+    _waveform().save(samples_path, format=FORMAT)
+
+    with pytest.raises(ValueError, match="unknown format 'nope'"):
+        convert(samples_path, out_path, source_format=FORMAT, target_format="nope")
+
+    assert not out_path.exists()
+
+
+# Registration errors and replacement ##################################################
+
+
+def test_a_taken_name_raises_and_keeps_the_first_format(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+    original = _waveform()
+    original.save(path, format=FORMAT)
+
+    with pytest.raises(ValueError, match="'samples' is already registered"):
+        _register_samples(decode=lambda source: Waveform(np.zeros(1), 1.0))
+
+    loaded = RsWaveform.load(path, format=FORMAT, as_type=Waveform)
+    assert np.array_equal(loaded.iq, original.iq)
+
+
+def test_replace_swaps_the_decoder_of_a_taken_name(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+    _waveform().save(path, format=FORMAT)
+
+    _register_samples(
+        decode=lambda source: Waveform(np.zeros(3, dtype=np.complex128), 5.0),
+        replace=True,
+    )
+
+    loaded = RsWaveform.load(path, format=FORMAT, as_type=Waveform)
+    assert loaded.clock == 5.0
+    assert len(loaded.iq) == 3
+
+
+def test_a_built_in_name_is_refused_without_replace(tmp_path, formats):
+    wv_path = tmp_path / "tone.wv"
+    _waveform().save(wv_path)
+    before = RsWaveform.load(wv_path, as_type=Waveform)
+
+    with pytest.raises(ValueError, match="'wv' is built in"):
+        registry.register_format(
+            "wv",
+            accepted_types=(Waveform,),
+            decode=_decode,
+            encode=_encode,
+            read_meta=_read_meta,
+        )
+
+    assert "wv" not in _registry.adapter_names()
+    assert np.array_equal(RsWaveform.load(wv_path, as_type=Waveform).iq, before.iq)
+
+
+def test_replace_true_lets_a_built_in_name_be_replaced(tmp_path, formats):
+    wv_path = tmp_path / "tone.wv"
+    Waveform(_waveform().iq.astype(np.complex64), 1e6).save(wv_path)
+
+    registry.register_format(
+        "wv",
+        accepted_types=(Waveform,),
+        decode=lambda source: Waveform(np.zeros(2, dtype=np.complex64), 7.0),
+        encode=_encode,
+        read_meta=_read_meta,
+        replace=True,
+    )
+
+    assert RsWaveform.load(wv_path, format="wv", as_type=Waveform).clock == 7.0
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error", "message"),
+    [
+        ({"decode": "not callable"}, TypeError, "decode must be callable"),
+        ({"encode": None}, TypeError, "encode must be callable"),
+        ({"read_meta": 3}, TypeError, "read_meta must be callable"),
+        ({"accepted_types": ()}, ValueError, "accepted_types must not be empty"),
+        ({"accepted_types": (int,)}, TypeError, "accepted_types must hold model types"),
+        ({"accepted_types": Waveform}, TypeError, "accepted_types must be"),
+    ],
+    ids=["decode", "encode", "read_meta", "empty", "not-model", "bare-class"],
+)
+def test_an_invalid_format_is_refused_and_not_registered(
+    formats, arguments, error, message
+):
+    with pytest.raises(error, match=message):
+        _register_samples(**arguments)
+
+    assert FORMAT not in _registry.adapter_names()
+
+
+@pytest.mark.parametrize("name", ["", "  ", " samples", "samples "])
+def test_an_invalid_name_is_refused(formats, name):
+    with pytest.raises(ValueError, match="name"):
+        registry.register_format(
+            name,
+            accepted_types=(Waveform,),
+            decode=_decode,
+            encode=_encode,
+            read_meta=_read_meta,
+        )

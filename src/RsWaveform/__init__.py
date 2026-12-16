@@ -72,6 +72,7 @@ from .utility.dsp import (
 from .wv.writer import WvWriter
 
 if typing.TYPE_CHECKING:
+    from . import registry  # noqa: F401 - a submodule, loaded on first read
     from ._io import load, save
     from .bulk import WaveformItem, read_many, write_many
     from .model.multi import MultiChannelWaveform, MultiSegmentWaveform
@@ -94,10 +95,12 @@ _LAZY_NAMES = {
     "WaveformLike": (".model.protocol", "WaveformLike"),
 }
 
-# Submodules that an eager root import used to attach as attributes. Reading
-# one imports it on first use, as reading a lazy name does, so attribute
-# access behaves as it did when the root imported them all.
-_LAZY_SUBMODULES = frozenset({"model", "bulk", "_io", "_registry", "_types", "_window"})
+# Submodules that an eager root import used to attach as attributes, and the public
+# ``registry``. Reading one imports it on first use, as reading a lazy name does, so
+# attribute access behaves as it did when the root imported them all.
+_LAZY_SUBMODULES = frozenset(
+    {"model", "bulk", "registry", "_io", "_registry", "_types", "_window"}
+)
 
 __version__ = "unknown"
 try:
@@ -172,6 +175,7 @@ __all__ = [
     "ClippingWarning",
     "ClockNotStoredWarning",
     "ZeroedSamplesWarning",
+    "registry",
 ]
 
 # The legacy classes read these names from their own module now. In 0.6.0 they read
