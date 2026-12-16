@@ -35,6 +35,12 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 - **Breaking change:** A `bool` index of `wf.data` and `wf.meta` (for example
   `wf.data[True]`) is removed and raises `TypeError`. Use an `int` index, such as `1`
   for `True`.
+- **Breaking change:** `RsWaveform.utility.fake_jit` is removed (numba is no longer
+  used). The 0.5.x helpers `wv.Load._extract_pairs`, `_fix_to_double`,
+  `_extract_iq_chunks`, `_read_chunks`, `_create_regex_pattern`,
+  `_get_regex_mwv_comment_tokens`, `_create_regex_mwv_comment_pattern` and
+  `_extract_mwv_comments` are removed. Override `_extract_iq` for a payload hook;
+  `wv.Load.load_in_chunks` no longer calls an `_extract_iq_chunks` override.
 
 ## [0.7.0] - 2026-12-15
 >RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new

@@ -167,16 +167,6 @@ def test_the_default_clock_warning_points_at_save(parent):
     assert where(warning) == WV_PACKAGE / "save.py"
 
 
-# -- the deprecated hook ------------------------------------------------------------
-
-
-def test_the_deprecated_chunk_hook_points_at_its_caller():
-    raw = np.arange(-4, 4, dtype="<i2").tobytes()
-    caught = caught_from(lambda: wv.Load._extract_iq_chunks({"waveform": raw}, 2, 1))
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert where(warning) == THIS_FILE
-
-
 def test_the_logical_stack_level_falls_back_to_the_level_when_the_stack_is_shorter():
     from RsWaveform.wv._validate import logical_stacklevel
 
@@ -276,7 +266,6 @@ def test_the_pass_through_functions_of_the_library_are_pinned():
         ("_decode.py", "read_meta_parent"),
         ("_decode.py", "read_parent"),
         ("_decode.py", "read_window_parent"),
-        ("_decode.py", "stock_extract_iq_chunks"),
         ("_encode.py", "prepare"),
         ("_encode.py", "write_multi"),
         ("_encode.py", "write_single"),

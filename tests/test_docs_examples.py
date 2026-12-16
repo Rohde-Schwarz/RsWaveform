@@ -340,7 +340,7 @@ def test_every_name_that_an_old_module_defines_is_in_the_table(module_name):
     assert not missing
 
 
-def test_the_other_deprecations_warn_as_the_table_says(tmp_path):
+def test_the_other_deprecations_are_removed_as_the_table_says(tmp_path):
     [table] = tables(MIGRATION, "Other deprecations that stay from 0.6")
     listed = " ".join(row[0] for row in table[1:])
     for marker in ("`scale=`", "`bool`", "fake_jit", "`_extract_pairs`"):
@@ -354,23 +354,10 @@ def test_the_other_deprecations_warn_as_the_table_says(tmp_path):
     with pytest.raises(TypeError, match="use an int"):
         wf.data[True]
 
-    result = subprocess.run(  # noqa: S603 - the test interpreter and fixed code
-        [
-            sys.executable,
-            "-W",
-            "error::DeprecationWarning",
-            "-c",
-            "import RsWaveform.utility.fake_jit",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=TIMEOUT_SECONDS,
-    )
-    assert result.returncode != 0
-    assert "fake_jit is deprecated" in result.stderr
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("RsWaveform.utility.fake_jit")
 
-    with pytest.warns(DeprecationWarning, match="_extract_pairs"):
+    with pytest.raises(AttributeError):
         RsWaveform.wv.Load._extract_pairs(b"\x00\x00\x00\x00")
 
 
