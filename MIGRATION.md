@@ -842,7 +842,7 @@ These warn on use and are removed in 1.0.
 |---|---|
 | `scale=` of a wv save (`save`, `WvWriter`, `write_many`, `convert`) | `gain=`, or neither for full scale |
 | a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `TypeError`) |
-| `RsWaveform.utility.fake_jit` | nothing: RsWaveform no longer uses numba |
+| the module `utility.fake_jit` of the package | nothing: RsWaveform no longer uses numba |
 | the private `wv.Load` helpers of 0.5 and 0.6 (`_extract_pairs`, `_fix_to_double`, `_extract_iq_chunks` and the regular-expression helpers) | `_extract_iq` for a payload hook, or a codec |
 
 ## Subclass hooks and codecs stay
@@ -876,8 +876,8 @@ registered codecs.
   since 0.6.0; 0.5.0 called the overrides. `iqw.Load.load_in_chunks()` still calls
   them. The decision on `load()` is open. If you rely on such an override, test it
   against your version.
-- `wv.Load.load_in_chunks` still calls an override of `_extract_iq_chunks` until 1.0.
-  The base method of it emits a `DeprecationWarning`.
+- `wv.Load.load_in_chunks` no longer calls an override of `_extract_iq_chunks`, which
+  is removed in 1.0. Override `_extract_iq` instead: a window goes through it too.
 
 ```python
 import numpy as np

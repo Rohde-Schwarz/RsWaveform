@@ -16,11 +16,10 @@ the same samples and encodes to the same bytes as it did with the old code of th
 classes, for every option. The payload codec lookup (``get_codec``) is in the helpers:
 the adapter never looks a codec up itself and never caches one.
 
-The hooks ``extract_iq``, ``extract_iq_chunks`` and ``prepare_data`` replace the
-payload decode and encode, as an override of ``Load._extract_iq``,
-``Load._extract_iq_chunks`` or ``Save._prepare_data`` does in a subclass. The adapter
-puts a hook on a throw-away subclass, so the legacy contract of the hooks holds
-unchanged:
+The hooks ``extract_iq`` and ``prepare_data`` replace the payload decode and encode,
+as an override of ``Load._extract_iq`` or ``Save._prepare_data`` does in a subclass.
+The adapter puts a hook on a throw-away subclass, so the legacy contract of the hooks
+holds unchanged:
 
 - ``extract_iq(tags)`` is called with the tag dictionary, and with ``dtype=`` only when
   the dtype is not ``complex64``. A hook that replaces the stock one skips the codec,
@@ -28,9 +27,6 @@ unchanged:
   numpy array of complex numbers. The legacy ``Load`` took any return value; here
   ``Waveform`` rejects a result that is not such an array (``TypeError`` for a list or
   a real array, ``ValueError`` for an array that is not one-dimensional).
-- ``extract_iq_chunks(tags, count, 0)`` replaces the decoder of a window of samples
-  (a ``count`` is given). It is the 0.5.x hook ``Load._extract_iq_chunks`` and wins
-  over ``extract_iq`` for a window. It gets the window as ``tags["waveform"]``.
 - ``prepare_data(data, scale)`` is called with a legacy ``Storage`` that holds the
   samples and the metadata, and with ``rounding=`` only when it is not
   ``"half_away"``. A hook that does not take ``rounding`` or ``**kwargs`` makes a
@@ -105,7 +101,6 @@ def decode(
     offset: int | None = None,
     count: int | None = None,
     extract_iq: Callable[..., np.ndarray] | None = None,
-    extract_iq_chunks: Callable[..., np.ndarray] | None = None,
     as_type: type[MultiSegmentWaveform] | None = None,
     _loader: Load | None = None,
 ) -> Waveform | MultiSegmentWaveform:
@@ -148,14 +143,11 @@ def decode(
             ``ValueError``. An offset past the end gives no samples.
         extract_iq: A replacement for ``Load._extract_iq``; see the module docstring.
             ``None`` uses the stock decoder and the payload codec.
-        extract_iq_chunks: A replacement for ``Load._extract_iq_chunks``, used for a
-            window with a ``count``; see the module docstring. ``None`` uses the
-            stock decoder. It has no effect without a ``count``.
         as_type: ``MultiSegmentWaveform`` or a subclass of it, to get a collection
             also for a file with one segment. ``None`` gives a ``Waveform`` for one
             segment.
         _loader: Internal. A ``Load`` object whose protected helpers do the work;
-            ``extract_iq`` and ``extract_iq_chunks`` cannot be combined with it.
+            ``extract_iq`` cannot be combined with it.
 
     Returns:
         The decoded ``Waveform`` or ``MultiSegmentWaveform``. With ``as_type``, an
@@ -182,7 +174,7 @@ def decode(
     """
     collection = _checked_collection(as_type)
     offset, count = checked_window(offset, count)
-    loader = _loader_of(_loader, extract_iq, extract_iq_chunks)
+    loader = _loader_of(_loader, extract_iq)
     if count is None:
         # "To the end" reads the whole file and cuts the samples here. The window
         # reader needs a count, moves a window back into the file and leaves
@@ -328,23 +320,19 @@ def read_meta(source: str | typing.IO | Path, *, _loader: Load | None = None) ->
         WvParseError: If the parser finds a structural fault in the header.
         ValueError: If a header value does not convert, as in ``decode``.
     """
-    parent = read_meta_parent(_loader_of(_loader, None, None), source)
+    parent = read_meta_parent(_loader_of(_loader, None), source)
     return typing.cast(WvMeta, _typed_meta(parent.storages[0], "wv"))
 
 
 def _loader_of(
-    loader: Load | None,
-    extract_iq: Callable[..., typing.Any] | None,
-    extract_iq_chunks: Callable[..., typing.Any] | None,
+    loader: Load | None, extract_iq: Callable[..., typing.Any] | None
 ) -> Load:
-    """Return ``loader``, or a ``Load`` that has the hooks as its own methods."""
+    """Return ``loader``, or a ``Load`` that has the hook as its own method."""
     from .load import Load
 
     if loader is None:
-        return _hooked(
-            Load, {"_extract_iq": extract_iq, "_extract_iq_chunks": extract_iq_chunks}
-        )()
-    if extract_iq is not None or extract_iq_chunks is not None:
+        return _hooked(Load, {"_extract_iq": extract_iq})()
+    if extract_iq is not None:
         raise TypeError("pass a loader or hooks, not both")
     return loader
 
@@ -448,9 +436,7 @@ def load_parent(
         loader: The ``Load`` object whose protected helpers do the work; ``None``
             means a stock ``Load``.
     """
-    parent = read_parent(
-        _loader_of(loader, None, None), source, strict=strict, dtype=dtype
-    )
+    parent = read_parent(_loader_of(loader, None), source, strict=strict, dtype=dtype)
     return _legacy_parent(parent)
 
 
@@ -478,7 +464,7 @@ def load_window_parent(
             means a stock ``Load``.
     """
     parent = read_window_parent(
-        _loader_of(loader, None, None), source, samples, offset, strict=strict
+        _loader_of(loader, None), source, samples, offset, strict=strict
     )
     return _legacy_parent(parent)
 
@@ -491,7 +477,7 @@ def load_meta_parent(
 
     The result is a ``ParentStorage`` with one storage that has no samples.
     """
-    return read_meta_parent(_loader_of(loader, None, None), source)
+    return read_meta_parent(_loader_of(loader, None), source)
 
 
 @transparent
@@ -565,6 +551,6 @@ ADAPTER = FormatAdapter(
     decode=decode,
     encode=encode,
     read_meta=read_meta,
-    internal_options=frozenset({"extract_iq", "extract_iq_chunks", "prepare_data"}),
+    internal_options=frozenset({"extract_iq", "prepare_data"}),
     check_load=check_load_options,
 )

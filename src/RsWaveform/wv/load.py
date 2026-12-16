@@ -66,9 +66,8 @@ class Load(LoadInterface):
         ``samples`` and ``offset`` larger than the file are clamped to its end.
         The header tags read before the waveform are checked as in ``load``.
 
-        A subclass that overrides ``_extract_iq_chunks`` receives the window as
-        ``tags["waveform"]`` with ``samples_offset`` 0; one that only overrides
-        ``_extract_iq`` is called like in ``load``.
+        A subclass that overrides ``_extract_iq`` decodes the window through it, as in
+        ``load``.
 
         Args:
             file: Path or binary stream.
@@ -89,12 +88,7 @@ class Load(LoadInterface):
         return _decode.decode_waveform(self, tags, dtype)
 
     def _decode_chunk(self, raw: bytes, tags: dict, samples: int) -> np.ndarray:
-        """Decode a payload window, honoring overridden 0.5.x hooks.
-
-        A subclass that overrides ``_extract_iq_chunks`` receives the window as
-        ``tags["waveform"]`` with ``samples_offset`` 0; one that only overrides
-        ``_extract_iq`` is called like in ``load``.
-        """
+        """Decode a payload window, honoring an overridden ``_extract_iq``."""
         return _decode.decode_chunk(self, raw, tags, samples)
 
     # -- legacy template hooks (kept for downstream subclasses) -----------------
@@ -102,12 +96,6 @@ class Load(LoadInterface):
     @staticmethod
     def _extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray:
         return _decode.stock_extract_iq(tags, dtype)
-
-    @staticmethod
-    def _extract_iq_chunks(
-        tags: dict, nr_samples: int, samples_offset: int
-    ) -> np.ndarray:
-        return _decode.stock_extract_iq_chunks(tags, nr_samples, samples_offset)
 
     # -- parser helpers of 0.5.x and 0.6.x, kept as aliases -------------------------
 
@@ -133,12 +121,3 @@ class Load(LoadInterface):
     _extract_meta = staticmethod(_decode._extract_meta)
     _handle_mwv_meta_data = staticmethod(_decode._handle_mwv_meta_data)
     _get_regex_tokens = staticmethod(_decode._get_regex_tokens)
-    _fix_to_double = staticmethod(_decode._fix_to_double)
-    _extract_pairs = staticmethod(_decode._extract_pairs)
-    _read_chunks = staticmethod(_decode._read_chunks)
-    _create_regex_pattern = staticmethod(_decode._create_regex_pattern)
-    _get_regex_mwv_comment_tokens = staticmethod(_decode._get_regex_mwv_comment_tokens)
-    _create_regex_mwv_comment_pattern = staticmethod(
-        _decode._create_regex_mwv_comment_pattern
-    )
-    _extract_mwv_comments = staticmethod(_decode._extract_mwv_comments)

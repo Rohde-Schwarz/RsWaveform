@@ -44,7 +44,7 @@ SAVE_OPTIONS = {
 
 # Every internal name of each adapter function, per verb.
 INTERNAL_LOAD = {
-    "wv": ["extract_iq", "extract_iq_chunks", "_loader", "_other"],
+    "wv": ["extract_iq", "_loader", "_other"],
     "iqw": ["extract_iq", "_other"],
     "iqtar": ["_loader", "_from_legacy", "_other"],
     "npz": ["_other"],
