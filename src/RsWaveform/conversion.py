@@ -53,7 +53,7 @@ def convert(
         target_format: Like ``source_format`` for the output.
         load_options: Keyword options for the loader (for example ``strict``).
         save_options: Keyword options for the saver (for example ``gain`` for wv;
-            the deprecated ``scale`` is still accepted).
+            ``scale`` is the iq.tar full-scale voltage; a wv target takes no ``scale``).
         **meta: Metadata to set on all channels, overriding file contents.
 
     Warns:

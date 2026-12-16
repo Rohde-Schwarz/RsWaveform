@@ -347,7 +347,7 @@ def test_the_other_deprecations_warn_as_the_table_says(tmp_path):
         assert marker in listed
 
     w = Waveform(np.zeros(4, dtype=np.complex64), 1e6)
-    with pytest.warns(DeprecationWarning, match="use gain instead"):
+    with pytest.raises(TypeError, match="scale"):
         w.save(tmp_path / "scale.wv", scale=32768)
 
     wf = RsWaveform.legacy.RsWaveform(file=str(DATA / "dummy_mwv.wv"))

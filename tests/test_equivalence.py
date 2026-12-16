@@ -534,7 +534,6 @@ SAVE_OPTIONS = {
         {"gain": 0.5},
         {"rounding": "half_even"},
         {"rounding": "half_up"},
-        {"scale": 32768, "rounding": "half_even"},
     ],
     "iqw": [{}],
     "iqtar": [{}, {"scale": 0.5}, {"legacy_block_layout": True}],

@@ -75,7 +75,7 @@ from ..model.meta_types import WvMeta
 from ..model.multi import MultiSegmentWaveform
 from ..model.waveform import Waveform, _check_clock
 from ._decode import read_meta_parent, read_parent, read_window_parent
-from ._validate import logical_stacklevel, transparent
+from ._validate import transparent
 
 if typing.TYPE_CHECKING:
     from .load import Load
@@ -260,7 +260,6 @@ def encode(
     target: str | typing.IO | Path,
     waveform: Waveform | MultiSegmentWaveform,
     *,
-    scale: float | None = None,
     gain: float | None = None,
     rounding: str = "half_away",
     prepare_data: Callable[..., typing.Any] | None = None,
@@ -286,8 +285,6 @@ def encode(
     Args:
         target: A path or a binary stream. A failing save leaves no partial file.
         waveform: What to write.
-        scale: Deprecated code of full scale, as in ``Save.save``; it emits a
-            ``DeprecationWarning`` and cannot be combined with ``gain``.
         gain: Factor in (0, 1] that the samples are multiplied by before they map to
             codes at the fixed full scale of 32767. ``None`` means 1.0.
         rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
@@ -300,9 +297,8 @@ def encode(
         TypeError: If ``waveform`` is not a ``Waveform`` or ``MultiSegmentWaveform``
             (the message names the accepted types), or if ``rounding`` is not
             ``half_away`` and the hook accepts no ``rounding``.
-        ValueError: If ``gain`` is outside (0, 1], if ``scale`` and ``gain`` are both
-            given, if ``rounding`` is unknown, if the samples are not finite, or if
-            the metadata does not map to the legacy keys.
+        ValueError: If ``gain`` is outside (0, 1], if ``rounding`` is unknown, if the
+            samples are not finite, or if the metadata does not map to the legacy keys.
         CodecNotFoundError: If the metadata asks for encryption and no codec serves
             the tag.
     """
@@ -311,7 +307,6 @@ def encode(
     save_parent(
         target,
         legacy_view(waveform),
-        scale=scale,
         gain=gain,
         rounding=rounding,
         saver=saver,
@@ -504,7 +499,6 @@ def save_parent(
     target: str | typing.IO | Path,
     parent: ParentStorage,
     *,
-    scale: float | None = None,
     gain: float | None = None,
     rounding: str = "half_away",
     saver: Save | None = None,
@@ -518,18 +512,16 @@ def save_parent(
     Args:
         target: A path or a binary stream. A failing save leaves no partial file.
         parent: The storages to write.
-        scale: Deprecated code of full scale, as in ``Save.save``.
         gain: Factor in (0, 1], as in ``Save.save``.
         rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
         saver: The ``Save`` object whose protected helpers do the work; ``None``
             means a stock ``Save``.
 
     Raises:
-        ValueError: If ``gain`` is outside (0, 1] or ``scale`` and ``gain`` are both
-            given.
+        ValueError: If ``gain`` is outside (0, 1].
     """
     saver = _saver_of(saver, None)
-    code = resolve_wv_scale(scale, gain, stacklevel=logical_stacklevel(3, skip=1))
+    code = resolve_wv_scale(gain)
     shift = gain_level_shift_db(gain)
     if parent.number_of_storages() == 1:
         saver._write(target, parent, code, rounding, shift)

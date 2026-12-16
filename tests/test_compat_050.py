@@ -220,18 +220,20 @@ def test_load_in_chunks_without_overrides_is_unchanged():
 
 
 def test_0_5_save_recipe_reproduces_the_0_5_sample_codes(reference_waveform_file_name):
-    """``save(scale=32768, rounding="half_even")`` writes the 0.5.x codes.
+    """The 0.5.x full scale and ties-to-even rounding reproduce the 0.5.x codes.
 
-    The input is the float data that 0.5.x wrote, ``codes / 32768``. Re-saving the
-    samples loaded from a 0.5.x file is not the recipe: the 0.6 loader already
-    applies the 32767 full scale, so the codes move by one LSB.
+    The public ``save`` takes no scale in 1.0, so the recipe calls the protected
+    writer with the 0.5.x full scale of 32768. The input is the float data that 0.5.x
+    wrote, ``codes / 32768``. Re-saving the samples loaded from a 0.5.x file is not
+    the recipe: the 0.6 loader already applies the 32767 full scale, so the codes move
+    by one LSB.
     """
     codes = payload_codes(Path(reference_waveform_file_name).read_bytes())
     wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = (codes[:, 0] + 1j * codes[:, 1]) / 32768.0
     wf.meta[0]["clock"] = 1e6
-    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
-        wf.save(file, scale=32768, rounding="half_even")
+    with io.BytesIO() as file:
+        wv.Save()._write(file, wf.parent_storage, 32768, "half_even")
         written = payload_codes(file.getvalue())
     np.testing.assert_array_equal(written, codes)
 

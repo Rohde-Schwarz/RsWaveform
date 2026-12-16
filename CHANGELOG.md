@@ -29,8 +29,10 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings`) changed what the legacy classes
   used. Assign the name in `RsWaveform.legacy.rswaveform` instead.
 - Type checkers reject the removed names at the package root and in the old modules.
-
-## [0.7.0] - 2026-12-15
+- **Breaking change:** The `scale` keyword of wv saves (`save`, `WvWriter`,
+  `write_many` and `convert`) is removed and raises `TypeError`. Use `gain` in
+  (0, 1], or omit it for full scale.
+>## [0.7.0] - 2026-12-15
 
 RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
 `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform` types. The classes
