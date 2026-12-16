@@ -32,9 +32,12 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 - **Breaking change:** The `scale` keyword of wv saves (`save`, `WvWriter`,
   `write_many` and `convert`) is removed and raises `TypeError`. Use `gain` in
   (0, 1], or omit it for full scale.
->## [0.7.0] - 2026-12-15
+- **Breaking change:** A `bool` index of `wf.data` and `wf.meta` (for example
+  `wf.data[True]`) is removed and raises `TypeError`. Use an `int` index, such as `1`
+  for `True`.
 
-RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
+## [0.7.0] - 2026-12-15
+>RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
 `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform` types. The classes
 of 0.6 move to `RsWaveform.legacy` and keep working as before. See `MIGRATION.md`
 for the move to the typed API and the deprecation timeline: 0.7 warns, 1.0

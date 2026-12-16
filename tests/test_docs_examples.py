@@ -351,7 +351,7 @@ def test_the_other_deprecations_warn_as_the_table_says(tmp_path):
         w.save(tmp_path / "scale.wv", scale=32768)
 
     wf = RsWaveform.legacy.RsWaveform(file=str(DATA / "dummy_mwv.wv"))
-    with pytest.warns(DeprecationWarning, match="use an int"):
+    with pytest.raises(TypeError, match="use an int"):
         wf.data[True]
 
     result = subprocess.run(  # noqa: S603 - the test interpreter and fixed code
