@@ -8,7 +8,6 @@ from RsWaveform.legacy import RsWaveform
 from RsWaveform.utility.indexed_access import IndexedAccessor
 
 INVALID_KEYS = [1.5, 0.0, "0", None, np.int64(0)]
-BOOL_WARNING = "bool indices are deprecated and will raise in 1.0; use an int"
 
 
 class Holder:
@@ -153,22 +152,16 @@ def test_without_setter_write_raises_not_implemented(holder):
         ReadOnly().value[0] = 1
 
 
-@pytest.mark.parametrize(("key", "expected"), [(True, 20), (False, 10)])
-def test_bool_key_reads_as_int_and_warns(holder, key, expected):
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
-        assert holder.value[key] == expected
+@pytest.mark.parametrize("key", [True, False])
+def test_bool_key_read_raises_type_error_with_a_hint(holder, key):
+    with pytest.raises(TypeError, match="use an int"):
+        holder.value[key]
 
 
-def test_bool_key_writes_as_int_and_warns(holder):
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
+def test_bool_key_write_raises_type_error_and_keeps_the_item(holder):
+    with pytest.raises(TypeError, match="use an int"):
         holder.value[True] = 99
-    assert holder.items == [10, 99, 30]
-
-
-def test_bool_key_warning_points_at_caller(holder):
-    with pytest.warns(DeprecationWarning) as record:
-        holder.value[True]
-    assert record[0].filename == __file__
+    assert holder.items == [10, 20, 30]
 
 
 # RsWaveform.data and RsWaveform.legacy.meta
@@ -224,22 +217,16 @@ def test_meta_slice_read_returns_list_of_storages(wv_multi):
     assert len(metas) == 2
 
 
-def test_data_bool_key_reads_storage_as_int_and_warns(wv_multi):
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
-        assert np.array_equal(wv_multi.data[True], wv_multi.data[1])
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
-        assert np.array_equal(wv_multi.data[False], wv_multi.data[0])
+def test_data_bool_key_raises_type_error_with_a_hint(wv_multi):
+    with pytest.raises(TypeError, match="use an int"):
+        wv_multi.data[True]
+    with pytest.raises(TypeError, match="use an int"):
+        wv_multi.data[False]
 
 
-def test_meta_bool_key_reads_storage_as_int_and_warns(wv_multi):
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
-        assert wv_multi.meta[False] is wv_multi.meta[0]
-
-
-def test_data_bool_key_out_of_range_raises_index_error(wv_single):
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
-        with pytest.raises(IndexError):
-            wv_single.data[True]
+def test_meta_bool_key_raises_type_error_with_a_hint(wv_multi):
+    with pytest.raises(TypeError, match="use an int"):
+        wv_multi.meta[False]
 
 
 def test_data_slice_assignment_raises_type_error(wv_multi):
@@ -310,19 +297,20 @@ def test_meta_setter_writes_selected_storage(wv_multi):
     assert wv_multi.meta[1].comment == "written through the proxy"
 
 
-def test_data_bool_setter_writes_storage_as_int_and_warns(wv_multi):
+def test_data_bool_setter_raises_type_error_and_keeps_the_storage(wv_multi):
+    before = wv_multi.data[1].copy()
     samples = np.full(8, 0.5 + 0.25j, dtype=np.complex64)
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
+    with pytest.raises(TypeError, match="use an int"):
         wv_multi.data[True] = samples
-    assert np.array_equal(wv_multi.data[1], samples)
+    assert np.array_equal(wv_multi.data[1], before)
 
 
-def test_meta_bool_setter_writes_storage_as_int_and_warns(wv_multi):
+def test_meta_bool_setter_raises_type_error_and_keeps_the_meta(wv_multi):
     meta = copy.deepcopy(wv_multi.meta[0])
     meta.comment = "written with a bool key"
-    with pytest.warns(DeprecationWarning, match=BOOL_WARNING):
+    with pytest.raises(TypeError, match="use an int"):
         wv_multi.meta[False] = meta
-    assert wv_multi.meta[0].comment == "written with a bool key"
+    assert wv_multi.meta[0] is not meta
 
 
 def test_item_deletion_is_not_supported(holder):

@@ -841,7 +841,7 @@ These warn on use and are removed in 1.0.
 | Deprecated | Use instead |
 |---|---|
 | `scale=` of a wv save (`save`, `WvWriter`, `write_many`, `convert`) | `gain=`, or neither for full scale |
-| a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `ValueError`) |
+| a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `TypeError`) |
 | `RsWaveform.utility.fake_jit` | nothing: RsWaveform no longer uses numba |
 | the private `wv.Load` helpers of 0.5 and 0.6 (`_extract_pairs`, `_fix_to_double`, `_extract_iq_chunks` and the regular-expression helpers) | `_extract_iq` for a payload hook, or a codec |
 
