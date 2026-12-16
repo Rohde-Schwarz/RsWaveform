@@ -500,13 +500,6 @@ class TestWriteManyWritesModelObjects:
 
         assert _bytes(written) == _single_save(tagged, written)
 
-    def test_the_wv_function_takes_model_objects_too(self, tmp_path):
-        from RsWaveform.wv import write_many as wv_write_many
-
-        (written,) = wv_write_many([(tmp_path / "w.dat", _waveform())])
-
-        assert _bytes(written) == _single_save(_waveform(), written, format="wv")
-
     def test_the_objects_are_encoded_by_the_encoder_of_the_public_save(
         self, tmp_path, monkeypatch
     ):

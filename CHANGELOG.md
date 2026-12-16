@@ -44,6 +44,8 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 - **Breaking change:** The alias `IntegerIndexedProperty` is removed, from the package
   root, from `RsWaveform.legacy` and from `RsWaveform.utility.integer_indexedproperty`.
   Use `RsWaveform.legacy.IndexedAccessor` instead.
+- **Breaking change:** The `write_many` of the `wv` package is removed. Use
+  `RsWaveform.write_many` with `target_format="wv"` for files of any suffix.
 
 ## [0.7.0] - 2026-12-15
 >RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new

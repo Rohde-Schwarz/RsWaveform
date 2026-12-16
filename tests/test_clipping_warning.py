@@ -743,8 +743,10 @@ def test_write_many_warns_once_for_the_call_at_its_caller(tmp_path, workers):
     assert all(path.exists() for path, _ in items)
 
 
-def test_write_many_of_the_wv_alias_points_at_its_caller(tmp_path):
-    (warning,) = clipping_from(lambda: wv.write_many([(tmp_path / "a.wv", item(LOUD))]))
+def test_write_many_of_a_wv_file_points_at_its_caller(tmp_path):
+    (warning,) = clipping_from(
+        lambda: RsWaveform.write_many([(tmp_path / "a.wv", item(LOUD))])
+    )
     assert where(warning) == THIS_FILE
     assert "files" not in str(warning.message)
 
