@@ -37,7 +37,8 @@ def _adapter() -> ModuleType:
 class Save(SaveInterface):
     """Save class for generic waveform."""
 
-    def save(
+    # SaveInterface still declares scale for the other formats; wv has no scale in 1.0.
+    def save(  # ty: ignore[incompatible-method-override]
         self,
         file: str | typing.IO | Path,
         datas: ParentStorage,

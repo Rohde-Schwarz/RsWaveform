@@ -79,15 +79,17 @@ def convert(
         item.meta.update(meta)
     options = dict(save_options or {})
     scale = options.pop("scale", None)
-    args = () if scale is None else (scale,)
+    if dst_name == "wv" and scale is not None:
+        raise TypeError("scale is removed for wv files; use gain instead")
+    scale_option = {} if scale is None else {"scale": scale}
 
     def write(staged: Path) -> None:
         if dst_name == "npz":
             # numpy appends ".npz" to bare paths; open the file to keep the exact name
             with open(staged, "wb") as stream:
-                saver.save(stream, storage, *args, **options)
+                saver.save(stream, storage, **scale_option, **options)
         else:
-            saver.save(str(staged), storage, *args, **options)
+            saver.save(str(staged), storage, **scale_option, **options)
 
     with deferred_notices() as notices:
         staged = StagedFile(Path(target), write)
