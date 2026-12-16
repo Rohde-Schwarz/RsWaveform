@@ -133,7 +133,7 @@ lists the options of the format.
 
 | Format | Options of `load` | Options of `save` |
 |---|---|---|
-| wv | `dtype`, `strict` | `gain`, `rounding`, `scale` (deprecated) |
+| wv | `dtype`, `strict` | `gain`, `rounding` |
 | iqw | `dtype`, `clock` | `scale`, `gain` (both ignored with a `UserWarning`) |
 | iq.tar | `dtype`, `strict`, `legacy_block_layout` | `scale`, `legacy_block_layout` |
 | npz | `dtype`, `allow_pickle` | `dtype`, `scale`, `gain` (the last two ignored with a `UserWarning`) |
@@ -636,16 +636,16 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
 
 | Format | Meaning of `scale` in 0.6 | Use in 0.7 |
 |---|---|---|
-| wv | the int16 full scale (deprecated) | `gain` in (0, 1] |
+| wv | the int16 full scale (deprecated in 0.7, removed in 1.0) | `gain` in (0, 1] |
 | iq.tar | the full-scale voltage in volts | `meta["full_scale_volts"]` for samples in volts; `scale=` for samples stored as they are |
 | iqw | ignored, with a `UserWarning` | nothing |
 | npz | ignored, with a `UserWarning` | nothing |
 
 - wv: `save(path, gain=0.5)` writes samples at half of full scale. `gain` must be in
-  (0, 1]. Passing `gain` and `scale` together raises `ValueError`. `scale` emits a
-  `DeprecationWarning` and is removed in 1.0. There is no `gain` for
-  `scale=32768`, because `gain` cannot exceed 1. A wv file gets no volts: the key
-  `full_scale_volts` has no effect on a wv save.
+  (0, 1]. Passing `gain` and `scale` together raises `ValueError`. In 0.7 `scale`
+  emits a `DeprecationWarning`. 1.0 removes it: a wv save with `scale` raises
+  `TypeError`. There is no `gain` for `scale=32768`, because `gain` cannot exceed 1.
+  A wv file gets no volts: the key `full_scale_volts` has no effect on a wv save.
 - iq.tar: the file stores a `ScalingFactor` in volts, and a load multiplies the stored
   samples by it, so `Waveform.iq` holds volts. `save(w)` writes `full_scale_volts`
   from the metadata, or 1, and stores the samples divided by it. `save(w, scale=s)`

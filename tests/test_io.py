@@ -1190,10 +1190,6 @@ class TestStreamDocumentation:
 
         np.testing.assert_allclose(loaded.iq, original.iq * 0.5, atol=3e-5)
 
-    def test_wv_scale_is_deprecated(self):
-        with pytest.warns(DeprecationWarning):
-            _waveform().save(io.BytesIO(), format="wv", scale=0.5)
-
 
 # --------------------------------------------------------------------------------
 # behavior that the review of the public API asked for

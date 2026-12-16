@@ -18,7 +18,6 @@ def write_many(
     items: WriteItems,
     *,
     workers: int = 1,
-    scale: float | None = None,
     rounding: str = "half_away",
     gain: float | None = None,
 ) -> list[Path]:
@@ -36,7 +35,6 @@ def write_many(
         items,
         workers=workers,
         target_format="wv",
-        scale=scale,
         rounding=rounding,
         gain=gain,
     )

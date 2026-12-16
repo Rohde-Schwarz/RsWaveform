@@ -41,7 +41,6 @@ class Save(SaveInterface):
         self,
         file: str | typing.IO | Path,
         datas: ParentStorage,
-        scale: float | None = None,
         *,
         rounding: str = "half_away",
         gain: float | None = None,
@@ -61,25 +60,18 @@ class Save(SaveInterface):
         Args:
             file: Path or binary stream.
             datas: Storages to write.
-            scale: Deprecated code that represents full scale (1.0). Passing it
-                emits a ``DeprecationWarning``; ``32768`` with
-                ``rounding="half_even"`` still reproduces the 0.5.x bytes.
-                Cannot be combined with ``gain``.
             rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
             gain: Factor in (0, 1] that samples in [-1, 1] are multiplied by
                 before they map to codes at the fixed full scale of 32767.
                 ``None`` (the default) means 1.0.
 
         Raises:
-            ValueError: If ``gain`` is given and outside (0, 1], or ``scale`` and
-                ``gain`` are both given.
+            ValueError: If ``gain`` is given and outside (0, 1].
 
         Warns:
             ClippingWarning: If samples were clipped.
         """
-        _adapter().save_parent(
-            file, datas, scale=scale, gain=gain, rounding=rounding, saver=self
-        )
+        _adapter().save_parent(file, datas, gain=gain, rounding=rounding, saver=self)
 
     def _prepare(
         self, storage: Storage, scale: float, rounding: str

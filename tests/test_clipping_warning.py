@@ -550,15 +550,6 @@ def test_save_with_a_gain_that_does_not_avoid_it_warns():
     assert where(warning) == THIS_FILE
 
 
-def test_save_with_the_deprecated_scale_warns_about_clipping_too():
-    def call():
-        with pytest.warns(DeprecationWarning):
-            wv.Save().save(io.BytesIO(), parent_of(LOUD), scale=32768)
-
-    (warning,) = clipping_from(call)
-    assert where(warning) == THIS_FILE
-
-
 def test_save_in_range_is_silent():
     silent(lambda: save_legacy(parent_of(QUIET)))
 

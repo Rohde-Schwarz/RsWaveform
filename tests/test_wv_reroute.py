@@ -363,7 +363,6 @@ def test_save_calls_the_adapter_and_passes_itself(monkeypatch):
     ((args, kwargs),) = spy.calls
     assert args == ("a.wv", parent)
     assert kwargs == {
-        "scale": None,
         "gain": 0.5,
         "rounding": "half_even",
         "saver": saver,

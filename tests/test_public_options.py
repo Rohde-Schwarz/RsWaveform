@@ -36,7 +36,7 @@ LOAD_OPTIONS = {
     "npz": "allow_pickle, dtype",
 }
 SAVE_OPTIONS = {
-    "wv": "scale, gain, rounding",
+    "wv": "gain, rounding",
     "iqw": "scale, gain",
     "iqtar": "scale, legacy_block_layout",
     "npz": "scale, gain, dtype",
