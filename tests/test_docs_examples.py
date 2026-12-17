@@ -219,6 +219,11 @@ def table_rows(tables_: list[list[list[str]]]) -> list[tuple[str, str, list[str]
 
 NAME_ROWS = table_rows(tables(MIGRATION, "Names removed in 1.0"))
 
+# The removed root names that are not bound at all (see ``RsWaveform.__getattr__``).
+_UNBOUND_ROOT_NAMES = frozenset(
+    typing.cast("typing.Any", RsWaveform)._UNBOUND_REMOVED_NAMES  # noqa: SLF001
+)
+
 
 def resolve(path: str) -> tuple[types.ModuleType, str]:
     """Split a dotted path into the longest importable module and the last name."""
@@ -263,6 +268,13 @@ def test_a_listed_name_raises_with_its_replacement(old, replacement, new_code):
             compile(f"from {module.__name__} import {name}", __file__, "exec"), {}
         )
 
+    if module is RsWaveform and name in _UNBOUND_ROOT_NAMES:
+        # Not bound: introspection sees nothing, and a default comes back.
+        sentinel = object()
+        assert hasattr(module, name) is False
+        assert getattr(module, name, sentinel) is sentinel
+        return
+
     old_object = getattr(module, name)  # pickle resolves it this way
     new_module, new_name = resolve(replacement)
     new_object = getattr(new_module, new_name)
@@ -273,7 +285,10 @@ def test_a_listed_name_raises_with_its_replacement(old, replacement, new_code):
 
 
 def test_the_root_names_that_were_removed_are_in_the_table():
-    removed = typing.cast("typing.Any", type(RsWaveform))._removed_targets  # noqa: SLF001
+    removed = {
+        *typing.cast("typing.Any", type(RsWaveform))._removed_targets,  # noqa: SLF001
+        *_UNBOUND_ROOT_NAMES,
+    }
     documented = {old for old, _, _ in NAME_ROWS}
 
     missing = {f"RsWaveform.{name}" for name in removed} - documented
@@ -360,7 +375,8 @@ def test_the_other_deprecations_warn_as_the_table_says(tmp_path):
     [
         "import RsWaveform; import RsWaveform.legacy",
         (
-            "import RsWaveform; getattr(RsWaveform, 'Storage'); "
+            "import RsWaveform; getattr(RsWaveform, 'Iqw'); "
+            "getattr(RsWaveform, 'Storage', None); "
             "hasattr(RsWaveform, 'Meta'); dir(RsWaveform); vars(RsWaveform)"
         ),
         "from RsWaveform import *",
@@ -503,7 +519,8 @@ def resolves(path: str) -> bool:
 
 
 def test_every_dotted_name_in_the_migration_guide_exists():
-    names = dotted_names(MIGRATION)
+    # The removed root names that are not bound have their own test above.
+    names = dotted_names(MIGRATION) - {f"RsWaveform.{n}" for n in _UNBOUND_ROOT_NAMES}
     assert len(names) >= 60
 
     with warnings.catch_warnings():

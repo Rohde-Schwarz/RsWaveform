@@ -87,6 +87,8 @@ MOVED_CLASSES = [
     "IndexedAccessor",
 ]
 
+# The moved classes that a 0.6.0 pickle names at the package root. They stay bound.
+PICKLED_ROOT_CLASSES = ["RsWaveform", "Iqw", "IqTar"]
 
 MARKER = "__fixture_marker__"
 
@@ -109,13 +111,17 @@ def _run(code: str, *flags: str) -> subprocess.CompletedProcess:
 # Identity across the paths ##########################################################
 
 
-@pytest.mark.parametrize("name", MOVED_CLASSES)
+@pytest.mark.parametrize("name", PICKLED_ROOT_CLASSES)
 def test_root_name_is_the_legacy_class(name):
     assert getattr(RsWaveform, name) is getattr(legacy, name)
 
 
-def test_root_storage_is_the_legacy_storage():
-    assert getattr(RsWaveform, "Storage") is RsWaveform.legacy.Storage  # noqa: B009 - silent read
+@pytest.mark.parametrize(
+    "name", [name for name in MOVED_CLASSES if name not in PICKLED_ROOT_CLASSES]
+)
+def test_the_other_moved_classes_are_not_bound_at_the_root(name):
+    # No 0.6.0 pickle names them at the root, see test_legacy_shims.py.
+    assert not hasattr(RsWaveform, name)
 
 
 @pytest.mark.parametrize(("old", "new", "names"), ALIASES, ids=ALIAS_IDS)
@@ -207,7 +213,7 @@ def test_root_names_read_through_a_function_emit_no_warning():
     # Reading the old names in source code warns, see test_legacy_shims.py.
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        for name in MOVED_CLASSES:
+        for name in PICKLED_ROOT_CLASSES:
             getattr(RsWaveform, name)
 
 
@@ -215,7 +221,7 @@ def test_root_names_read_through_a_function_emit_no_warning():
     "code",
     [
         "import RsWaveform; "
-        "[getattr(RsWaveform, n) for n in ('Storage', 'RsWaveform', 'Meta')]",
+        "[getattr(RsWaveform, n) for n in ('Iqw', 'RsWaveform', 'IqTar')]",
         "import RsWaveform.legacy",
         "import RsWaveform.storage, RsWaveform.parent_storage",
         "import RsWaveform.meta.defaults",

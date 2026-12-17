@@ -22,7 +22,6 @@ import sys
 import threading
 import types
 import typing
-import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -59,6 +58,9 @@ REMOVED_060_ROOT_NAMES = {
     "SaveInterface",
     "_KNOWN_META_KEYS",
 }
+
+# The removed names that stay bound, because a 0.6.0 pickle names them at the root.
+PICKLED_060_ROOT_NAMES = {"IqTar", "Iqw", "RsWaveform"}
 
 # ``dir(RsWaveform)`` of the 0.6.0 release, without dunders.
 ROOT_NAMES_060 = [
@@ -147,11 +149,10 @@ ALL_060 = [
 # The root namespace #################################################################
 
 
-def test_every_root_name_of_060_still_exists():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        missing = [name for name in ROOT_NAMES_060 if not hasattr(RsWaveform, name)]
-    assert missing == []
+def test_every_root_name_of_060_still_exists_except_the_unbound_removed_ones():
+    missing = [name for name in ROOT_NAMES_060 if not hasattr(RsWaveform, name)]
+
+    assert set(missing) == REMOVED_060_ROOT_NAMES - PICKLED_060_ROOT_NAMES
 
 
 def test_dir_lists_the_root_names_of_060_that_1_0_keeps_and_hides_the_removed_ones():
@@ -180,13 +181,6 @@ def test_all_keeps_060_public_names_in_order_then_adds_the_model_api():
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("META_WV_DEFAULTS", legacy_defaults.META_WV_DEFAULTS),
-        ("META_IQTAR_DEFAULTS", legacy_defaults.META_IQTAR_DEFAULTS),
-        ("_KNOWN_META_KEYS", legacy_module._KNOWN_META_KEYS),
-        ("Meta", legacy.Meta),
-        ("ParentStorage", legacy.ParentStorage),
-        ("LoadInterface", legacy.LoadInterface),
-        ("SaveInterface", legacy.SaveInterface),
         ("RsWaveform", legacy.RsWaveform),
         ("Iqw", legacy.Iqw),
         ("IqTar", legacy.IqTar),
@@ -204,11 +198,11 @@ def test_root_submodule_names_are_the_old_module_paths():
     assert RsWaveform.load_interface.__name__ == "RsWaveform.load_interface"
 
 
-def test_integer_indexed_property_is_removed_for_source_code_and_kept_for_pickles():
+def test_integer_indexed_property_is_not_bound_at_the_root():
+    # No pickle fixture names it at the root, so it is not kept for unpickling.
     with pytest.raises(AttributeError, match=r"RsWaveform\.legacy\.IndexedAccessor"):
         RsWaveform.IntegerIndexedProperty  # noqa: B018
-    alias = getattr(RsWaveform, "IntegerIndexedProperty")  # noqa: B009 - silent read
-    assert alias is legacy.IntegerIndexedProperty
+    assert hasattr(RsWaveform, "IntegerIndexedProperty") is False
 
 
 def test_from_import_of_the_root_names_that_1_0_keeps_works():

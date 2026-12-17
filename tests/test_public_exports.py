@@ -110,12 +110,17 @@ def test_removed_root_names_are_not_exported(name):
     assert name not in RsWaveform.__all__
 
 
-def test_the_removed_root_names_still_resolve_for_unpickling():
-    # getattr stays silent, so 0.6.0 pickles that name the old root names load.
+def test_the_pickled_root_names_still_resolve_for_unpickling():
+    # getattr stays silent, so 0.6.0 pickles that name these root classes load.
     assert getattr(RsWaveform, "RsWaveform") is RsWaveform.legacy.RsWaveform  # noqa: B009 - silent read
-    assert getattr(RsWaveform, "Storage") is RsWaveform.legacy.Storage  # noqa: B009 - silent read
-    assert getattr(RsWaveform, "ParentStorage") is RsWaveform.legacy.ParentStorage  # noqa: B009 - silent read
+    assert getattr(RsWaveform, "Iqw") is RsWaveform.legacy.Iqw  # noqa: B009 - silent read
+    assert getattr(RsWaveform, "IqTar") is RsWaveform.legacy.IqTar  # noqa: B009 - silent read
     assert RsWaveform.io is __import__("io")
+
+
+@pytest.mark.parametrize("name", ["Storage", "ParentStorage", "Meta"])
+def test_the_other_removed_root_names_are_not_bound(name):
+    assert not hasattr(RsWaveform, name)
 
 
 def test_the_public_names_are_documented():

@@ -22,15 +22,19 @@ WV_META_KEYS = {
 }  # fmt: skip
 
 
-SURFACE_NAMES = [
-    "RsWaveform",
-    "Iqw",
-    "IqTar",
+ROOT_SURFACE_NAMES = [
     "calculate_par",
     "calculate_peak",
     "calculate_rms",
     "normalize",
     "convert_to_db",
+]
+
+# The classes of the 0.5.x root live in ``RsWaveform.legacy`` since 0.7.
+LEGACY_SURFACE_NAMES = [
+    "RsWaveform",
+    "Iqw",
+    "IqTar",
     "Meta",
     "ParentStorage",
     "LoadInterface",
@@ -38,9 +42,14 @@ SURFACE_NAMES = [
 ]
 
 
-@pytest.mark.parametrize("name", SURFACE_NAMES)
+@pytest.mark.parametrize("name", ROOT_SURFACE_NAMES)
 def test_import_surface(name):
     assert hasattr(RsWaveform, name)
+
+
+@pytest.mark.parametrize("name", LEGACY_SURFACE_NAMES)
+def test_legacy_import_surface(name):
+    assert hasattr(RsWaveform.legacy, name)
 
 
 def test_format_modules_expose_load_and_save_classes():

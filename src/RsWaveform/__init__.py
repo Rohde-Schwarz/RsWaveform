@@ -17,6 +17,7 @@ import numpy as np  # noqa: F401 - a name of the 0.6.0 root namespace
 from . import legacy  # noqa: F401, I001
 
 from ._alias import reject_on_read
+from ._removed_names import raise_removed_name
 
 # isort: split
 # The old module paths keep their submodule attributes (``RsWaveform.storage``) by
@@ -49,20 +50,9 @@ from .errors import (  # noqa: F401
     WvSpecWarning,
     ZeroedSamplesWarning,
 )
-from .legacy import (  # noqa: F401
-    IndexedAccessor,
-    IntegerIndexedProperty,
-    IqTar,
-    Iqw,
-    LoadInterface,
-    Meta,
-    ParentStorage,
-    RsWaveform,
-    SaveInterface,
-    Storage,
-)
-from .legacy.meta.defaults import META_IQTAR_DEFAULTS, META_WV_DEFAULTS  # noqa: F401
-from .legacy.rswaveform import _KNOWN_META_KEYS  # noqa: F401
+
+# A 0.6.0 pickle names these three at the package root, so they stay bound.
+from .legacy import IqTar, Iqw, RsWaveform  # noqa: F401
 from .utility.dsp import (
     calculate_par,
     calculate_peak,
@@ -111,10 +101,16 @@ except PackageNotFoundError:
 def __dir__() -> list[str]:
     """List the module names, including the lazy ones, without importing them.
 
-    The removed names of 0.6.0 stay in the namespace for unpickling, but they are not
-    listed.
+    The removed names of 0.6.0 that a pickle needs at the root stay in the namespace
+    for unpickling, but they are not listed.
     """
-    private = {"_importlib", "_sys", "_LAZY_NAMES", "_LAZY_SUBMODULES"}
+    private = {
+        "_importlib",
+        "_sys",
+        "_LAZY_NAMES",
+        "_LAZY_SUBMODULES",
+        "_UNBOUND_REMOVED_NAMES",
+    }
     removed = set(getattr(type(_sys.modules[__name__]), "_removed_targets", {}))
     return sorted(
         {*_LAZY_NAMES, *_LAZY_SUBMODULES, *(globals().keys() - private - removed)}
@@ -126,9 +122,11 @@ def __getattr__(name: str) -> typing.Any:
 
     The names in ``_LAZY_NAMES`` and ``_LAZY_SUBMODULES`` are cached in the
     namespace once imported, so later reads are plain module reads. Any other
-    name raises ``AttributeError``. The removed names of 0.6.0 (``Storage`` and so on)
-    are not among them: they stay in the namespace for unpickling, and reading one as an
-    attribute raises through ``reject_on_read`` below. They stay out of ``__all__``.
+    name raises ``AttributeError``. That includes the removed names of 0.6.0 that no
+    pickle names at the root (``Storage`` and so on): the error carries the hint with
+    the replacement, and ``hasattr`` is false. ``IqTar``, ``Iqw`` and ``RsWaveform``
+    stay in the namespace for unpickling, and reading one as an attribute raises
+    through ``reject_on_read`` below. No removed name is in ``__all__``.
     """
     target = _LAZY_NAMES.get(name)
     if target is not None:
@@ -137,6 +135,13 @@ def __getattr__(name: str) -> typing.Any:
     elif name in _LAZY_SUBMODULES:
         value = _importlib.import_module(f".{name}", __package__)
     else:
+        if name in _UNBOUND_REMOVED_NAMES:
+            raise_removed_name(
+                __name__,
+                name,
+                getattr(legacy, name, None),
+                _UNBOUND_REMOVED_NAMES[name],
+            )
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     globals()[name] = value
     return value
@@ -178,29 +183,29 @@ __all__ = [
     "ZeroedSamplesWarning",
 ]
 
-# Reading a name that 1.0 removed from the package root as an attribute raises, and
-# the hint names its replacement. The names stay in the namespace for unpickling, so
-# writes, deletes and reads through a function call work as before.
-reject_on_read(
-    __name__,
-    {
-        **dict.fromkeys(
-            (
-                "IndexedAccessor",
-                "IntegerIndexedProperty",
-                "IqTar",
-                "Iqw",
-                "LoadInterface",
-                "Meta",
-                "ParentStorage",
-                "RsWaveform",
-                "SaveInterface",
-                "Storage",
-            ),
-            legacy.__name__,
+# Names that 1.0 removed from the package root and that no 0.6.0 pickle names there
+# (a pickle names ``Storage``, ``ParentStorage`` and ``Meta`` under their own module
+# paths). They are not bound: ``__getattr__`` raises for them with the hint, so
+# ``hasattr`` is false and ``from RsWaveform import Storage`` raises ``ImportError``.
+_UNBOUND_REMOVED_NAMES = {
+    **dict.fromkeys(
+        (
+            "IndexedAccessor",
+            "IntegerIndexedProperty",
+            "LoadInterface",
+            "Meta",
+            "ParentStorage",
+            "SaveInterface",
+            "Storage",
         ),
-        "META_IQTAR_DEFAULTS": f"{legacy.__name__}.meta.defaults",
-        "META_WV_DEFAULTS": f"{legacy.__name__}.meta.defaults",
-        "_KNOWN_META_KEYS": f"{legacy.__name__}.rswaveform",
-    },
-)
+        legacy.__name__,
+    ),
+    "META_IQTAR_DEFAULTS": f"{legacy.__name__}.meta.defaults",
+    "META_WV_DEFAULTS": f"{legacy.__name__}.meta.defaults",
+    "_KNOWN_META_KEYS": f"{legacy.__name__}.rswaveform",
+}
+
+# The three classes that a 0.6.0 pickle names at the package root stay bound, so
+# unpickling finds them through a function call. Reading one as an attribute raises
+# with the hint; ``getattr`` and ``hasattr`` still see it.
+reject_on_read(__name__, dict.fromkeys(("IqTar", "Iqw", "RsWaveform"), legacy.__name__))

@@ -750,6 +750,12 @@ the same reads now raise:
   `ImportError` with the same message.
 - `import RsWaveform`, `import RsWaveform.legacy` and the imports of the old modules stay
   silent. Unpickling 0.6.0 files stays silent too, because pickle resolves the old names.
+- `hasattr(RsWaveform, "Storage")` is `False` and `getattr(RsWaveform, "Storage", None)`
+  returns `None`. This holds for every removed root name except `RsWaveform`, `Iqw` and
+  `IqTar`: the pickles of 0.6.0 name only these three at the package root, so they stay
+  resolvable, and `hasattr` and `getattr` still see them although reading them in source
+  raises. The old modules keep their removed names for the same reason, so
+  `hasattr(RsWaveform.storage, "Storage")` is `True`.
 
 ```python
 import RsWaveform

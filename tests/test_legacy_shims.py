@@ -102,6 +102,16 @@ ROOT_CONSTANTS = [
 ]
 CONSTANT_NAMES = [name for name, _ in ROOT_CONSTANTS]
 
+# The only removed root names that a 0.6.0 pickle names (see the fixtures in
+# ``tests/data/pickles_060``). They stay bound for unpickling. ``Storage``,
+# ``ParentStorage`` and ``Meta`` are pickled under their own module paths.
+PICKLED_ROOT_NAMES = ["RsWaveform", "Iqw", "IqTar"]
+
+# Every other removed root name is not bound at all.
+UNBOUND_ROOT_NAMES = [n for n in ROOT_NAMES if n not in PICKLED_ROOT_NAMES] + (
+    CONSTANT_NAMES
+)
+
 # The root names that the new API replaces, with the pieces that the hint must name.
 NEW_API_HINTS = {
     "RsWaveform": ["RsWaveform.load", "RsWaveform.save"],
@@ -377,17 +387,59 @@ def test_the_module_attribute_of_an_old_module_is_still_the_module():
         pytest.param(lambda m, n: getattr(m, n, None), id="getattr-default"),
     ],
 )
-def test_a_function_call_reads_a_removed_name_as_the_legacy_object(read):
-    assert read(RsWaveform, "Storage") is legacy.Storage
-    assert read(RsWaveform, "IqTar") is legacy.IqTar
+def test_a_function_call_reads_a_pickled_root_name_as_the_legacy_object(read):
+    for name in PICKLED_ROOT_NAMES:
+        assert read(RsWaveform, name) is getattr(legacy, name)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(lambda m, n: getattr(m, n), id="getattr"),
+        pytest.param(lambda m, n: getattr(m, n, None), id="getattr-default"),
+    ],
+)
+def test_a_function_call_reads_a_removed_alias_name_as_the_legacy_object(read):
     assert read(importlib.import_module("RsWaveform.storage"), "Storage") is (
         legacy.Storage
     )
 
 
-def test_hasattr_of_a_removed_name_is_true_because_pickle_resolves_it():
-    assert hasattr(RsWaveform, "Storage") is True
+def test_hasattr_of_an_old_module_name_is_true_because_pickle_resolves_it():
+    # 0.6.0 pickles name ``RsWaveform.storage.Storage``, so the old module keeps it.
     assert hasattr(importlib.import_module("RsWaveform.storage"), "Storage") is True
+
+
+@pytest.mark.parametrize("name", UNBOUND_ROOT_NAMES)
+def test_an_unbound_removed_root_name_is_absent_for_introspection(name):
+    sentinel = object()
+
+    assert hasattr(RsWaveform, name) is False
+    assert getattr(RsWaveform, name, sentinel) is sentinel
+    assert name not in vars(RsWaveform)
+    assert name not in dir(RsWaveform)
+
+
+@pytest.mark.parametrize("name", UNBOUND_ROOT_NAMES)
+def test_a_hasattr_guarded_read_of_an_unbound_root_name_never_raises(name):
+    if hasattr(RsWaveform, name):
+        read_attribute(RsWaveform, name)
+
+
+@pytest.mark.parametrize("name", PICKLED_ROOT_NAMES)
+def test_the_pickled_root_names_stay_in_the_namespace_for_unpickling(name):
+    assert vars(RsWaveform)[name] is getattr(legacy, name)
+    assert name not in dir(RsWaveform)
+
+
+def test_a_write_of_an_unbound_root_name_is_visible_until_the_undo(monkeypatch):
+    monkeypatch.setattr(RsWaveform, "Storage", legacy.Storage, raising=False)
+    assert read_attribute(RsWaveform, "Storage") is legacy.Storage
+    monkeypatch.undo()
+
+    assert hasattr(RsWaveform, "Storage") is False
+    with pytest.raises(AttributeError, match="was removed in 1.0"):
+        read_attribute(RsWaveform, "Storage")
 
 
 def test_dir_of_the_root_hides_the_removed_names():
@@ -437,21 +489,19 @@ def test_patching_a_root_name_gives_the_patched_value_and_the_undo_restores_it(
     monkeypatch,
 ):
     marker = object()
-    monkeypatch.setattr(RsWaveform, "Storage", marker)
-    assert getattr(RsWaveform, "Storage") is marker  # noqa: B009 - silent read
+    monkeypatch.setattr(RsWaveform, "IqTar", marker)
+    assert getattr(RsWaveform, "IqTar") is marker  # noqa: B009 - silent read
     monkeypatch.undo()
 
-    assert vars(RsWaveform)["Storage"] is legacy.Storage
+    assert vars(RsWaveform)["IqTar"] is legacy.IqTar
 
 
-def test_patching_a_removed_name_with_mock_restores_it():
+def test_patching_a_pickled_root_name_with_mock_restores_it():
     sentinel = object()
-    with mock.patch("RsWaveform.IntegerIndexedProperty", sentinel):
-        assert getattr(RsWaveform, "IntegerIndexedProperty") is sentinel  # noqa: B009 - silent read
+    with mock.patch("RsWaveform.Iqw", sentinel):
+        assert getattr(RsWaveform, "Iqw") is sentinel  # noqa: B009 - silent read
 
-    assert getattr(RsWaveform, "IntegerIndexedProperty") is (  # noqa: B009 - silent read
-        legacy.IntegerIndexedProperty
-    )
+    assert getattr(RsWaveform, "Iqw") is legacy.Iqw  # noqa: B009 - silent read
 
 
 # Unpickling 0.6.0 files ##############################################################
@@ -463,6 +513,28 @@ def test_unpickling_a_060_file_is_silent(path, record):
 
     assert type(obj).__module__.startswith("RsWaveform.legacy.")
     assert _deprecations(record) == []
+
+
+class _RecordingUnpickler(pickle.Unpickler):
+    """Unpickler that remembers every global that the data resolves."""
+
+    resolved: typing.ClassVar[set[tuple[str, str]]]
+
+    def find_class(self, module: str, name: str) -> typing.Any:
+        type(self).resolved.add((module, name))
+        return super().find_class(module, name)
+
+
+def test_the_060_fixtures_name_only_three_classes_at_the_package_root():
+    _RecordingUnpickler.resolved = set()
+    for path in sorted(PICKLES.glob("*.pkl")):
+        _RecordingUnpickler(io.BytesIO(path.read_bytes())).load()
+
+    at_the_root = {
+        name for module, name in _RecordingUnpickler.resolved if module == "RsWaveform"
+    }
+    assert at_the_root == set(PICKLED_ROOT_NAMES)
+    assert ("RsWaveform.storage", "Storage") in _RecordingUnpickler.resolved
 
 
 def test_unpickling_with_the_pure_python_unpickler_is_silent(record):
@@ -493,7 +565,6 @@ def test_unpickling_in_strict_mode_in_a_fresh_interpreter():
         (b"cRsWaveform\nIqw\n.", "Iqw"),
         (b"cRsWaveform\nIqTar\n.", "IqTar"),
         (b"cRsWaveform\nRsWaveform\n.", "RsWaveform"),
-        (b"cRsWaveform\nIntegerIndexedProperty\n.", "IntegerIndexedProperty"),
     ],
 )
 def test_unpickling_a_root_class_path_of_060_resolves_the_legacy_class(data, expected):
@@ -542,13 +613,13 @@ def test_strict_mode_turns_a_from_import_into_import_error_with_the_hint(code):
 # Helpers of the removal #############################################################
 
 
-def test_a_frame_without_an_instruction_at_its_position_is_not_an_attribute_read():
+def test_a_frame_without_an_instruction_at_its_position_has_no_instruction():
     code = types.SimpleNamespace(co_code=b"")
     frame = typing.cast(
         "types.FrameType", types.SimpleNamespace(f_code=code, f_lasti=4)
     )
 
-    assert _removed_names._reads_an_attribute(frame) is False  # noqa: SLF001
+    assert _removed_names._instruction_at(frame) == ""  # noqa: SLF001
 
 
 def test_no_error_without_a_calling_frame():
@@ -557,6 +628,14 @@ def test_no_error_without_a_calling_frame():
             _removed_names.reject_old_name("RsWaveform", "Storage", legacy.Storage, "x")
             is None
         )
+
+
+def test_a_removed_name_without_a_calling_frame_raises_attribute_error():
+    with mock.patch.object(sys, "_getframe", side_effect=ValueError):
+        with pytest.raises(AttributeError, match="was removed in 1.0"):
+            _removed_names.raise_removed_name(
+                "RsWaveform", "Storage", legacy.Storage, "RsWaveform.legacy"
+            )
 
 
 def test_the_replacement_of_a_name_that_legacy_does_not_export_is_its_module():

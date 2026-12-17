@@ -1,20 +1,25 @@
 """Reject the old names that RsWaveform 1.0 removed from the package and old modules.
 
-The names stay in their namespaces. Pickles written by 0.6.0 name them (for example
-``RsWaveform.IqTar`` or ``RsWaveform.storage.Storage``), and unpickling resolves them
-through a function call, without any warning. Source code that reads one of them as
-an attribute gets an error that names the replacement:
+Pickles written by 0.6.0 name some of them (``RsWaveform.IqTar``, ``RsWaveform.Iqw``,
+``RsWaveform.RsWaveform`` at the package root, and ``RsWaveform.storage.Storage``,
+``RsWaveform.meta.Meta`` and so on in the old modules). Unpickling resolves them
+through a function call, without any warning, so those names stay bound. Source code
+that reads one of them as an attribute gets an error that names the replacement:
 
-- ``RsWaveform.Storage`` and ``RsWaveform.storage.Storage`` raise ``AttributeError``.
-- ``from RsWaveform import Storage`` and ``from RsWaveform.storage import Storage``
+- ``RsWaveform.IqTar`` and ``RsWaveform.storage.Storage`` raise ``AttributeError``.
+- ``from RsWaveform import IqTar`` and ``from RsWaveform.storage import Storage``
   raise ``ImportError``. The import machinery turns an ``AttributeError`` of an
   import into a generic ``ImportError`` that drops the hint, so the hint is raised as
   ``ImportError``.
 
-Any other read, such as ``getattr``, ``hasattr``, ``vars``, ``dir`` or
-``from X import *``, returns the object as it did in 0.7. The caller of the read is
-found by the instruction it executes, so only source code that reads the name as an
-attribute is refused.
+``getattr``, ``hasattr``, ``vars`` and ``dir`` of such a bound name give the object,
+as in 0.7. The caller of the read is found by the instruction it executes, so only
+source code that reads the name as an attribute is refused.
+
+The removed root names that no pickle names at the root (``Storage`` and the rest) are
+not bound at all. The module ``__getattr__`` raises for them through
+``raise_removed_name``, so ``hasattr`` is false, ``getattr`` with a default returns the
+default, and the ``AttributeError`` or ``ImportError`` carries the hint.
 """
 
 from __future__ import annotations
@@ -25,6 +30,10 @@ import typing
 from opcode import opmap, opname
 
 _ATTRIBUTE_READS = frozenset({"LOAD_ATTR", "LOAD_METHOD", "IMPORT_FROM"})
+
+# The module that holds the ``__getattribute__`` hooks, which can sit between the hook
+# of a package and the code that read the name.
+_ALIAS_MODULE = f"{__package__}._alias"
 
 # The filler entries that follow an instruction with an inline cache (3.11 and later).
 _CACHE = opmap.get("CACHE")
@@ -67,9 +76,23 @@ def _instruction_at(frame: types.FrameType) -> str:
         return ""
 
 
-def _reads_an_attribute(frame: types.FrameType) -> bool:
-    """Tell whether ``frame`` is executing an instruction that reads an attribute."""
-    return _instruction_at(frame) in _ATTRIBUTE_READS
+def _caller_instruction() -> str:
+    """Return the instruction that the code which read the name executes, or ``""``.
+
+    The caller of the helper that calls this is the module hook (``__getattribute__``
+    or ``__getattr__``), and the code that read the name is one frame above that. When
+    the root package reaches its ``__getattr__`` through the ``__getattribute__`` of
+    ``RsWaveform._alias``, that frame lies in between and is skipped.
+    """
+    try:
+        caller: types.FrameType | None = sys._getframe(3)  # noqa: SLF001
+    except ValueError:
+        return ""
+    while caller is not None and caller.f_globals.get("__name__") == _ALIAS_MODULE:
+        caller = caller.f_back
+    instruction = "" if caller is None else _instruction_at(caller)
+    del caller
+    return instruction
 
 
 def _replacement(name: str, value: typing.Any, target_name: str) -> str:
@@ -112,14 +135,43 @@ def reject_old_name(
         AttributeError: For an attribute read in source code.
         ImportError: For a ``from module_name import name`` in source code.
     """
-    try:
-        caller = sys._getframe(2)  # noqa: SLF001 - the code that read the name
-    except ValueError:
-        return
-    instruction = _instruction_at(caller)
-    del caller
+    instruction = _caller_instruction()
     if instruction not in _ATTRIBUTE_READS:
         return
+    _raise(module_name, name, value, target_name, instruction)
+
+
+def raise_removed_name(
+    module_name: str, name: str, value: typing.Any, target_name: str
+) -> typing.NoReturn:
+    """Raise for the removed ``module_name.name``, which the module does not bind.
+
+    Call it directly from the module ``__getattr__`` that is reached for the name. It
+    always raises, so ``hasattr`` is false and ``getattr`` with a default returns the
+    default. A ``from module_name import name`` in source code raises ``ImportError``
+    with the hint, every other read raises ``AttributeError`` with the hint.
+
+    Args:
+        module_name: The module that lost the name, for example ``RsWaveform``.
+        name: The removed name.
+        value: The object that the old name gave, or ``None`` for a constant of
+            ``RsWaveform.legacy`` that has no class.
+        target_name: The module of ``RsWaveform.legacy`` that holds the object.
+
+    Raises:
+        AttributeError: For every read except a from-import in source code.
+        ImportError: For a ``from module_name import name`` in source code.
+    """
+    _raise(module_name, name, value, target_name, _caller_instruction())
+
+
+def _raise(
+    module_name: str,
+    name: str,
+    value: typing.Any,
+    target_name: str,
+    instruction: str,
+) -> typing.NoReturn:
     text = _message(module_name, name, value, target_name)
     if instruction == "IMPORT_FROM":
         raise ImportError(text, name=module_name)
