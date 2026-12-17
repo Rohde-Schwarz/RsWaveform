@@ -37,11 +37,11 @@ def _adapter() -> ModuleType:
 class Save(SaveInterface):
     """Save class for generic waveform."""
 
-    # SaveInterface still declares scale for the other formats; wv has no scale in 1.0.
-    def save(  # ty: ignore[incompatible-method-override]
+    def save(
         self,
         file: str | typing.IO | Path,
         datas: ParentStorage,
+        scale: float | None = None,
         *,
         rounding: str = "half_away",
         gain: float | None = None,
@@ -61,17 +61,23 @@ class Save(SaveInterface):
         Args:
             file: Path or binary stream.
             datas: Storages to write.
+            scale: Removed. The slot stays so that a call with ``scale`` fails with
+                a clear message; any value other than ``None`` raises
+                ``TypeError``. Use ``gain``.
             rounding: ``half_away`` (default), ``half_up`` or ``half_even``.
             gain: Factor in (0, 1] that samples in [-1, 1] are multiplied by
                 before they map to codes at the fixed full scale of 32767.
                 ``None`` (the default) means 1.0.
 
         Raises:
+            TypeError: If ``scale`` is given.
             ValueError: If ``gain`` is given and outside (0, 1].
 
         Warns:
             ClippingWarning: If samples were clipped.
         """
+        if scale is not None:
+            raise TypeError("scale is removed for wv; use gain")
         _adapter().save_parent(file, datas, gain=gain, rounding=rounding, saver=self)
 
     def _prepare(
