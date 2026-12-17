@@ -8,6 +8,7 @@ it registered, so the other tests see the built-in formats only.
 
 import contextlib
 import inspect
+import pathlib
 import subprocess
 import sys
 from collections.abc import Generator
@@ -24,6 +25,7 @@ from RsWaveform.model.multi import MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
 
 FORMAT = "samples"
+DUMMY_WV = pathlib.Path(__file__).parent / "data" / "dummy.wv"
 
 
 def _decode(source: str) -> Waveform:
@@ -164,6 +166,35 @@ def test_importing_the_package_does_not_import_the_registry():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_convert_does_not_import_the_registry_when_no_format_was_registered(tmp_path):
+    # The check of the format names comes before any loader is built, and the loaders
+    # of the built-in formats import the typed model themselves, so the call stops at
+    # an unknown name to show what the check alone imports.
+    code = (
+        "import sys\n"
+        "import RsWaveform\n"
+        "try:\n"
+        f"    RsWaveform.convert({str(DUMMY_WV)!r}, 'out.bin', target_format='nope')\n"
+        "except ValueError as error:\n"
+        "    assert 'unknown format' in str(error), error\n"
+        "else:\n"
+        "    raise SystemExit('convert accepted an unknown format')\n"
+        "loaded = [name for name in ('RsWaveform._registry', 'RsWaveform.registry',\n"
+        "                            'RsWaveform.model', 'RsWaveform._io')\n"
+        "          if name in sys.modules]\n"
+        "assert not loaded, loaded\n"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed code, interpreter of this run
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "out.bin").exists()
 
 
 # Round trips ##########################################################################

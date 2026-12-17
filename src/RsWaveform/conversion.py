@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import typing
 from pathlib import Path
 
@@ -21,14 +22,16 @@ _SUFFIXES = {".iq.tar": "iqtar", ".wv": "wv", ".iqw": "iqw", ".npz": "npz"}
 
 
 def _registered_names() -> frozenset[str]:
-    """Return the names of the formats of the registry, which is imported on use.
+    """Return the names of the formats of the registry, without importing it.
 
     The root package keeps the typed model out of its eager import, and the registry
-    imports it, so the registry is imported here and not at the top of the module.
+    imports it. A format can be registered only after the registry module is imported,
+    so a process that has not imported it has no registered format, and the module is
+    not imported here. This keeps a conversion between built-in formats free of the
+    typed model.
     """
-    from . import _registry  # lazy: see the docstring
-
-    return frozenset(_registry.adapter_names())
+    registry = sys.modules.get(f"{__package__}._registry")
+    return frozenset(registry.adapter_names()) if registry else frozenset()
 
 
 def _format_key(name: typing.Any, registered: frozenset[str]) -> typing.Any:
