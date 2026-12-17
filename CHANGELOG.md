@@ -9,9 +9,8 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 
 ### Added
 
-- Add `RsWaveform.registry.register_format` to register a file format by name, so
-  `load`, `save` and `convert` use it. A taken name, and a built-in name without
-  `replace=True`, raise `ValueError`.
+- Add `RsWaveform.registry.register_format` to register your own file format, so
+  that `load`, `save` and `convert` can read and write it by name.
 
 ## [0.7.0] - 2026-12-15
 
