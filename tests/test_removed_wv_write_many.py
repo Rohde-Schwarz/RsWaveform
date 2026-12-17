@@ -9,9 +9,8 @@ from RsWaveform import wv
 
 
 def test_the_wv_write_many_alias_is_removed_and_the_global_function_remains():
+    name = "write_many"
     assert callable(RsWaveform.write_many)
-    assert "write_many" not in dir(wv)
+    assert name not in dir(wv)
     with pytest.raises(AttributeError):
-        _ = wv.write_many
-    with pytest.raises(ImportError):
-        from RsWaveform.wv import write_many  # noqa: F401
+        getattr(wv, name)
