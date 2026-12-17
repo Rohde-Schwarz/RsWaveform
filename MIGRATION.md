@@ -839,7 +839,7 @@ These warn on use and are removed in 1.0.
 | `scale=` of a wv save (`save`, `WvWriter`, `write_many`, `convert`) | `gain=`, or neither for full scale |
 | `IntegerIndexedProperty`, from the root or from `utility.integer_indexedproperty` | `IndexedAccessor` from `RsWaveform.legacy` |
 | the `write_many` of the `wv` package | `write_many` from `RsWaveform`, with `target_format="wv"` for files of any suffix |
-| a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `TypeError`) |
+| a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `ValueError`) |
 | the module `utility.fake_jit` of the package | nothing: RsWaveform no longer uses numba |
 | the private `wv.Load` helpers of 0.5 and 0.6 (`_extract_pairs`, `_fix_to_double`, `_extract_iq_chunks` and the regular-expression helpers) | `_extract_iq` for a payload hook, or a codec |
 

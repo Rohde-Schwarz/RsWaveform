@@ -6,7 +6,7 @@ import typing
 _T = typing.TypeVar("_T")
 
 _INTEGER_KEY_ERROR = "Just integer as keys allowed."
-_BOOL_KEY_ERROR = "bool indices are removed in 1.0; use an int"
+_BOOL_KEY_ERROR = "bool keys are removed in 1.0; use an int key"
 
 
 class IndexedAccessor(typing.Generic[_T]):
@@ -18,8 +18,8 @@ class IndexedAccessor(typing.Generic[_T]):
     integer keys are passed to the getter unchecked.
 
     Accessing the attribute returns a proxy bound to the instance. Keys must be
-    ``int``. A ``bool`` key raises ``TypeError`` (removed in 1.0). Negative keys count
-    from the end.
+    ``int``. A ``bool`` key raises ``ValueError`` (removed in 1.0), like any other key
+    that is not an ``int``. Negative keys count from the end.
     Slices read a list, and slice assignment and item deletion raise ``TypeError``.
     ``in`` and ``index()`` compare items with ``==``, which is not meaningful for
     numpy arrays.
@@ -115,12 +115,12 @@ class _IndexedProxy(collections.abc.Sequence[_T]):
 
     @staticmethod
     def _int_key(key: typing.Any) -> typing.Any:
-        """Return a key unchanged; a ``bool`` key raises ``TypeError``.
+        """Return a key unchanged; a ``bool`` key raises ``ValueError``.
 
         ``bool`` indices were deprecated in 0.7 and are removed in 1.0.
         """
         if isinstance(key, bool):
-            raise TypeError(_BOOL_KEY_ERROR)
+            raise ValueError(_BOOL_KEY_ERROR)
         return key
 
     @typing.overload
