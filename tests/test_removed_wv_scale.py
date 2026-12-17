@@ -83,6 +83,21 @@ def test_wv_save_without_scale_still_writes(tmp_path):
     assert path.stat().st_size > 0
 
 
+def test_a_batch_with_wv_and_iqtar_targets_cannot_pass_an_iqtar_scale(tmp_path):
+    wave = Waveform(SAMPLES, 1e6)
+    items = [(tmp_path / "a.wv", wave), (tmp_path / "b.iq.tar", wave)]
+    with pytest.raises(TypeError, match=HINT):
+        write_many(items, scale=2.0)
+    assert not list(tmp_path.iterdir())
+
+
+def test_splitting_the_batch_writes_the_iqtar_scale_and_the_wv_gain(tmp_path):
+    wave = Waveform(SAMPLES, 1e6)
+    write_many([(tmp_path / "a.wv", wave)], gain=0.5)
+    write_many([(tmp_path / "b.iq.tar", wave)], scale=2.0)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["a.wv", "b.iq.tar"]
+
+
 def test_wv_save_keeps_rounding_and_gain_keyword_only(tmp_path):
     path = tmp_path / "out.wv"
     with pytest.raises(TypeError):
