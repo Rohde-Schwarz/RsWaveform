@@ -523,6 +523,50 @@ def test_load_save_and_convert_match_a_registered_name_in_lowercase(tmp_path, sa
     assert RsWaveform.load(again, format=FORMAT, as_type=Waveform).clock == 2e6
 
 
+# Bulk functions support the built-in formats only #####################################
+
+
+@pytest.mark.parametrize("name", [FORMAT, "Samples"])
+@pytest.mark.parametrize("as_type", [None, "auto", Waveform])
+def test_read_many_refuses_a_registered_format_and_reads_nothing(
+    tmp_path, samples, name, as_type
+):
+    path = tmp_path / "tone.samples"
+    _waveform().save(path, format=FORMAT)
+    options = {} if as_type is None else {"as_type": as_type}
+
+    with pytest.raises(ValueError, match="'" + name + "'.*built-in formats only"):
+        RsWaveform.read_many([path], target_format=name, **options)
+
+
+@pytest.mark.parametrize("name", [FORMAT, "Samples"])
+def test_write_many_refuses_a_registered_format_and_writes_nothing(
+    tmp_path, samples, name
+):
+    path = tmp_path / "tone.bin"
+
+    with pytest.raises(ValueError, match="'" + name + "'.*built-in formats only"):
+        RsWaveform.write_many([(path, _waveform())], target_format=name)
+
+    assert not path.exists()
+
+
+def test_the_bulk_functions_still_refuse_an_unknown_name_as_unknown(tmp_path, samples):
+    with pytest.raises(ValueError, match="unknown format 'nope'"):
+        RsWaveform.write_many([(tmp_path / "a.bin", _waveform())], target_format="nope")
+    with pytest.raises(ValueError, match="unknown format 'nope'"):
+        RsWaveform.read_many([tmp_path / "a.bin"], target_format="nope")
+
+
+def test_the_bulk_functions_still_write_and_read_built_in_formats(tmp_path, samples):
+    path = tmp_path / "tone.wv"
+
+    RsWaveform.write_many([(path, _waveform())])
+    loaded = RsWaveform.read_many([path], as_type=Waveform)
+
+    assert loaded[0].clock == 2e6
+
+
 def test_convert_does_not_accept_a_built_in_name_in_another_case(tmp_path, samples):
     path = tmp_path / "tone.samples"
     _waveform().save(path, format=FORMAT)
