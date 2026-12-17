@@ -8,6 +8,7 @@ function call that pickle uses), and the strict-mode checks in fresh interpreter
 
 from __future__ import annotations
 
+import ast
 import importlib
 import io
 import pickle
@@ -240,7 +241,7 @@ def test_every_read_of_a_removed_name_raises_and_nothing_is_recorded(record):
 
 def test_a_read_site_raises_at_each_of_many_runs():
     def read():
-        return RsWaveform.Storage
+        return RsWaveform.Storage  # ty: ignore[missing-attribute]
 
     for _ in range(20):
         with pytest.raises(AttributeError, match="was removed in 1.0"):
@@ -477,6 +478,60 @@ def test_star_import_of_an_old_module_binds_no_removed_name(module_name, record)
     assert set(namespace) - {"__builtins__"} == set()
     assert importlib.import_module(module_name).__all__ == []
     assert _deprecations(record) == []
+
+
+def _statements_that_type_checkers_see(path: str) -> list[ast.stmt]:
+    """Return the top-level statements of a file, and the ones that follow a
+    ``typing.TYPE_CHECKING`` test, without the ones under ``not typing.TYPE_CHECKING``.
+    """
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    seen: list[ast.stmt] = []
+    pending = list(tree.body)
+    while pending:
+        node = pending.pop(0)
+        if isinstance(node, ast.If):
+            test = ast.unparse(node.test)
+            if test == "typing.TYPE_CHECKING":
+                pending.extend(node.body)
+            elif test == "not typing.TYPE_CHECKING":
+                pending.extend(node.orelse)
+            else:
+                seen.append(node)
+        else:
+            seen.append(node)
+    return seen
+
+
+@pytest.mark.parametrize("module_name", REJECTING_MODULES)
+def test_an_old_module_shows_no_name_to_a_type_checker(module_name):
+    module = importlib.import_module(module_name)
+    seen = _statements_that_type_checkers_see(module.__file__ or "")
+
+    # Only the helper and the submodules of the alias package are visible.
+    allowed = {"typing", "forward_to", "defaults", "meta_base", "meta_iqtar", "meta_wv"}
+    assert _public_names_bound_by(seen) <= allowed
+
+
+def test_the_root_shows_no_removed_name_and_no_catch_all_hook_to_a_type_checker():
+    seen = _statements_that_type_checkers_see(RsWaveform.__file__ or "")
+
+    bound = _public_names_bound_by(seen)
+    assert "__getattr__" not in {n.name for n in seen if hasattr(n, "name")}
+    assert not {*PICKLED_ROOT_NAMES, *UNBOUND_ROOT_NAMES} & bound
+    assert {"load", "save", "Waveform", "convert"} <= bound
+
+
+def _public_names_bound_by(statements: list[ast.stmt]) -> set[str]:
+    """Return the names that imports and definitions in ``statements`` bind."""
+    names: set[str] = set()
+    for node in statements:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            names.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, ast.FunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return {name for name in names if not name.startswith("_")}
 
 
 def test_star_import_of_the_unreleased_indexed_access_path_still_binds_its_name():

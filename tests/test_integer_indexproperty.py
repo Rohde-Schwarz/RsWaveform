@@ -37,12 +37,14 @@ def test_alias_emits_deprecation_warning():
 
 def test_package_root_attribute_raises_with_the_hint():
     with pytest.raises(AttributeError, match=r"RsWaveform\.legacy\.IndexedAccessor"):
-        _ = RsWaveform.IntegerIndexedProperty
+        _ = RsWaveform.IntegerIndexedProperty  # ty: ignore[missing-attribute]
 
 
 def test_package_root_from_import_raises_import_error_with_the_hint():
     with pytest.raises(ImportError, match=r"use RsWaveform\.legacy\.IndexedAccessor"):
-        from RsWaveform import IntegerIndexedProperty  # noqa: F401
+        from RsWaveform import (  # noqa: F401
+            IntegerIndexedProperty,  # ty: ignore[missing-module-member]
+        )
 
 
 def test_package_root_alias_is_not_in_all():
@@ -51,7 +53,7 @@ def test_package_root_alias_is_not_in_all():
 
 def test_package_root_unknown_attribute_still_raises():
     with pytest.raises(AttributeError):
-        _ = RsWaveform.does_not_exist
+        _ = RsWaveform.does_not_exist  # ty: ignore[missing-attribute]
 
 
 def test_moduserindex_valid_integer():

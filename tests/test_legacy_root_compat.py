@@ -201,7 +201,7 @@ def test_root_submodule_names_are_the_old_module_paths():
 def test_integer_indexed_property_is_not_bound_at_the_root():
     # No pickle fixture names it at the root, so it is not kept for unpickling.
     with pytest.raises(AttributeError, match=r"RsWaveform\.legacy\.IndexedAccessor"):
-        RsWaveform.IntegerIndexedProperty  # noqa: B018
+        RsWaveform.IntegerIndexedProperty  # noqa: B018  # ty: ignore[missing-attribute]
     assert hasattr(RsWaveform, "IntegerIndexedProperty") is False
 
 

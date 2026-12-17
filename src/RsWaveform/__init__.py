@@ -50,9 +50,6 @@ from .errors import (  # noqa: F401
     WvSpecWarning,
     ZeroedSamplesWarning,
 )
-
-# A 0.6.0 pickle names these three at the package root, so they stay bound.
-from .legacy import IqTar, Iqw, RsWaveform  # noqa: F401
 from .utility.dsp import (
     calculate_par,
     calculate_peak,
@@ -61,6 +58,11 @@ from .utility.dsp import (
     normalize,
 )
 from .wv.writer import WvWriter
+
+if not typing.TYPE_CHECKING:
+    # A 0.6.0 pickle names these three at the package root, so they stay bound. A type
+    # checker does not see them: reading them is removed.
+    from .legacy import IqTar, Iqw, RsWaveform  # noqa: F401
 
 if typing.TYPE_CHECKING:
     from ._io import load, save
@@ -117,34 +119,42 @@ def __dir__() -> list[str]:
     )
 
 
-def __getattr__(name: str) -> typing.Any:
-    """Import a typed-interface name or submodule on first read.
+if not typing.TYPE_CHECKING:
+    # Type checkers must not see this hook: it would make every name of the package
+    # readable for them, including the removed ones. They see the names that the
+    # imports above and the ``TYPE_CHECKING`` block give.
 
-    The names in ``_LAZY_NAMES`` and ``_LAZY_SUBMODULES`` are cached in the
-    namespace once imported, so later reads are plain module reads. Any other
-    name raises ``AttributeError``. That includes the removed names of 0.6.0 that no
-    pickle names at the root (``Storage`` and so on): the error carries the hint with
-    the replacement, and ``hasattr`` is false. ``IqTar``, ``Iqw`` and ``RsWaveform``
-    stay in the namespace for unpickling, and reading one as an attribute raises
-    through ``reject_on_read`` below. No removed name is in ``__all__``.
-    """
-    target = _LAZY_NAMES.get(name)
-    if target is not None:
-        module_name, attribute = target
-        value = getattr(_importlib.import_module(module_name, __package__), attribute)
-    elif name in _LAZY_SUBMODULES:
-        value = _importlib.import_module(f".{name}", __package__)
-    else:
-        if name in _UNBOUND_REMOVED_NAMES:
-            raise_removed_name(
-                __name__,
-                name,
-                getattr(legacy, name, None),
-                _UNBOUND_REMOVED_NAMES[name],
+    def __getattr__(name: str) -> typing.Any:
+        """Import a typed-interface name or submodule on first read.
+
+        The names in ``_LAZY_NAMES`` and ``_LAZY_SUBMODULES`` are cached in the
+        namespace once imported, so later reads are plain module reads. Any other
+        name raises ``AttributeError``. That includes the removed names of 0.6.0 that
+        no pickle names at the root (``Storage`` and so on): the error carries the
+        hint with the replacement, and ``hasattr`` is false. ``IqTar``, ``Iqw`` and
+        ``RsWaveform`` stay in the namespace for unpickling, and reading one as an
+        attribute raises through ``reject_on_read`` below. No removed name is in
+        ``__all__``.
+        """
+        target = _LAZY_NAMES.get(name)
+        if target is not None:
+            module_name, attribute = target
+            value = getattr(
+                _importlib.import_module(module_name, __package__), attribute
             )
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    globals()[name] = value
-    return value
+        elif name in _LAZY_SUBMODULES:
+            value = _importlib.import_module(f".{name}", __package__)
+        else:
+            if name in _UNBOUND_REMOVED_NAMES:
+                raise_removed_name(
+                    __name__,
+                    name,
+                    getattr(legacy, name, None),
+                    _UNBOUND_REMOVED_NAMES[name],
+                )
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        globals()[name] = value
+        return value
 
 
 __all__ = [
