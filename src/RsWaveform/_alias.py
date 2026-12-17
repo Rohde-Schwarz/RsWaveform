@@ -62,8 +62,9 @@ class _AliasModule(types.ModuleType):
     ``RsWaveform._removed_names``. The module-level ``__getattr__`` that ``forward_to``
     installs is never reached, because ``__getattribute__`` resolves every name first,
     so the check is made there. Only a read by an attribute instruction of the caller
-    raises. ``vars()``, ``dir()``, ``getattr``, ``hasattr``, ``from X import *`` and
-    unpickling get the object, as they did in 0.7.
+    raises. ``vars()``, ``getattr``, ``hasattr`` and unpickling get the object, as they
+    did in 0.7. ``dir()`` lists no removed name, and ``from X import *`` binds none,
+    because the alias sets ``__all__`` to an empty list.
     """
 
     _alias_target: types.ModuleType
@@ -306,8 +307,9 @@ def forward_to(
     path that no release has removed).
     It removes the helper names of the alias module (``typing``, ``forward_to``,
     ``_target``), so that reads and writes agree: the alias keeps only dunders and
-    submodules. It also sets ``__all__`` to the public names of ``target``, which is
-    what a star import of the old module returned before the move.
+    submodules. It also sets ``__all__``: empty for a rejecting alias, so that a star
+    import of the old module binds no removed name, and the public names of ``target``
+    for an alias that is not a removal (``reject`` false).
 
     Running it again (``importlib.reload``) keeps the module type.
     """
@@ -344,9 +346,15 @@ def forward_to(
             and value is not sys.modules.get(f"{alias_name}.{name}")
         ):
             del real[name]
-    real["__all__"] = list(
-        getattr(target, "__all__", None)
-        or [name for name in list(vars(target)) if not name.startswith("_")]
+    # A star import binds the names of ``__all__``. A removed name must not come back
+    # that way, so a rejecting alias lists none.
+    real["__all__"] = (
+        []
+        if reject
+        else list(
+            getattr(target, "__all__", None)
+            or [name for name in list(vars(target)) if not name.startswith("_")]
+        )
     )
     return module_getattr
 

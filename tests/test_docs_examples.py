@@ -326,9 +326,13 @@ def test_every_name_that_an_old_module_defines_is_in_the_table(module_name):
     target = typing.cast("typing.Any", type(module))._alias_target  # noqa: SLF001
     documented = {old for old, _, _ in NAME_ROWS}
 
+    # The alias lists no name in ``__all__``; the names of the target are the old ones.
+    old_names = getattr(target, "__all__", None) or [
+        name for name in vars(target) if not name.startswith("_")
+    ]
     missing = [
         f"{module_name}.{name}"
-        for name in module.__all__
+        for name in old_names
         if defined_in(getattr(target, name), target)
         and f"{module_name}.{name}" not in documented
     ]

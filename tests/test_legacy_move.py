@@ -265,10 +265,10 @@ def test_alias_module_does_not_list_the_removed_names():
     assert not {"Storage", "encode_datetime", "msgpack_import"} & set(dir(storage))
 
 
-def test_star_import_of_an_alias_gives_the_public_names():
+def test_star_import_of_an_alias_binds_no_removed_name():
     namespace: dict = {}
     exec("from RsWaveform.parent_storage import *", namespace)  # noqa: S102
-    assert namespace["ParentStorage"] is legacy.ParentStorage
+    assert "ParentStorage" not in namespace
 
 
 def test_removed_module_constants_stay_readable_through_getattr():

@@ -466,15 +466,24 @@ def test_star_import_of_the_root_gives_only_the_public_names():
     assert not set(CONSTANT_NAMES) & set(namespace)
 
 
-def test_star_import_of_an_old_module_still_binds_the_legacy_objects_silently(record):
-    # Star imports read the list of names, not an attribute; the list still names the
-    # legacy objects, as in 0.7. A removal check there would need the opcode of the
-    # import intrinsic, which differs between Python versions.
-    namespace: dict = {}
-    exec("from RsWaveform.parent_storage import *", namespace)  # noqa: S102
+REJECTING_MODULES = sorted({module for module, _, _ in ALIAS_NAMES})
 
-    assert namespace["ParentStorage"] is legacy.ParentStorage
+
+@pytest.mark.parametrize("module_name", REJECTING_MODULES)
+def test_star_import_of_an_old_module_binds_no_removed_name(module_name, record):
+    namespace: dict = {}
+    exec(f"from {module_name} import *", namespace)  # noqa: S102
+
+    assert set(namespace) - {"__builtins__"} == set()
+    assert importlib.import_module(module_name).__all__ == []
     assert _deprecations(record) == []
+
+
+def test_star_import_of_the_unreleased_indexed_access_path_still_binds_its_name():
+    namespace: dict = {}
+    exec("from RsWaveform.utility.indexed_access import *", namespace)  # noqa: S102
+
+    assert namespace["IndexedAccessor"] is legacy.IndexedAccessor
 
 
 def test_star_import_of_the_root_does_not_bind_a_removed_class():
