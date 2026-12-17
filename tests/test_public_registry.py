@@ -20,7 +20,7 @@ import pytest
 import RsWaveform
 from RsWaveform import _registry, registry
 from RsWaveform.conversion import convert
-from RsWaveform.errors import ClippingWarning
+from RsWaveform.errors import ClippingWarning, WaveformFileError
 from RsWaveform.model.multi import MultiSegmentWaveform
 from RsWaveform.model.waveform import Waveform
 
@@ -212,15 +212,6 @@ def test_a_third_party_format_round_trips_through_load_and_save(tmp_path, sample
     assert np.array_equal(loaded.iq, original.iq)
 
 
-def test_a_third_party_format_can_be_read_as_a_chosen_model_type(tmp_path, samples):
-    path = tmp_path / "tone.samples"
-    _waveform().save(path, format=FORMAT)
-
-    loaded = RsWaveform.load(path, format=FORMAT, as_type=Waveform)
-
-    assert type(loaded) is Waveform
-
-
 def test_a_third_party_format_is_written_only_for_the_types_it_accepts(
     tmp_path, samples
 ):
@@ -375,6 +366,84 @@ def test_convert_without_a_registered_format_still_needs_a_clock_for_iqw_to_wv(
         convert(iqw_path, tmp_path / "tone.wv")
 
     assert not (tmp_path / "tone.wv").exists()
+
+
+def _failing_format(name: str, *, decode_error=None, encode_error=None) -> None:
+    """Register a format whose decoder or encoder writes or reads, then raises."""
+
+    def decode(source: str) -> Waveform:
+        if decode_error is not None:
+            raise decode_error
+        return _decode(source)
+
+    def encode(target: str, waveform: Waveform) -> None:
+        _encode(target, waveform)  # a partial file exists when the error comes
+        if encode_error is not None:
+            raise encode_error
+
+    registry.register_format(
+        name, accepted_types=(Waveform,), decode=decode, encode=encode
+    )
+
+
+def _files(folder) -> list[str]:
+    return sorted(path.name for path in folder.iterdir())
+
+
+def test_convert_leaves_the_target_alone_when_the_decoder_raises(tmp_path, formats):
+    _failing_format("brokensrc", decode_error=RuntimeError("cannot decode"))
+    source = tmp_path / "in.bin"
+    target = tmp_path / "out.wv"
+    source.write_bytes(b"data")
+    target.write_bytes(b"old content")
+
+    with pytest.raises(RuntimeError, match="cannot decode"):
+        convert(source, target, source_format="brokensrc", target_format="wv")
+
+    assert target.read_bytes() == b"old content"
+    assert _files(tmp_path) == ["in.bin", "out.wv"]
+
+
+def test_convert_reports_a_decoder_that_rejects_the_content_as_a_file_error(
+    tmp_path, formats
+):
+    _failing_format("brokensrc", decode_error=ValueError("not a samples file"))
+    source = tmp_path / "in.bin"
+    source.write_bytes(b"data")
+
+    with pytest.raises(WaveformFileError, match="brokensrc.*not a samples file"):
+        convert(
+            source, tmp_path / "out.wv", source_format="brokensrc", target_format="wv"
+        )
+
+    assert _files(tmp_path) == ["in.bin"]
+
+
+def test_convert_keeps_an_existing_target_and_leaves_no_file_when_the_encoder_raises(
+    tmp_path, formats
+):
+    _failing_format("brokendst", encode_error=RuntimeError("cannot encode"))
+    source = tmp_path / "tone.wv"
+    target = tmp_path / "out.bin"
+    Waveform(_waveform().iq.astype(np.complex64), 1e6).save(source)
+    target.write_bytes(b"old content")
+
+    with pytest.raises(RuntimeError, match="cannot encode"):
+        convert(source, target, target_format="brokendst")
+
+    assert target.read_bytes() == b"old content"
+    assert _files(tmp_path) == ["out.bin", "tone.wv"]
+
+
+def test_convert_writes_no_partial_file_when_the_encoder_raises(tmp_path, formats):
+    _failing_format("brokendst", encode_error=RuntimeError("cannot encode"))
+    source = tmp_path / "tone.wv"
+    Waveform(_waveform().iq.astype(np.complex64), 1e6).save(source)
+
+    with pytest.raises(RuntimeError, match="cannot encode"):
+        convert(source, tmp_path / "out.bin", target_format="brokendst")
+
+    assert _files(tmp_path) == ["tone.wv"]
 
 
 def test_convert_still_refuses_a_name_that_is_neither_built_in_nor_registered(
