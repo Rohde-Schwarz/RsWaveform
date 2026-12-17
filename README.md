@@ -260,7 +260,7 @@ Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` 
 
 ### Register a file format
 
-`RsWaveform.registry.register_format` adds a file format. `load`, `save` and `convert` then use its name: `format=` for `load` and `save`, and `source_format=` or `target_format=` for `convert`. A format is a decoder, an encoder, a metadata reader and the model types it can hold. A registered format has no suffix, so pass its name. A name that is already taken raises `ValueError`; a built-in name (`wv`, `iqw`, `iqtar`, `npz`) needs `replace=True`. The registration lasts for the process.
+`RsWaveform.registry.register_format` adds a file format. `load`, `save` and `convert` then use its name: `format=` for `load` and `save`, and `source_format=` or `target_format=` for `convert`. A format is a decoder, an encoder, a metadata reader and the model types it can hold. A registered format has no suffix, so pass its name. The name is lowercase without surrounding whitespace, and `load`, `save` and `convert` match it in lowercase. A built-in name (`wv`, `iqw`, `iqtar`, `npz`) cannot be registered or replaced, and a name that is already registered raises `ValueError` unless you pass `replace=True`. The registration lasts for the process.
 
 The example registers a text format: a `clock` line and one `real imag` line per sample.
 

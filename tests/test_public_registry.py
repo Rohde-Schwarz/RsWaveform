@@ -6,6 +6,7 @@ with a ``clock`` line and one ``real imag`` line per sample. It must round-trip 
 it registered, so the other tests see the built-in formats only.
 """
 
+import contextlib
 import inspect
 import subprocess
 import sys
@@ -57,13 +58,27 @@ def _register_samples(**overrides: Any) -> None:
     registry.register_format(FORMAT, **arguments)
 
 
+@contextlib.contextmanager
+def _restored_registry() -> Generator[tuple[str, ...]]:
+    """Yield the names that are registered now; restore the registry on exit.
+
+    An added, a replaced and a removed format are all undone, in their old order.
+    """
+    with _registry._LOCK:
+        before = dict(_registry._ADAPTERS)
+    try:
+        yield tuple(before)
+    finally:
+        with _registry._LOCK:
+            _registry._ADAPTERS.clear()
+            _registry._ADAPTERS.update(before)
+
+
 @pytest.fixture
-def formats() -> Generator[None]:
-    """Remove every format that a test registers, also a replaced built-in name."""
-    before = set(_registry.adapter_names())
-    yield
-    for name in set(_registry.adapter_names()) - before:
-        _registry.unregister_adapter(name)
+def formats() -> Generator[tuple[str, ...]]:
+    """Give the names registered before the test; restore the registry afterwards."""
+    with _restored_registry() as before:
+        yield before
 
 
 @pytest.fixture
@@ -355,38 +370,57 @@ def test_replace_swaps_the_decoder_of_a_taken_name(tmp_path, samples):
     assert len(loaded.iq) == 3
 
 
-def test_a_built_in_name_is_refused_without_replace(tmp_path, formats):
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("name", ["wv", "iqw", "iqtar", "npz"])
+def test_a_built_in_name_cannot_be_registered_even_with_replace(
+    tmp_path, formats, name, replace
+):
     wv_path = tmp_path / "tone.wv"
-    _waveform().save(wv_path)
+    Waveform(_waveform().iq.astype(np.complex64), 1e6).save(wv_path)
     before = RsWaveform.load(wv_path, as_type=Waveform)
 
-    with pytest.raises(ValueError, match="'wv' is built in"):
+    with pytest.raises(ValueError, match=f"'{name}' is a built-in format"):
         registry.register_format(
-            "wv",
+            name,
             accepted_types=(Waveform,),
-            decode=_decode,
+            decode=lambda source: Waveform(np.zeros(2, dtype=np.complex64), 7.0),
             encode=_encode,
             read_meta=_read_meta,
+            replace=replace,
         )
 
-    assert "wv" not in _registry.adapter_names()
-    assert np.array_equal(RsWaveform.load(wv_path, as_type=Waveform).iq, before.iq)
+    assert name not in _registry.adapter_names()
+    after = RsWaveform.load(wv_path, format="wv", as_type=Waveform)
+    assert after.clock == before.clock
+    assert np.array_equal(after.iq, before.iq)
 
 
-def test_replace_true_lets_a_built_in_name_be_replaced(tmp_path, formats):
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("name", ["WV", "Wv", "IQW", "IqTar", "NPZ"])
+def test_a_built_in_name_in_another_letter_case_is_refused_and_not_selected(
+    tmp_path, formats, name, replace
+):
     wv_path = tmp_path / "tone.wv"
     Waveform(_waveform().iq.astype(np.complex64), 1e6).save(wv_path)
 
-    registry.register_format(
-        "wv",
-        accepted_types=(Waveform,),
-        decode=lambda source: Waveform(np.zeros(2, dtype=np.complex64), 7.0),
-        encode=_encode,
-        read_meta=_read_meta,
-        replace=True,
-    )
+    with pytest.raises(ValueError, match="lowercase|built-in"):
+        registry.register_format(
+            name,
+            accepted_types=(Waveform,),
+            decode=lambda source: Waveform(np.zeros(2, dtype=np.complex64), 7.0),
+            encode=_encode,
+            read_meta=_read_meta,
+            replace=replace,
+        )
 
-    assert RsWaveform.load(wv_path, format="wv", as_type=Waveform).clock == 7.0
+    assert _registry.adapter_names() == formats
+    assert RsWaveform.load(wv_path, format="WV", as_type=Waveform).clock == 1e6
+
+
+def test_replace_does_not_make_a_missing_name_an_error(formats):
+    _register_samples(replace=True)
+
+    assert FORMAT in _registry.adapter_names()
 
 
 @pytest.mark.parametrize(
@@ -410,8 +444,8 @@ def test_an_invalid_format_is_refused_and_not_registered(
     assert FORMAT not in _registry.adapter_names()
 
 
-@pytest.mark.parametrize("name", ["", "  ", " samples", "samples "])
-def test_an_invalid_name_is_refused(formats, name):
+@pytest.mark.parametrize("name", ["", "  ", " samples", "samples ", "\tsamples\n"])
+def test_a_blank_or_padded_name_is_refused(formats, name):
     with pytest.raises(ValueError, match="name"):
         registry.register_format(
             name,
@@ -420,3 +454,78 @@ def test_an_invalid_name_is_refused(formats, name):
             encode=_encode,
             read_meta=_read_meta,
         )
+
+    assert _registry.adapter_names() == formats
+
+
+@pytest.mark.parametrize("name", ["Samples", "SAMPLES", "sAmples", "my-Format"])
+def test_a_name_with_an_uppercase_letter_is_refused_with_a_hint(formats, name):
+    with pytest.raises(ValueError, match="lowercase") as caught:
+        registry.register_format(
+            name,
+            accepted_types=(Waveform,),
+            decode=_decode,
+            encode=_encode,
+            read_meta=_read_meta,
+        )
+
+    assert repr(name) in str(caught.value)
+    assert _registry.adapter_names() == formats
+
+
+def test_a_padded_name_is_refused_with_the_lowercase_hint(formats):
+    with pytest.raises(ValueError, match="lowercase"):
+        registry.register_format(
+            " samples",
+            accepted_types=(Waveform,),
+            decode=_decode,
+            encode=_encode,
+            read_meta=_read_meta,
+        )
+
+
+def test_the_registry_restore_undoes_an_added_a_replaced_and_a_removed_format(formats):
+    with _restored_registry():
+        _register_samples()
+    assert _registry.adapter_names() == formats
+
+    _register_samples()
+    kept = _registry.get_adapter(FORMAT)
+    with _restored_registry():
+        _register_samples(
+            decode=lambda source: Waveform(np.zeros(1), 1.0), replace=True
+        )
+        assert _registry.get_adapter(FORMAT) is not kept
+    assert _registry.get_adapter(FORMAT) is kept
+
+    with _restored_registry():
+        _registry.unregister_adapter(FORMAT)
+    assert _registry.get_adapter(FORMAT) is kept
+    assert _registry.adapter_names() == (*formats, FORMAT)
+
+
+# Names are matched in lowercase by load, save and convert #############################
+
+
+def test_load_save_and_convert_match_a_registered_name_in_lowercase(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+    back = tmp_path / "back.wv"
+    original = _waveform()
+
+    RsWaveform.save(original, path, format="SAMPLES")
+    loaded = RsWaveform.load(path, format="Samples", as_type=Waveform)
+    convert(path, back, source_format="SAMPLES", target_format="wv")
+    again = tmp_path / "again.samples"
+    convert(back, again, source_format="wv", target_format="Samples")
+
+    assert np.array_equal(loaded.iq, original.iq)
+    assert RsWaveform.load(back, as_type=Waveform).clock == original.clock
+    assert RsWaveform.load(again, format=FORMAT, as_type=Waveform).clock == 2e6
+
+
+def test_convert_does_not_accept_a_built_in_name_in_another_case(tmp_path, samples):
+    path = tmp_path / "tone.samples"
+    _waveform().save(path, format=FORMAT)
+
+    with pytest.raises(ValueError, match="unknown format 'WV'"):
+        convert(path, tmp_path / "out.wv", source_format=FORMAT, target_format="WV")

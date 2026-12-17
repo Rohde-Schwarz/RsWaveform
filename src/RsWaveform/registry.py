@@ -4,10 +4,13 @@ A format is a decoder, an encoder, a metadata reader and the model types that th
 format can hold. Register it once, for example at import time, with
 :func:`register_format`. Then its name is the ``format`` of ``RsWaveform.load`` and
 ``RsWaveform.save``, and the ``source_format`` or ``target_format`` of
-``RsWaveform.convert``.
+``RsWaveform.convert``. These functions match the name in lowercase, so
+``format="Samples"`` selects the format registered as ``"samples"``.
 
 Registration is process-wide and cannot be undone through this module. A format is
-used by its name only: a suffix does not select a registered format.
+used by its name only: a suffix does not select a registered format. The built-in
+formats (``"wv"``, ``"iqw"``, ``"iqtar"`` and ``"npz"``) cannot be registered or
+replaced.
 """
 
 from collections.abc import Callable
@@ -52,32 +55,33 @@ def register_format(
     ``read_meta(source, **options)`` returns the metadata of a file without decoding
     its samples. ``load``, ``save`` and ``convert`` do not call it.
 
+    A registered name is matched in lowercase: ``load``, ``save`` and ``convert``
+    select the format registered as ``"samples"`` for ``"samples"`` and for
+    ``"Samples"``. A registered format has no suffix.
+
     Args:
-        name: The format name, such as ``"samples"``. It is not blank and has no
-            leading or trailing whitespace, and it is compared with case. It must
-            not be a built-in format name (``"wv"``, ``"iqw"``, ``"iqtar"`` or
-            ``"npz"``) unless ``replace`` is true.
+        name: The format name, such as ``"samples"``. It is lowercase, is not blank
+            and has no leading or trailing whitespace. It must not be the name of a
+            built-in format (``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``).
         accepted_types: A tuple of the model types that the format can hold:
             ``Waveform``, ``MultiSegmentWaveform``, ``MultiChannelWaveform`` or
             subclasses of them. It is not empty.
         decode: The function that reads a file of the format.
         encode: The function that writes a model object to a file of the format.
         read_meta: The function that reads the metadata of a file of the format.
-        replace: Replace the format that has the same name. Replacing a built-in name
-            changes ``load``, ``save`` and ``convert`` for that name in the whole
-            process.
+        replace: Replace a format that was registered under the same name before.
+            It does not make a built-in name available, and does nothing for a name
+            that is not registered.
 
     Raises:
         TypeError: If ``name`` is not a string, ``accepted_types`` is not a tuple of
             model types, or ``decode``, ``encode`` or ``read_meta`` is not callable.
-        ValueError: If ``name`` is blank or has leading or trailing whitespace, if
-            ``accepted_types`` is empty, if the name is already registered and
-            ``replace`` is false, or if it is a built-in name and ``replace`` is false.
+        ValueError: If ``name`` is blank, has an uppercase letter or has leading or
+            trailing whitespace, if ``accepted_types`` is empty, if ``name`` is the
+            name of a built-in format (also with ``replace=True``), or if the name is
+            already registered and ``replace`` is false.
     """
-    if name in _BUILTIN_FORMATS and not replace:
-        raise ValueError(
-            f"format {name!r} is built in; pass replace=True to replace it"
-        )
+    _check_name(name)
     _registry.register_adapter(
         _registry.FormatAdapter(
             name=name,
@@ -88,3 +92,23 @@ def register_format(
         ),
         replace=replace,
     )
+
+
+def _check_name(name: object) -> None:
+    """Refuse a built-in name, or a name that is not lowercase or is padded.
+
+    A name that is not a string, and a blank one, are left to the adapter, which
+    raises the error for them.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return
+    if name.strip().lower() in _BUILTIN_FORMATS:
+        raise ValueError(
+            f"{name!r} is a built-in format and cannot be registered or replaced; "
+            "choose another name"
+        )
+    if name != name.strip() or name != name.lower():
+        raise ValueError(
+            f"format name {name!r} must be lowercase and have no leading or "
+            f"trailing whitespace; use {name.strip().lower()!r}"
+        )

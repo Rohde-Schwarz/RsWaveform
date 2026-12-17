@@ -31,6 +31,17 @@ def _registered_names() -> frozenset[str]:
     return frozenset(_registry.adapter_names())
 
 
+def _format_key(name: typing.Any, registered: frozenset[str]) -> typing.Any:
+    """Return ``name`` as the key of the built-in table or of the registry.
+
+    A built-in name is matched as given. A registered name is matched in lowercase,
+    as ``load`` and ``save`` match it. Anything else is returned unchanged.
+    """
+    if name in _FORMATS or not isinstance(name, str):
+        return name
+    return name.lower() if name.lower() in registered else name
+
+
 def detect_format(path: str | Path) -> str:
     """Return the format name of ``path`` (wv, iqw, iqtar or npz) by suffix."""
     name = str(path).lower()
@@ -79,9 +90,9 @@ def convert(
             (``KeyboardInterrupt`` or any other exception), the staging directory is
             removed before the exception leaves the call.
     """
-    src_name = source_format or detect_format(source)
-    dst_name = target_format or detect_format(target)
     registered = _registered_names()
+    src_name = _format_key(source_format or detect_format(source), registered)
+    dst_name = _format_key(target_format or detect_format(target), registered)
     for name in (src_name, dst_name):
         if name not in _FORMATS and name not in registered:
             raise ValueError(f"unknown format {name!r}")
