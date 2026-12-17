@@ -142,12 +142,24 @@ def _convert_with_registry(
     The source is read by its adapter and the target is encoded by its adapter, as
     ``save`` does, but the notices of the encoder are held here and emitted with the
     frame count of :func:`convert`, so they point at the caller of ``convert``.
+
+    The ``clock`` of ``meta`` is the field ``clock`` of every part, as the typed model
+    keeps the sample rate there and not in the metadata; the other keys update the
+    metadata of every part.
     """
     from . import _io  # lazy: the typed API imports the format adapters
+    from .model.waveform import _check_clock  # lazy: the same reason
 
+    keys = dict(meta)
+    sets_clock = "clock" in keys
+    clock = keys.pop("clock", None)
+    if sets_clock:
+        _check_clock(clock)
     waveform = _io.load(source, format=src_name, **dict(load_options or {}))
     for part in waveform.parts:
-        part.meta.update(meta)
+        part.meta.update(keys)
+        if sets_clock:
+            part.clock = clock
     options = dict(save_options or {})
 
     def write(staged: Path) -> None:

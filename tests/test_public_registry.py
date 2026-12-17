@@ -223,6 +223,96 @@ def test_convert_warns_at_the_caller_for_a_clipped_built_in_target(tmp_path, sam
     assert caught[0].filename == __file__
 
 
+def test_convert_clock_sets_the_clock_of_an_iqw_source_for_a_registered_target(
+    tmp_path, samples
+):
+    iqw_path = tmp_path / "tone.iqw"
+    samples_path = tmp_path / "tone.samples"
+    Waveform(_waveform().iq.astype(np.complex64), 1e9).save(iqw_path)
+
+    convert(iqw_path, samples_path, target_format=FORMAT, clock=1e6)
+
+    loaded = RsWaveform.load(samples_path, format=FORMAT, as_type=Waveform)
+    assert loaded.clock == 1e6
+    assert "clock" not in loaded.meta
+
+
+def test_convert_clock_sets_the_clock_of_a_registered_source_for_a_built_in_target(
+    tmp_path, samples
+):
+    samples_path = tmp_path / "tone.samples"
+    wv_path = tmp_path / "tone.wv"
+    _waveform(2e6).save(samples_path, format=FORMAT)
+
+    convert(samples_path, wv_path, source_format=FORMAT, target_format="wv", clock=5e6)
+
+    loaded = RsWaveform.load(wv_path, as_type=Waveform)
+    assert loaded.clock == 5e6
+    assert "clock" not in loaded.meta
+
+
+def test_convert_clock_applies_to_every_part_of_a_collection(tmp_path, formats):
+    written: list[MultiSegmentWaveform] = []
+
+    def decode(source: str) -> MultiSegmentWaveform:
+        return MultiSegmentWaveform([_waveform(1e6), _waveform(2e6)])
+
+    def encode(target: str, waveform: MultiSegmentWaveform) -> None:
+        written.append(waveform)
+        open(target, "wb").close()
+
+    registry.register_format(
+        "segments",
+        accepted_types=(MultiSegmentWaveform,),
+        decode=decode,
+        encode=encode,
+        read_meta=_read_meta,
+    )
+    source = tmp_path / "in.bin"
+    source.write_bytes(b"")
+
+    convert(
+        source,
+        tmp_path / "out.bin",
+        source_format="segments",
+        target_format="segments",
+        clock=4e6,
+    )
+
+    assert [part.clock for part in written[0].parts] == [4e6, 4e6]
+    assert all("clock" not in part.meta for part in written[0].parts)
+
+
+@pytest.mark.parametrize("clock", [0, -1.0, float("nan"), float("inf"), "1e6", None])
+def test_convert_refuses_an_invalid_clock_and_writes_nothing(tmp_path, samples, clock):
+    samples_path = tmp_path / "tone.samples"
+    wv_path = tmp_path / "tone.wv"
+    _waveform().save(samples_path, format=FORMAT)
+
+    with pytest.raises(ValueError, match="clock"):
+        convert(
+            samples_path,
+            wv_path,
+            source_format=FORMAT,
+            target_format="wv",
+            clock=clock,
+        )
+
+    assert not wv_path.exists()
+
+
+def test_convert_without_a_registered_format_still_needs_a_clock_for_iqw_to_wv(
+    tmp_path,
+):
+    iqw_path = tmp_path / "tone.iqw"
+    Waveform(_waveform().iq.astype(np.complex64), 1e9).save(iqw_path)
+
+    with pytest.raises(ValueError, match="(?i)clock"):
+        convert(iqw_path, tmp_path / "tone.wv")
+
+    assert not (tmp_path / "tone.wv").exists()
+
+
 def test_convert_still_refuses_a_name_that_is_neither_built_in_nor_registered(
     tmp_path, samples
 ):
