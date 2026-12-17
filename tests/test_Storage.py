@@ -11,9 +11,9 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from RsWaveform.meta import Meta
-from RsWaveform.parent_storage import ParentStorage
-from RsWaveform.storage import Storage, encode_datetime, msgpack_import
+from RsWaveform.legacy.meta import Meta
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.legacy.storage import Storage, encode_datetime, msgpack_import
 
 
 @pytest.fixture

@@ -1,24 +1,19 @@
-"""The old import paths of the legacy classes warn once per name.
+"""The old names that RsWaveform 1.0 removed from the package root and the old modules.
 
-Covers the deprecation of the root names (``RsWaveform.Storage``) and of the alias
-modules (``RsWaveform.storage`` and so on): one ``DeprecationWarning`` per name and
-process, the warning text, the location that the warning points at, the paths that stay
-silent (``RsWaveform.legacy``, unpickling, reads through a function call) and the
-strict-mode checks in fresh interpreters.
-
-The tests reset the once-per-process record, and they remove the root names that other
-tests may have written back, so they pass in any order.
+Covers the error that reading a removed name raises (``AttributeError`` for attribute
+access, ``ImportError`` for ``from X import name``), the hint in the message, the paths
+that stay usable (``RsWaveform.legacy``, unpickling of 0.6.0 files, reads through a
+function call that pickle uses), and the strict-mode checks in fresh interpreters.
 """
 
 from __future__ import annotations
 
+import ast
 import importlib
 import io
 import pickle
-import re
 import subprocess
 import sys
-import threading
 import types
 import typing
 import warnings
@@ -28,14 +23,12 @@ from unittest import mock
 import pytest
 
 import RsWaveform
-from RsWaveform import _alias, _shim_warning, legacy
-
-from ._deprecated import allow_deprecated_name
+from RsWaveform import _alias, _removed_names, legacy
 
 ROOT = Path(__file__).resolve().parents[1]
 PICKLES = Path(__file__).resolve().parent / "data" / "pickles_060"
 
-# The class names that reading the package root warns about.
+# The class names that the package root removed.
 ROOT_NAMES = [
     "RsWaveform",
     "Iqw",
@@ -46,9 +39,10 @@ ROOT_NAMES = [
     "LoadInterface",
     "SaveInterface",
     "IndexedAccessor",
+    "IntegerIndexedProperty",
 ]
 
-# Old module, name, and the name that the warning gives as the replacement.
+# Old module, name, and the path that the hint gives as the replacement.
 ALIAS_NAMES = [
     ("RsWaveform.storage", "Storage", "RsWaveform.legacy.Storage"),
     (
@@ -101,7 +95,25 @@ ALIAS_NAMES = [
 ]
 ALIAS_IDS = [f"{module}.{name}" for module, name, _ in ALIAS_NAMES]
 
-# The root names that the new API replaces, with the pieces that the text must name.
+# Root constants and the path where they live now.
+ROOT_CONSTANTS = [
+    ("META_WV_DEFAULTS", "RsWaveform.legacy.meta.defaults.META_WV_DEFAULTS"),
+    ("META_IQTAR_DEFAULTS", "RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS"),
+    ("_KNOWN_META_KEYS", "RsWaveform.legacy.rswaveform._KNOWN_META_KEYS"),
+]
+CONSTANT_NAMES = [name for name, _ in ROOT_CONSTANTS]
+
+# The only removed root names that a 0.6.0 pickle names (see the fixtures in
+# ``tests/data/pickles_060``). They stay bound for unpickling. ``Storage``,
+# ``ParentStorage`` and ``Meta`` are pickled under their own module paths.
+PICKLED_ROOT_NAMES = ["RsWaveform", "Iqw", "IqTar"]
+
+# Every other removed root name is not bound at all.
+UNBOUND_ROOT_NAMES = [n for n in ROOT_NAMES if n not in PICKLED_ROOT_NAMES] + (
+    CONSTANT_NAMES
+)
+
+# The root names that the new API replaces, with the pieces that the hint must name.
 NEW_API_HINTS = {
     "RsWaveform": ["RsWaveform.load", "RsWaveform.save"],
     "Iqw": ["RsWaveform.load", "RsWaveform.save"],
@@ -110,14 +122,6 @@ NEW_API_HINTS = {
     "ParentStorage": ["MultiSegmentWaveform", "MultiChannelWaveform"],
     "Meta": ["Waveform.meta"],
 }
-
-
-@pytest.fixture(autouse=True)
-def fresh_record():
-    """Forget the names that were warned about, before and after each test."""
-    _shim_warning.reset_record()
-    yield
-    _shim_warning.reset_record()
 
 
 def read_attribute(module: types.ModuleType, name: str) -> typing.Any:
@@ -134,17 +138,6 @@ def import_from(module_name: str, name: str) -> typing.Any:
     return namespace[name]
 
 
-def deprecations(record) -> list[warnings.WarningMessage]:
-    return [w for w in record if issubclass(w.category, DeprecationWarning)]
-
-
-@pytest.fixture
-def record():
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        yield caught
-
-
 def _run(code: str, *flags: str) -> subprocess.CompletedProcess:
     return subprocess.run(  # noqa: S603 - fixed arguments, test interpreter
         [sys.executable, *flags, "-c", code],
@@ -155,318 +148,178 @@ def _run(code: str, *flags: str) -> subprocess.CompletedProcess:
     )
 
 
-# Once per name ######################################################################
+@pytest.fixture
+def record():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        yield caught
+
+
+def _deprecations(record) -> list[warnings.WarningMessage]:
+    return [w for w in record if issubclass(w.category, DeprecationWarning)]
+
+
+# Attribute reads raise ###############################################################
 
 
 @pytest.mark.parametrize("name", ROOT_NAMES)
-def test_root_name_warns_once_and_returns_the_legacy_class(name, record):
-    first = read_attribute(RsWaveform, name)
-    second = read_attribute(RsWaveform, name)
-    third = read_attribute(RsWaveform, name)
+def test_reading_a_removed_root_name_raises_attribute_error(name):
+    with pytest.raises(AttributeError, match=rf"RsWaveform\.{name} was removed in 1.0"):
+        read_attribute(RsWaveform, name)
 
-    assert first is second is third is getattr(legacy, name)
-    assert len(deprecations(record)) == 1
+
+@pytest.mark.parametrize(("name", "replacement"), ROOT_CONSTANTS)
+def test_reading_a_removed_root_constant_raises_attribute_error(name, replacement):
+    with pytest.raises(AttributeError, match=rf"RsWaveform\.{name} was removed in 1.0"):
+        read_attribute(RsWaveform, name)
 
 
 @pytest.mark.parametrize(
     ("module_name", "name", "replacement"), ALIAS_NAMES, ids=ALIAS_IDS
 )
-def test_alias_name_warns_once_and_returns_the_legacy_object(
-    module_name, name, replacement, record
+def test_reading_a_removed_name_of_an_old_module_raises_attribute_error(
+    module_name, name, replacement
 ):
     module = importlib.import_module(module_name)
-    first = read_attribute(module, name)
-    second = read_attribute(module, name)
-
-    alias_type = typing.cast("typing.Any", type(module))
-    assert first is second is getattr(alias_type._alias_target, name)  # noqa: SLF001
-    assert len(deprecations(record)) == 1
+    with pytest.raises(AttributeError, match=rf"{module_name}\.{name} was removed"):
+        read_attribute(module, name)
 
 
-@pytest.mark.parametrize("name", ROOT_NAMES)
-def test_the_warning_is_a_plain_deprecation_warning_for_the_old_name(name, record):
-    read_attribute(RsWaveform, name)
+@pytest.mark.parametrize(
+    "name", [n for n in ROOT_NAMES if n != "IntegerIndexedProperty"]
+)
+def test_the_root_hint_names_the_legacy_replacement(name):
+    with pytest.raises(AttributeError) as info:
+        read_attribute(RsWaveform, name)
 
-    [warning] = deprecations(record)
-    assert warning.category is DeprecationWarning
-    assert str(warning.message).startswith(f"RsWaveform.{name} is deprecated")
+    assert f"use RsWaveform.legacy.{name} instead" in str(info.value)
 
 
-@pytest.mark.parametrize("name", ROOT_NAMES)
-def test_root_warning_names_the_legacy_replacement_and_the_removal(name, record):
-    read_attribute(RsWaveform, name)
+@pytest.mark.parametrize(("name", "replacement"), ROOT_CONSTANTS)
+def test_the_root_constant_hint_names_where_the_constant_lives_now(name, replacement):
+    with pytest.raises(AttributeError) as info:
+        read_attribute(RsWaveform, name)
 
-    [warning] = deprecations(record)
-    text = str(warning.message)
-    assert f"RsWaveform.legacy.{name}" in text
-    assert "removed in 1.0" in text
+    assert f"use {replacement} instead" in str(info.value)
 
 
 @pytest.mark.parametrize(
     ("module_name", "name", "replacement"), ALIAS_NAMES, ids=ALIAS_IDS
 )
-def test_alias_warning_names_the_old_path_and_the_replacement(
-    module_name, name, replacement, record
+def test_the_alias_hint_names_the_old_path_and_the_replacement(
+    module_name, name, replacement
 ):
-    read_attribute(importlib.import_module(module_name), name)
+    with pytest.raises(AttributeError) as info:
+        read_attribute(importlib.import_module(module_name), name)
 
-    [warning] = deprecations(record)
-    text = str(warning.message)
-    assert text.startswith(f"{module_name}.{name} is deprecated")
-    assert f"use {replacement}" in text
-    assert "removed in 1.0" in text
+    text = str(info.value)
+    assert text.startswith(f"{module_name}.{name} was removed in 1.0")
+    assert f"use {replacement} instead" in text
 
 
 @pytest.mark.parametrize(("name", "pieces"), sorted(NEW_API_HINTS.items()))
-def test_warning_points_to_the_new_api_where_there_is_one(name, pieces, record):
-    read_attribute(RsWaveform, name)
+def test_the_hint_points_to_the_new_api_where_there_is_one(name, pieces):
+    with pytest.raises(AttributeError) as info:
+        read_attribute(RsWaveform, name)
 
-    [warning] = deprecations(record)
     for piece in pieces:
-        assert piece in str(warning.message)
+        assert piece in str(info.value)
 
 
-def test_each_name_has_its_own_record(record):
-    read_attribute(RsWaveform, "Storage")
-    read_attribute(RsWaveform, "ParentStorage")
-    read_attribute(RsWaveform, "Storage")
-
-    texts = [str(w.message) for w in deprecations(record)]
-    assert [t.split(" ")[0] for t in texts] == [
-        "RsWaveform.Storage",
-        "RsWaveform.ParentStorage",
-    ]
+def test_the_root_integer_indexed_property_hint_names_the_accessor():
+    with pytest.raises(AttributeError, match=r"RsWaveform\.legacy\.IndexedAccessor"):
+        read_attribute(RsWaveform, "IntegerIndexedProperty")
 
 
-def test_the_same_class_through_two_old_paths_warns_for_each_path(record):
-    read_attribute(RsWaveform, "Storage")
-    read_attribute(importlib.import_module("RsWaveform.storage"), "Storage")
-    read_attribute(RsWaveform, "Storage")
-    read_attribute(importlib.import_module("RsWaveform.storage"), "Storage")
+def test_every_read_of_a_removed_name_raises_and_nothing_is_recorded(record):
+    for _ in range(3):
+        with pytest.raises(AttributeError):
+            read_attribute(RsWaveform, "Storage")
 
-    texts = [str(w.message).split(" ")[0] for w in deprecations(record)]
-    assert texts == ["RsWaveform.Storage", "RsWaveform.storage.Storage"]
+    assert _deprecations(record) == []
 
 
-def test_the_record_can_be_reset(record):
-    read_attribute(RsWaveform, "Storage")
-    _shim_warning.reset_record()
-    read_attribute(RsWaveform, "Storage")
-
-    assert len(deprecations(record)) == 2
-
-
-def test_the_name_is_not_used_up_when_the_warning_raises():
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        for _ in range(2):
-            with pytest.raises(DeprecationWarning, match=r"RsWaveform\.Storage"):
-                read_attribute(RsWaveform, "Storage")
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        read_attribute(RsWaveform, "Storage")
-    assert len(deprecations(caught)) == 1
-
-
-def test_threads_reading_one_name_give_one_warning(record):
-    barrier = threading.Barrier(8)
-
+def test_a_read_site_raises_at_each_of_many_runs():
     def read():
-        barrier.wait()
-        read_attribute(RsWaveform, "Meta")
+        return RsWaveform.Storage  # ty: ignore[missing-attribute]
 
-    threads = [threading.Thread(target=read) for _ in range(8)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-    assert len(deprecations(record)) == 1
+    for _ in range(20):
+        with pytest.raises(AttributeError, match="was removed in 1.0"):
+            read()
 
 
-# One read site, run many times ####################################################
+def test_unknown_root_name_raises_attribute_error_without_a_hint():
+    with pytest.raises(AttributeError) as info:
+        read_attribute(RsWaveform, "no_such_name")
 
-# Each function reads a name at one place in the source, so that the interpreter can
-# optimize the instruction after it ran a few times, as it does for code in a loop.
-
-
-def _read_a_root_class():
-    return RsWaveform.Storage
+    assert "was removed" not in str(info.value)
 
 
-def _read_a_root_constant():
-    return RsWaveform.META_WV_DEFAULTS
+def test_unknown_name_of_an_old_module_raises_attribute_error_without_a_hint():
+    module = importlib.import_module("RsWaveform.storage")
+    with pytest.raises(AttributeError) as info:
+        read_attribute(module, "no_such_name")
+
+    assert "was removed" not in str(info.value)
 
 
-def _read_an_alias_class():
-    return importlib.import_module("RsWaveform.storage").Storage
+# From-imports raise ImportError with the hint ########################################
 
 
-def _read_integer_indexed_property():
-    return RsWaveform.IntegerIndexedProperty
-
-
-ONE_SITE_READS = [
-    _read_a_root_class,
-    _read_a_root_constant,
-    _read_an_alias_class,
-    _read_integer_indexed_property,
-]
-
-
-@pytest.mark.parametrize("read", ONE_SITE_READS, ids=lambda read: read.__name__)
-def test_a_read_site_warns_after_each_reset_however_often_it_ran(read, record):
-    for _ in range(8):
-        _shim_warning.reset_record()
-        read()
-
-    assert len(deprecations(record)) == 8
-
-
-@pytest.mark.parametrize("read", ONE_SITE_READS, ids=lambda read: read.__name__)
-def test_an_error_filter_raises_at_every_read_of_one_site(read):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        for _ in range(8):
-            with pytest.raises(DeprecationWarning, match="is deprecated"):
-                read()
-
-
-# Where the warning points ###########################################################
-
-
-@pytest.mark.parametrize("name", ROOT_NAMES)
-def test_root_warning_points_at_the_line_that_reads_the_name(name, record):
-    accessors = {
-        "RsWaveform": lambda: RsWaveform.RsWaveform,
-        "Iqw": lambda: RsWaveform.Iqw,
-        "IqTar": lambda: RsWaveform.IqTar,
-        "ParentStorage": lambda: RsWaveform.ParentStorage,
-        "Storage": lambda: RsWaveform.Storage,
-        "Meta": lambda: RsWaveform.Meta,
-        "LoadInterface": lambda: RsWaveform.LoadInterface,
-        "SaveInterface": lambda: RsWaveform.SaveInterface,
-        "IndexedAccessor": lambda: RsWaveform.IndexedAccessor,
-    }
-    accessor = accessors[name]
-    accessor()
-
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert warning.lineno == accessor.__code__.co_firstlineno
-
-
-def test_alias_warning_points_at_the_line_that_reads_the_name(record):
-    from RsWaveform import storage
-
-    line = sys._getframe().f_lineno + 1
-    _ = storage.Storage
-
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert warning.lineno == line
-
-
-def test_method_style_call_on_a_root_name_points_at_this_file(record):
-    line = sys._getframe().f_lineno + 1
-    RsWaveform.RsWaveform()
-
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert warning.lineno == line
-
-
-@pytest.mark.parametrize("name", ROOT_NAMES)
-def test_root_from_import_points_at_this_file(name, record):
-    import_from("RsWaveform", name)
-
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert str(warning.message).startswith(f"RsWaveform.{name} ")
+@pytest.mark.parametrize("name", ROOT_NAMES + CONSTANT_NAMES)
+def test_from_import_of_a_removed_root_name_raises_import_error_with_hint(name):
+    with pytest.raises(ImportError, match=rf"RsWaveform\.{name} was removed in 1.0"):
+        import_from("RsWaveform", name)
 
 
 @pytest.mark.parametrize(
     ("module_name", "name", "replacement"), ALIAS_NAMES, ids=ALIAS_IDS
 )
-def test_alias_from_import_points_at_this_file(module_name, name, replacement, record):
-    import_from(module_name, name)
+def test_from_import_of_a_removed_alias_name_raises_import_error_with_hint(
+    module_name, name, replacement
+):
+    with pytest.raises(ImportError) as info:
+        import_from(module_name, name)
 
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-
-
-def test_warning_locations_in_a_script(tmp_path):
-    script = tmp_path / "user_script.py"
-    script.write_text(
-        "import RsWaveform\n"
-        "from RsWaveform import Storage\n"
-        "from RsWaveform.meta.meta_wv import MetaWv\n"
-        "import RsWaveform.parent_storage as parent_storage\n"
-        "parent_storage.ParentStorage\n"
-        "RsWaveform.Iqw\n"
-        "RsWaveform.Iqw\n"
-        "from RsWaveform import Storage\n",
-        encoding="utf-8",
-    )
-
-    result = subprocess.run(  # noqa: S603 - fixed arguments, test interpreter
-        [sys.executable, "-W", "always::DeprecationWarning", str(script)],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=tmp_path,
-    )
-
-    assert result.returncode == 0, result.stderr
-    found = re.findall(
-        r"user_script\.py:(\d+): DeprecationWarning: (\S+) is deprecated", result.stderr
-    )
-    assert found == [
-        ("2", "RsWaveform.Storage"),
-        ("3", "RsWaveform.meta.meta_wv.MetaWv"),
-        ("5", "RsWaveform.parent_storage.ParentStorage"),
-        ("6", "RsWaveform.Iqw"),
-    ]
+    assert f"use {replacement} instead" in str(info.value)
 
 
-# What stays silent ##################################################################
+# What stays usable ###################################################################
 
 
-def test_the_legacy_package_is_silent(record):
-    from RsWaveform import legacy as legacy_package
-    from RsWaveform.legacy import RsWaveform as LegacyRsWaveform
-    from RsWaveform.legacy import Storage
-    from RsWaveform.legacy.meta import Meta
-    from RsWaveform.legacy.meta.defaults import DefaultClock
-    from RsWaveform.legacy.storage import encode_datetime
+def test_the_legacy_package_exports_every_moved_name_and_stays_silent(record):
+    from RsWaveform.legacy import meta
+    from RsWaveform.legacy import storage as legacy_storage
 
-    for name in legacy_package.__all__:
-        getattr(legacy_package, name)
-    assert legacy_package.Storage is Storage
-    assert LegacyRsWaveform is legacy_package.RsWaveform
-    assert legacy_package.Meta is Meta
-    assert callable(encode_datetime)
-    assert DefaultClock.__module__.startswith("RsWaveform.legacy.")
-    assert deprecations(record) == []
+    for name in legacy.__all__:
+        assert getattr(legacy, name) is not None
+    assert legacy.Storage is not None
+    assert meta.Meta is legacy.Meta
+    assert callable(legacy_storage.encode_datetime)
+    assert _deprecations(record) == []
 
 
-def test_importing_the_package_and_the_legacy_package_is_silent():
-    result = _run(
-        "import RsWaveform; import RsWaveform.legacy", "-W", "error::DeprecationWarning"
-    )
+@pytest.mark.parametrize("name", ROOT_NAMES)
+def test_from_import_of_each_legacy_name_works(name):
+    value = import_from("RsWaveform.legacy", name)
 
-    assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
+    assert value is getattr(legacy, name)
+
+
+@pytest.mark.parametrize("name", ["RsWaveform", "Storage", "Meta"])
+def test_legacy_names_are_the_objects_that_the_legacy_package_exports(name):
+    assert getattr(legacy, name) is import_from("RsWaveform.legacy", name)
 
 
 @pytest.mark.parametrize(
     "code",
     [
+        "import RsWaveform; import RsWaveform.legacy",
         "import RsWaveform.storage",
         "import RsWaveform.parent_storage, RsWaveform.load_interface",
         "import RsWaveform.save_interface, RsWaveform.meta.meta_wv",
         "import RsWaveform.meta.defaults, RsWaveform.utility.integer_indexedproperty",
+        "import RsWaveform.storage as storage",
         "from RsWaveform import storage, meta, parent_storage",
         "from RsWaveform import load, save, Waveform, MultiSegmentWaveform",
         "from RsWaveform import MultiChannelWaveform, WaveformLike, convert",
@@ -475,14 +328,14 @@ def test_importing_the_package_and_the_legacy_package_is_silent():
         "from RsWaveform.legacy import RsWaveform, Iqw, IqTar, Storage, Meta",
     ],
 )
-def test_imports_without_a_moved_name_are_silent_in_strict_mode(code):
+def test_imports_without_a_removed_name_are_silent_in_strict_mode(code):
     result = _run(code, "-W", "error::DeprecationWarning")
 
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
 
 
-def test_the_library_does_not_warn_about_its_own_names(tmp_path):
+def test_the_library_does_not_read_a_removed_name(tmp_path):
     code = (
         "import numpy as np\n"
         "import RsWaveform\n"
@@ -511,220 +364,211 @@ def test_the_library_does_not_warn_about_its_own_names(tmp_path):
     assert result.stdout.strip() == "done"
 
 
-def test_unknown_root_name_raises_without_a_warning(record):
-    with pytest.raises(AttributeError, match="no_such_name"):
-        read_attribute(RsWaveform, "no_such_name")
-    with pytest.raises(AttributeError, match="no_such_name"):
-        read_attribute(importlib.import_module("RsWaveform.storage"), "no_such_name")
-
-    assert deprecations(record) == []
-
-
-def test_other_root_names_stay_silent(record):
+def test_other_root_names_stay_usable(record):
     for name in ["load", "save", "Waveform", "wv", "iqw", "convert", "WvWriter"]:
         read_attribute(RsWaveform, name)
 
-    assert deprecations(record) == []
+    assert _deprecations(record) == []
+
+
+def test_the_module_attribute_of_an_old_module_is_still_the_module():
+    storage = read_attribute(RsWaveform, "storage")
+
+    assert isinstance(storage, types.ModuleType)
+    assert storage.__name__ == "RsWaveform.storage"
+
+
+# Reads through a function call, the way pickle reads them ###########################
 
 
 @pytest.mark.parametrize(
     "read",
     [
         pytest.param(lambda m, n: getattr(m, n), id="getattr"),
-        pytest.param(lambda m, n: hasattr(m, n), id="hasattr"),
         pytest.param(lambda m, n: getattr(m, n, None), id="getattr-default"),
-        pytest.param(lambda m, n: vars(m).get(n), id="vars"),
-        pytest.param(lambda m, n: n in dir(m), id="dir"),
     ],
 )
-def test_reads_through_a_function_are_silent_and_keep_the_record(read, record):
-    storage = importlib.import_module("RsWaveform.storage")
-    for name in ROOT_NAMES:
-        read(RsWaveform, name)
-    read(storage, "Storage")
-    assert deprecations(record) == []
-
-    read_attribute(RsWaveform, "Storage")
-    read_attribute(storage, "Storage")
-    assert len(deprecations(record)) == 2
+def test_a_function_call_reads_a_pickled_root_name_as_the_legacy_object(read):
+    for name in PICKLED_ROOT_NAMES:
+        assert read(RsWaveform, name) is getattr(legacy, name)
 
 
-def test_dir_lists_the_moved_names_without_a_warning(record):
-    assert set(ROOT_NAMES) <= set(dir(RsWaveform))
-    assert "Storage" in dir(importlib.import_module("RsWaveform.storage"))
-    assert deprecations(record) == []
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(lambda m, n: getattr(m, n), id="getattr"),
+        pytest.param(lambda m, n: getattr(m, n, None), id="getattr-default"),
+    ],
+)
+def test_a_function_call_reads_a_removed_alias_name_as_the_legacy_object(read):
+    assert read(importlib.import_module("RsWaveform.storage"), "Storage") is (
+        legacy.Storage
+    )
 
 
-def test_star_import_is_silent(record):
+def test_hasattr_of_an_old_module_name_is_true_because_pickle_resolves_it():
+    # 0.6.0 pickles name ``RsWaveform.storage.Storage``, so the old module keeps it.
+    assert hasattr(importlib.import_module("RsWaveform.storage"), "Storage") is True
+
+
+@pytest.mark.parametrize("name", UNBOUND_ROOT_NAMES)
+def test_an_unbound_removed_root_name_is_absent_for_introspection(name):
+    sentinel = object()
+
+    assert hasattr(RsWaveform, name) is False
+    assert getattr(RsWaveform, name, sentinel) is sentinel
+    assert name not in vars(RsWaveform)
+    assert name not in dir(RsWaveform)
+
+
+@pytest.mark.parametrize("name", UNBOUND_ROOT_NAMES)
+def test_a_hasattr_guarded_read_of_an_unbound_root_name_never_raises(name):
+    if hasattr(RsWaveform, name):
+        read_attribute(RsWaveform, name)
+
+
+@pytest.mark.parametrize("name", PICKLED_ROOT_NAMES)
+def test_the_pickled_root_names_stay_in_the_namespace_for_unpickling(name):
+    assert vars(RsWaveform)[name] is getattr(legacy, name)
+    assert name not in dir(RsWaveform)
+
+
+def test_a_write_of_an_unbound_root_name_is_visible_until_the_undo(monkeypatch):
+    monkeypatch.setattr(RsWaveform, "Storage", legacy.Storage, raising=False)
+    assert read_attribute(RsWaveform, "Storage") is legacy.Storage
+    monkeypatch.undo()
+
+    assert hasattr(RsWaveform, "Storage") is False
+    with pytest.raises(AttributeError, match="was removed in 1.0"):
+        read_attribute(RsWaveform, "Storage")
+
+
+def test_dir_of_the_root_hides_the_removed_names():
+    names = set(dir(RsWaveform))
+
+    assert "load" in names
+    assert "Waveform" in names
+    assert not set(ROOT_NAMES) & names
+    assert not set(CONSTANT_NAMES) & names
+
+
+def test_dir_of_an_old_module_hides_its_removed_names():
+    names = set(dir(importlib.import_module("RsWaveform.storage")))
+
+    assert "Storage" not in names
+
+
+def test_star_import_of_the_root_gives_only_the_public_names():
     namespace: dict = {}
     exec("from RsWaveform import *", namespace)  # noqa: S102
-    exec("from RsWaveform.parent_storage import *", namespace)  # noqa: S102
 
-    assert namespace["Iqw"] is legacy.Iqw
-    assert namespace["ParentStorage"] is legacy.ParentStorage
-    assert deprecations(record) == []
-
-
-def test_module_names_of_the_aliases_do_not_warn(record):
-    import RsWaveform.meta.meta_wv  # noqa: F401
-
-    names = (RsWaveform.storage, RsWaveform.meta.meta_wv, RsWaveform.meta.defaults)
-    assert all(isinstance(item, types.ModuleType) for item in names)
-    assert deprecations(record) == []
+    assert namespace["load"] is RsWaveform.load
+    assert not set(ROOT_NAMES) & set(namespace)
+    assert not set(CONSTANT_NAMES) & set(namespace)
 
 
-@allow_deprecated_name("Storage")
-def test_a_patched_root_name_gives_the_patched_value_and_the_undo_restores_it(
+REJECTING_MODULES = sorted({module for module, _, _ in ALIAS_NAMES})
+
+
+@pytest.mark.parametrize("module_name", REJECTING_MODULES)
+def test_star_import_of_an_old_module_binds_no_removed_name(module_name, record):
+    namespace: dict = {}
+    exec(f"from {module_name} import *", namespace)  # noqa: S102
+
+    assert set(namespace) - {"__builtins__"} == set()
+    assert importlib.import_module(module_name).__all__ == []
+    assert _deprecations(record) == []
+
+
+def _statements_that_type_checkers_see(path: str) -> list[ast.stmt]:
+    """Return the top-level statements of a file, and the ones that follow a
+    ``typing.TYPE_CHECKING`` test, without the ones under ``not typing.TYPE_CHECKING``.
+    """
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    seen: list[ast.stmt] = []
+    pending = list(tree.body)
+    while pending:
+        node = pending.pop(0)
+        if isinstance(node, ast.If):
+            test = ast.unparse(node.test)
+            if test == "typing.TYPE_CHECKING":
+                pending.extend(node.body)
+            elif test == "not typing.TYPE_CHECKING":
+                pending.extend(node.orelse)
+            else:
+                seen.append(node)
+        else:
+            seen.append(node)
+    return seen
+
+
+@pytest.mark.parametrize("module_name", REJECTING_MODULES)
+def test_an_old_module_shows_no_name_to_a_type_checker(module_name):
+    module = importlib.import_module(module_name)
+    seen = _statements_that_type_checkers_see(module.__file__ or "")
+
+    # Only the helper and the submodules of the alias package are visible.
+    allowed = {"typing", "forward_to", "defaults", "meta_base", "meta_iqtar", "meta_wv"}
+    assert _public_names_bound_by(seen) <= allowed
+
+
+def test_the_root_shows_no_removed_name_and_no_catch_all_hook_to_a_type_checker():
+    seen = _statements_that_type_checkers_see(RsWaveform.__file__ or "")
+
+    bound = _public_names_bound_by(seen)
+    assert "__getattr__" not in {n.name for n in seen if hasattr(n, "name")}
+    assert not {*PICKLED_ROOT_NAMES, *UNBOUND_ROOT_NAMES} & bound
+    assert {"load", "save", "Waveform", "convert"} <= bound
+
+
+def _public_names_bound_by(statements: list[ast.stmt]) -> set[str]:
+    """Return the names that imports and definitions in ``statements`` bind."""
+    names: set[str] = set()
+    for node in statements:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            names.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, ast.FunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return {name for name in names if not name.startswith("_")}
+
+
+def test_star_import_of_the_unreleased_indexed_access_path_still_binds_its_name():
+    namespace: dict = {}
+    exec("from RsWaveform.utility.indexed_access import *", namespace)  # noqa: S102
+
+    assert namespace["IndexedAccessor"] is legacy.IndexedAccessor
+
+
+def test_star_import_of_the_root_does_not_bind_a_removed_class():
+    namespace: dict = {}
+    exec("from RsWaveform import *", namespace)  # noqa: S102
+
+    assert "Iqw" not in namespace
+    assert "IqTar" not in namespace
+
+
+def test_patching_a_root_name_gives_the_patched_value_and_the_undo_restores_it(
     monkeypatch,
 ):
     marker = object()
-    monkeypatch.setattr(RsWaveform, "Storage", marker)
-    assert RsWaveform.Storage is marker
+    monkeypatch.setattr(RsWaveform, "IqTar", marker)
+    assert getattr(RsWaveform, "IqTar") is marker  # noqa: B009 - silent read
     monkeypatch.undo()
 
-    assert vars(RsWaveform)["Storage"] is legacy.Storage
-    assert read_attribute(RsWaveform, "Storage") is legacy.Storage
+    assert vars(RsWaveform)["IqTar"] is legacy.IqTar
 
 
-# The constants of the 0.6 root #####################################################
+def test_patching_a_pickled_root_name_with_mock_restores_it():
+    sentinel = object()
+    with mock.patch("RsWaveform.Iqw", sentinel):
+        assert getattr(RsWaveform, "Iqw") is sentinel  # noqa: B009 - silent read
 
-# Root name and the path that the warning gives as the replacement.
-ROOT_CONSTANTS = [
-    ("META_WV_DEFAULTS", "RsWaveform.legacy.meta.defaults.META_WV_DEFAULTS"),
-    ("META_IQTAR_DEFAULTS", "RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS"),
-    ("_KNOWN_META_KEYS", "RsWaveform.legacy.rswaveform._KNOWN_META_KEYS"),
-]
-CONSTANT_NAMES = [name for name, _ in ROOT_CONSTANTS]
+    assert getattr(RsWaveform, "Iqw") is legacy.Iqw  # noqa: B009 - silent read
 
 
-@pytest.mark.parametrize(("name", "replacement"), ROOT_CONSTANTS)
-def test_a_root_constant_warns_once_and_names_where_it_lives_now(
-    name, replacement, record
-):
-    first = read_attribute(RsWaveform, name)
-    second = read_attribute(RsWaveform, name)
-
-    [warning] = deprecations(record)
-    assert first is second
-    assert str(warning.message) == (
-        f"RsWaveform.{name} is deprecated and will be removed in 1.0; "
-        f"use {replacement} instead"
-    )
-
-
-@pytest.mark.parametrize(("name", "replacement"), ROOT_CONSTANTS)
-def test_the_replacement_of_a_root_constant_is_the_same_object(name, replacement):
-    module_name, _, attribute = replacement.rpartition(".")
-
-    assert (
-        getattr(importlib.import_module(module_name), attribute)
-        is vars(RsWaveform)[name]
-    )
-
-
-@pytest.mark.parametrize("name", CONSTANT_NAMES)
-def test_a_root_constant_from_import_points_at_this_file(name, record):
-    import_from("RsWaveform", name)
-
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert str(warning.message).startswith(f"RsWaveform.{name} ")
-
-
-def test_a_root_constant_attribute_read_points_at_its_line(record):
-    line = sys._getframe().f_lineno + 1
-    _ = RsWaveform.META_WV_DEFAULTS
-
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert warning.lineno == line
-
-
-@pytest.mark.parametrize(
-    "read",
-    [
-        pytest.param(lambda m, n: getattr(m, n), id="getattr"),
-        pytest.param(lambda m, n: hasattr(m, n), id="hasattr"),
-        pytest.param(lambda m, n: vars(m)[n], id="vars"),
-        pytest.param(lambda m, n: n in dir(m), id="dir"),
-    ],
-)
-def test_root_constants_read_through_a_function_are_silent(read, record):
-    for name in CONSTANT_NAMES:
-        read(RsWaveform, name)
-    assert deprecations(record) == []
-
-    read_attribute(RsWaveform, "META_WV_DEFAULTS")
-    assert len(deprecations(record)) == 1
-
-
-def test_a_star_import_does_not_warn_about_the_root_constants(record):
-    namespace: dict = {}
-    exec("from RsWaveform import *", namespace)  # noqa: S102
-
-    assert deprecations(record) == []
-
-
-def test_writes_of_a_root_constant_do_not_warn_and_the_undo_restores_it(
-    monkeypatch, record
-):
-    marker = {"clock": 1.0}
-    monkeypatch.setattr(RsWaveform, "META_WV_DEFAULTS", marker)
-    assert vars(RsWaveform)["META_WV_DEFAULTS"] is marker
-    monkeypatch.undo()
-
-    defaults = importlib.import_module("RsWaveform.legacy.meta.defaults")
-    assert vars(RsWaveform)["META_WV_DEFAULTS"] is defaults.META_WV_DEFAULTS
-    assert deprecations(record) == []
-
-
-def test_patching_the_known_meta_keys_changes_the_spelling_check_silently(
-    monkeypatch, record
-):
-    monkeypatch.setattr(RsWaveform, "_KNOWN_META_KEYS", frozenset({"comment"}))
-
-    with pytest.warns(UserWarning, match="clock"):
-        legacy.RsWaveform(clock=1e6)
-    assert deprecations(record) == []
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        "from RsWaveform import META_WV_DEFAULTS",
-        "from RsWaveform import META_IQTAR_DEFAULTS",
-        "from RsWaveform import _KNOWN_META_KEYS",
-        "import RsWaveform; RsWaveform.META_WV_DEFAULTS",
-    ],
-)
-def test_strict_mode_turns_a_root_constant_into_an_error(code):
-    result = _run(code, "-W", "error::DeprecationWarning")
-
-    assert result.returncode != 0
-    assert "DeprecationWarning: RsWaveform." in result.stderr
-    assert "RsWaveform.legacy." in result.stderr
-
-
-def test_warn_on_read_twice_for_a_module_adds_names_and_keeps_the_class(monkeypatch):
-    module = types.ModuleType("fake_shim_root")
-    vars(module).update(old=1, other=2)
-    monkeypatch.setitem(sys.modules, "fake_shim_root", module)
-
-    _alias.warn_on_read("fake_shim_root", {"old": "RsWaveform.legacy"})
-    first_class = type(module)
-    _alias.warn_on_read("fake_shim_root", {"old": "RsWaveform.legacy"})
-    assert type(module) is first_class
-
-    _alias.warn_on_read("fake_shim_root", {"other": "RsWaveform.legacy.meta"})
-    shim_type = typing.cast("typing.Any", type(module))
-    assert dict(shim_type._warn_targets) == {  # noqa: SLF001
-        "old": "RsWaveform.legacy",
-        "other": "RsWaveform.legacy.meta",
-    }
-    assert shim_type.__mro__.count(_alias._WarningModule) == 1  # noqa: SLF001
-
-
-# Unpickling #########################################################################
+# Unpickling 0.6.0 files ##############################################################
 
 
 @pytest.mark.parametrize("path", sorted(PICKLES.glob("*.pkl")), ids=lambda p: p.name)
@@ -732,21 +576,29 @@ def test_unpickling_a_060_file_is_silent(path, record):
     obj = pickle.loads(path.read_bytes())  # noqa: S301 - committed fixture
 
     assert type(obj).__module__.startswith("RsWaveform.legacy.")
-    assert deprecations(record) == []
+    assert _deprecations(record) == []
 
 
-def test_unpickling_does_not_use_up_the_warning_of_a_name(record):
+class _RecordingUnpickler(pickle.Unpickler):
+    """Unpickler that remembers every global that the data resolves."""
+
+    resolved: typing.ClassVar[set[tuple[str, str]]]
+
+    def find_class(self, module: str, name: str) -> typing.Any:
+        type(self).resolved.add((module, name))
+        return super().find_class(module, name)
+
+
+def test_the_060_fixtures_name_only_three_classes_at_the_package_root():
+    _RecordingUnpickler.resolved = set()
     for path in sorted(PICKLES.glob("*.pkl")):
-        pickle.loads(path.read_bytes())  # noqa: S301 - committed fixture
-    assert deprecations(record) == []
+        _RecordingUnpickler(io.BytesIO(path.read_bytes())).load()
 
-    read_attribute(RsWaveform, "Storage")
-    read_attribute(RsWaveform, "RsWaveform")
-    read_attribute(
-        importlib.import_module("RsWaveform.parent_storage"), "ParentStorage"
-    )
-
-    assert len(deprecations(record)) == 3
+    at_the_root = {
+        name for module, name in _RecordingUnpickler.resolved if module == "RsWaveform"
+    }
+    assert at_the_root == set(PICKLED_ROOT_NAMES)
+    assert ("RsWaveform.storage", "Storage") in _RecordingUnpickler.resolved
 
 
 def test_unpickling_with_the_pure_python_unpickler_is_silent(record):
@@ -754,7 +606,7 @@ def test_unpickling_with_the_pure_python_unpickler_is_silent(record):
     obj = pickle._Unpickler(io.BytesIO(data)).load()  # noqa: S301, SLF001
 
     assert isinstance(obj, legacy.RsWaveform)
-    assert deprecations(record) == []
+    assert _deprecations(record) == []
 
 
 def test_unpickling_in_strict_mode_in_a_fresh_interpreter():
@@ -771,187 +623,87 @@ def test_unpickling_in_strict_mode_in_a_fresh_interpreter():
     assert result.stderr == ""
 
 
-# Strict mode ########################################################################
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"cRsWaveform\nIqw\n.", "Iqw"),
+        (b"cRsWaveform\nIqTar\n.", "IqTar"),
+        (b"cRsWaveform\nRsWaveform\n.", "RsWaveform"),
+    ],
+)
+def test_unpickling_a_root_class_path_of_060_resolves_the_legacy_class(data, expected):
+    obj = pickle.loads(data)  # noqa: S301 - a fixed reference
+
+    assert obj is getattr(legacy, expected)
+
+
+# Strict mode in fresh interpreters ###################################################
 
 
 @pytest.mark.parametrize(
     "code",
     [
         "import RsWaveform; RsWaveform.Storage",
-        "from RsWaveform import Iqw",
-        "from RsWaveform.storage import Storage",
+        "import RsWaveform; RsWaveform.IqTar",
+        "import RsWaveform.storage; RsWaveform.storage.Storage",
         "import RsWaveform.meta; RsWaveform.meta.Meta",
     ],
 )
-def test_strict_mode_turns_the_old_names_into_errors(code):
+def test_strict_mode_turns_an_attribute_read_into_attribute_error(code):
     result = _run(code, "-W", "error::DeprecationWarning")
 
     assert result.returncode != 0
-    assert "DeprecationWarning: RsWaveform." in result.stderr
-    assert "is deprecated and will be removed in 1.0" in result.stderr
-
-
-def test_the_old_integer_indexed_property_warns_once_like_the_other_root_names(record):
-    _ = RsWaveform.IntegerIndexedProperty
-    _ = RsWaveform.IntegerIndexedProperty
-
-    texts = [str(w.message) for w in deprecations(record)]
-    assert len(texts) == 1
-    assert "IndexedAccessor" in texts[0]
-
-
-# Every name in the table ``warn_on_read`` uses for the root, read from the table
-# itself, so a name added there is covered here without editing this test.
-ROOT_WARN_NAMES = sorted(
-    typing.cast("typing.Any", type(RsWaveform))._warn_targets  # noqa: SLF001
-)
-
-
-def test_the_root_warn_table_covers_the_deprecated_root_names():
-    # The floor that keeps a name removed from the table from silently losing
-    # its from-import test above; names added to the table are covered without
-    # editing this list.
-    assert {
-        "IndexedAccessor",
-        "IntegerIndexedProperty",
-        "IqTar",
-        "Iqw",
-        "LoadInterface",
-        "Meta",
-        "ParentStorage",
-        "RsWaveform",
-        "SaveInterface",
-        "Storage",
-        "META_IQTAR_DEFAULTS",
-        "META_WV_DEFAULTS",
-        "_KNOWN_META_KEYS",
-    } <= set(ROOT_WARN_NAMES)
-
-
-@pytest.mark.parametrize("name", ROOT_WARN_NAMES)
-def test_a_root_from_import_warns_exactly_once(name, record):
-    value = import_from("RsWaveform", name)
-
-    assert value is vars(RsWaveform)[name]
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
-    assert str(warning.message).startswith(f"RsWaveform.{name} is deprecated")
-
-
-def test_the_alias_from_import_of_integer_indexed_property_warns_exactly_once(record):
-    value = import_from(
-        "RsWaveform.utility.integer_indexedproperty", "IntegerIndexedProperty"
-    )
-
-    assert value is legacy.IntegerIndexedProperty
-    [warning] = deprecations(record)
-    assert warning.filename == __file__
+    assert "AttributeError" in result.stderr
+    assert "was removed in 1.0" in result.stderr
+    assert "RsWaveform.legacy." in result.stderr
 
 
 @pytest.mark.parametrize(
-    ("read", "expected"),
+    "code",
     [
-        pytest.param(
-            lambda m, n: getattr(m, n), legacy.IntegerIndexedProperty, id="getattr"
-        ),
-        pytest.param(lambda m, n: hasattr(m, n), True, id="hasattr"),
-        pytest.param(
-            lambda m, n: getattr(m, n, None),
-            legacy.IntegerIndexedProperty,
-            id="getattr-default",
-        ),
-        pytest.param(
-            lambda m, n: vars(m).get(n), legacy.IntegerIndexedProperty, id="vars"
-        ),
-        pytest.param(lambda m, n: n in dir(m), True, id="dir"),
+        "from RsWaveform import Iqw",
+        "from RsWaveform import META_WV_DEFAULTS",
+        "from RsWaveform.storage import Storage",
     ],
 )
-def test_integer_indexed_property_reads_through_a_function_are_silent(
-    read, expected, record
-):
-    assert read(RsWaveform, "IntegerIndexedProperty") is expected
-    assert deprecations(record) == []
+def test_strict_mode_turns_a_from_import_into_import_error_with_the_hint(code):
+    result = _run(code, "-W", "error::DeprecationWarning")
 
-    read_attribute(RsWaveform, "IntegerIndexedProperty")
-    assert len(deprecations(record)) == 1
+    assert result.returncode != 0
+    assert "ImportError" in result.stderr
+    assert "was removed in 1.0" in result.stderr
 
 
-def test_patching_integer_indexed_property_by_string_does_not_warn(record):
-    sentinel = object()
-    name = "IntegerIndexedProperty"
-    with mock.patch("RsWaveform.IntegerIndexedProperty", sentinel):
-        assert getattr(RsWaveform, name) is sentinel
-        assert deprecations(record) == []
-
-    assert getattr(RsWaveform, name) is legacy.IntegerIndexedProperty
-    assert vars(RsWaveform)["IntegerIndexedProperty"] is legacy.IntegerIndexedProperty
-    assert deprecations(record) == []
-
-    read_attribute(RsWaveform, "IntegerIndexedProperty")
-    assert len(deprecations(record)) == 1
+# Helpers of the removal #############################################################
 
 
-def test_unpickling_the_root_integer_indexed_property_path_is_silent(record):
-    data = b"cRsWaveform\nIntegerIndexedProperty\n."
-
-    assert pickle.loads(data) is legacy.IntegerIndexedProperty  # noqa: S301
-    assert (
-        pickle._Unpickler(io.BytesIO(data)).load()  # noqa: S301, SLF001
-        is legacy.IntegerIndexedProperty
-    )
-    assert deprecations(record) == []
-
-    read_attribute(RsWaveform, "IntegerIndexedProperty")
-    assert len(deprecations(record)) == 1
-
-
-def test_integer_indexed_property_warns_at_a_single_hot_read_site(record):
-    for _ in range(20):
-        _shim_warning.reset_record()
-        assert _read_integer_indexed_property() is legacy.IntegerIndexedProperty
-
-    assert len(deprecations(record)) == 20
-
-
-def test_the_unreleased_indexed_access_path_does_not_warn(record):
-    module = importlib.import_module("RsWaveform.utility.indexed_access")
-
-    assert read_attribute(module, "IndexedAccessor") is legacy.IndexedAccessor
-    assert import_from("RsWaveform.utility.indexed_access", "IndexedAccessor")
-    assert deprecations(record) == []
-
-
-def test_a_module_that_an_alias_target_imports_is_not_a_deprecated_name(record):
-    storage = importlib.import_module("RsWaveform.storage")
-
-    assert read_attribute(storage, "np").__name__ == "numpy"
-    assert import_from("RsWaveform.storage", "abc").__name__ == "abc"
-    assert deprecations(record) == []
-
-
-# The helper ##########################################################################
-
-
-def test_a_frame_without_an_instruction_at_its_position_is_not_an_attribute_read():
+def test_a_frame_without_an_instruction_at_its_position_has_no_instruction():
     code = types.SimpleNamespace(co_code=b"")
     frame = typing.cast(
         "types.FrameType", types.SimpleNamespace(f_code=code, f_lasti=4)
     )
 
-    assert _shim_warning._reads_an_attribute(frame) is False  # noqa: SLF001
+    assert _removed_names._instruction_at(frame) == ""  # noqa: SLF001
 
 
-def test_no_warning_without_a_calling_frame(record):
+def test_no_error_without_a_calling_frame():
     with mock.patch.object(sys, "_getframe", side_effect=ValueError):
-        _shim_warning.warn_old_name("RsWaveform", "Storage", legacy.Storage, "x")
+        assert (
+            _removed_names.reject_old_name("RsWaveform", "Storage", legacy.Storage, "x")
+            is None
+        )
 
-    assert deprecations(record) == []
-    read_attribute(RsWaveform, "Storage")
-    assert len(deprecations(record)) == 1
+
+def test_a_removed_name_without_a_calling_frame_raises_attribute_error():
+    with mock.patch.object(sys, "_getframe", side_effect=ValueError):
+        with pytest.raises(AttributeError, match="was removed in 1.0"):
+            _removed_names.raise_removed_name(
+                "RsWaveform", "Storage", legacy.Storage, "RsWaveform.legacy"
+            )
 
 
 def test_the_replacement_of_a_name_that_legacy_does_not_export_is_its_module():
-    text = _shim_warning._message(  # noqa: SLF001
+    text = _removed_names._message(  # noqa: SLF001
         "RsWaveform.storage", "encode_datetime", object(), "RsWaveform.legacy.storage"
     )
 
@@ -960,7 +712,7 @@ def test_the_replacement_of_a_name_that_legacy_does_not_export_is_its_module():
 
 
 def test_the_replacement_of_an_exported_name_is_the_legacy_package():
-    text = _shim_warning._message(  # noqa: SLF001
+    text = _removed_names._message(  # noqa: SLF001
         "RsWaveform.storage", "Storage", legacy.Storage, "RsWaveform.legacy.storage"
     )
 
@@ -968,38 +720,41 @@ def test_the_replacement_of_an_exported_name_is_the_legacy_package():
 
 
 def test_a_name_with_the_same_title_but_another_object_is_not_the_legacy_class():
-    text = _shim_warning._message(  # noqa: SLF001
+    text = _removed_names._message(  # noqa: SLF001
         "RsWaveform.storage", "Storage", object(), "RsWaveform.legacy.storage"
     )
 
     assert "use RsWaveform.legacy.storage.Storage instead" in text
 
 
-class _OtherThreadWins(set):
-    """A record that says "not yet" once, as if another thread added the key then."""
+def test_reject_on_read_twice_for_a_module_adds_names_and_keeps_the_class(monkeypatch):
+    module = types.ModuleType("fake_removed_root")
+    vars(module).update(old=1, other=2)
+    monkeypatch.setitem(sys.modules, "fake_removed_root", module)
 
-    def __init__(self, *keys):
-        super().__init__(keys)
-        self.asked = 0
+    _alias.reject_on_read("fake_removed_root", {"old": "RsWaveform.legacy"})
+    first_class = type(module)
+    _alias.reject_on_read("fake_removed_root", {"old": "RsWaveform.legacy"})
+    assert type(module) is first_class
 
-    def __contains__(self, key):
-        self.asked += 1
-        return self.asked > 1 and super().__contains__(key)
+    _alias.reject_on_read("fake_removed_root", {"other": "RsWaveform.legacy.meta"})
+    shim_type = typing.cast("typing.Any", type(module))
+    assert shim_type._removed_targets == {  # noqa: SLF001
+        "old": "RsWaveform.legacy",
+        "other": "RsWaveform.legacy.meta",
+    }
+    assert shim_type.__mro__.count(_alias._RejectingModule) == 1  # noqa: SLF001
 
 
-class _Probe:
-    @property
-    def served_name(self):
-        _shim_warning.warn_old_name("RsWaveform", "Storage", legacy.Storage, "x")
+def test_the_unreleased_indexed_access_path_stays_usable():
+    module = importlib.import_module("RsWaveform.utility.indexed_access")
+
+    assert read_attribute(module, "IndexedAccessor") is legacy.IndexedAccessor
+    assert import_from("RsWaveform.utility.indexed_access", "IndexedAccessor")
 
 
-def test_a_name_that_another_thread_just_warned_about_does_not_warn_again(
-    monkeypatch, record
-):
-    record_of_names = _OtherThreadWins(("RsWaveform", "Storage"))
-    monkeypatch.setattr(_shim_warning, "_warned", record_of_names)
+def test_a_module_that_an_alias_target_imports_is_still_readable():
+    storage = importlib.import_module("RsWaveform.storage")
 
-    _ = _Probe().served_name
-
-    assert record_of_names.asked == 2
-    assert deprecations(record) == []
+    assert read_attribute(storage, "np").__name__ == "numpy"
+    assert import_from("RsWaveform.storage", "abc").__name__ == "abc"
