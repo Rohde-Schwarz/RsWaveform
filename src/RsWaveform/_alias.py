@@ -8,7 +8,6 @@ that relies on the aliases.
 
 Writes to an alias reach the module that holds the code, because code that patched
 ``RsWaveform.parent_storage.datetime`` in 0.6.0 changed what ``ParentStorage`` did.
-The same goes for a few names of the package root, see ``forward_writes``.
 """
 
 from __future__ import annotations
@@ -352,27 +351,6 @@ def forward_to(
     return module_getattr
 
 
-class _ForwardingModule(types.ModuleType):
-    """Module type that copies writes of some names to a second module."""
-
-    _forward_target: types.ModuleType
-    _forward_names: frozenset[str]
-
-    def __setattr__(self, name: str, value: typing.Any) -> None:
-        """Write the name here and, for a forwarded name, to the target."""
-        super().__setattr__(name, value)
-        if name in self._forward_names:
-            setattr(self._forward_target, name, value)
-
-    def __delattr__(self, name: str) -> None:
-        """Delete the name here and, for a forwarded name, from the target."""
-        super().__delattr__(name)
-        if name in self._forward_names:
-            target = self._forward_target
-            if name in target.__dict__:
-                delattr(target, name)
-
-
 class _RejectingModule(types.ModuleType):
     """Module type that raises when some removed names are read as attributes.
 
@@ -426,23 +404,4 @@ def reject_on_read(module_name: str, targets: typing.Mapping[str, str]) -> None:
         bases = (_RejectingModule, current)
     module.__class__ = type(
         "_RejectingModule", bases, {"_removed_targets": types.MappingProxyType(merged)}
-    )
-
-
-def forward_writes(
-    module_name: str, target: types.ModuleType, names: typing.Iterable[str]
-) -> None:
-    """Make writes of ``names`` on ``module_name`` also reach ``target``.
-
-    In 0.6.0 the legacy classes lived in the package root and read names such as
-    ``ParentStorage`` from its namespace, so assigning ``RsWaveform.ParentStorage``
-    changed how ``RsWaveform.RsWaveform()`` built its storage. The classes now read
-    those names in ``target``; this keeps the assignment effective. Reads and
-    ``from RsWaveform import X`` are not affected.
-    """
-    module = sys.modules[module_name]
-    module.__class__ = type(
-        "_ForwardingModule",
-        (_ForwardingModule,),
-        {"_forward_target": target, "_forward_names": frozenset(names)},
     )

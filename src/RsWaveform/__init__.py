@@ -16,7 +16,7 @@ import numpy as np  # noqa: F401 - a name of the 0.6.0 root namespace
 # isort: split
 from . import legacy  # noqa: F401, I001
 
-from ._alias import forward_writes, reject_on_read
+from ._alias import reject_on_read
 
 # isort: split
 # The old module paths keep their submodule attributes (``RsWaveform.storage``) by
@@ -177,21 +177,6 @@ __all__ = [
     "ClockNotStoredWarning",
     "ZeroedSamplesWarning",
 ]
-
-# The legacy classes read these names from their own module now. In 0.6.0 they read
-# them from this namespace, so a write here must reach them too.
-forward_writes(
-    __name__,
-    legacy.rswaveform,
-    (
-        "ParentStorage",
-        "LoadInterface",
-        "SaveInterface",
-        "_KNOWN_META_KEYS",
-        "io",
-        "warnings",
-    ),
-)
 
 # Reading a name that 1.0 removed from the package root as an attribute raises, and
 # the hint names its replacement. The names stay in the namespace for unpickling, so

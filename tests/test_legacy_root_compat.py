@@ -9,10 +9,8 @@ patching them.
 from __future__ import annotations
 
 import _thread
-import builtins
 import contextlib
 import copy
-import dis
 import functools
 import importlib
 import io
@@ -224,117 +222,30 @@ def test_from_import_of_the_root_names_that_1_0_keeps_works():
 # Patching the root names ############################################################
 
 
-def test_patching_root_parent_storage_changes_what_a_waveform_builds(monkeypatch):
-    class FakeParentStorage(legacy.ParentStorage):
-        pass
-
-    monkeypatch.setattr(RsWaveform, "ParentStorage", FakeParentStorage)
-    assert type(legacy.RsWaveform().parent_storage) is FakeParentStorage
-    assert type(legacy.Iqw().parent_storage) is FakeParentStorage
-    assert type(legacy.IqTar().parent_storage) is FakeParentStorage
-    monkeypatch.undo()
-    assert getattr(RsWaveform, "ParentStorage") is legacy.ParentStorage  # noqa: B009 - silent read
-    assert type(legacy.RsWaveform().parent_storage) is legacy.ParentStorage
-
-
-def test_patching_root_load_interface_changes_the_loader_check(monkeypatch):
-    class NotALoader:
-        pass
-
-    with pytest.raises(ValueError, match="Loader is not of type"):
-        legacy.RsWaveform(load=NotALoader)  # ty: ignore[invalid-argument-type]
-    monkeypatch.setattr(RsWaveform, "LoadInterface", object)
-    assert isinstance(
-        legacy.RsWaveform(load=NotALoader).loader,  # ty: ignore[invalid-argument-type]
-        NotALoader,
-    )
-    monkeypatch.undo()
-    with pytest.raises(ValueError, match="Loader is not of type"):
-        legacy.RsWaveform(load=NotALoader)  # ty: ignore[invalid-argument-type]
-
-
-def test_patching_root_save_interface_changes_the_saver_check(monkeypatch):
-    class NotASaver:
-        pass
-
-    with pytest.raises(ValueError, match="Saver is not of type"):
-        legacy.RsWaveform(save=NotASaver)  # ty: ignore[invalid-argument-type]
-    monkeypatch.setattr(RsWaveform, "SaveInterface", object)
-    assert isinstance(
-        legacy.RsWaveform(save=NotASaver).saver,  # ty: ignore[invalid-argument-type]
-        NotASaver,
-    )
-    monkeypatch.undo()
-    with pytest.raises(ValueError, match="Saver is not of type"):
-        legacy.RsWaveform(save=NotASaver)  # ty: ignore[invalid-argument-type]
-
-
-def test_patching_root_known_meta_keys_changes_the_spelling_check(monkeypatch):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        legacy.RsWaveform(clock=1e6)
-    monkeypatch.setattr(RsWaveform, "_KNOWN_META_KEYS", frozenset({"comment"}))
-    with pytest.warns(UserWarning, match="clock"):
-        legacy.RsWaveform(clock=1e6)
-    monkeypatch.undo()
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        legacy.RsWaveform(clock=1e6)
-
-
-def test_patching_root_io_changes_how_bytes_are_written(monkeypatch):
-    class FakeIo:
-        @staticmethod
-        def BytesIO(*args):  # noqa: N802 - mirrors io.BytesIO
-            raise RuntimeError("patched io")
-
-    monkeypatch.setattr(RsWaveform, "io", FakeIo)
-    with pytest.raises(RuntimeError, match="patched io"):
-        legacy.RsWaveform().tobytes()
-    monkeypatch.undo()
-    assert RsWaveform.io is io
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        assert legacy.RsWaveform().tobytes().startswith(b"{TYPE")
-
-
-def test_patching_root_warnings_changes_the_warning_call(monkeypatch):
-    calls = []
-
-    class FakeWarnings:
-        @staticmethod
-        def warn(*args, **kwargs):
-            calls.append(args[0])
-
-    monkeypatch.setattr(RsWaveform, "warnings", FakeWarnings)
-    legacy.RsWaveform(not_a_known_key=1)
-    assert len(calls) == 1
-    monkeypatch.undo()
-    with pytest.warns(UserWarning, match="not_a_known_key"):
-        legacy.RsWaveform(not_a_known_key=1)
+class _Marker:
+    """A stand-in that no code of the package could mistake for a real class."""
 
 
 @pytest.mark.parametrize(
-    "name", ["ParentStorage", "LoadInterface", "SaveInterface", "_KNOWN_META_KEYS"]
+    "name",
+    ["ParentStorage", "LoadInterface", "SaveInterface", "_KNOWN_META_KEYS", "io"],
 )
-def test_deleting_a_root_name_removes_it_for_the_classes_too(name):
-    value = getattr(RsWaveform, name)
-    try:
-        delattr(RsWaveform, name)
-        assert not hasattr(RsWaveform, name)
-        assert name not in vars(legacy_module)
-    finally:
-        setattr(RsWaveform, name, value)
-    assert getattr(legacy_module, name) is value
+def test_a_write_to_the_root_does_not_reach_the_legacy_classes(monkeypatch, name):
+    # In 0.6.0 the legacy classes read these names from the package root. They read
+    # them from their own module now, and the root does not forward writes.
+    before = getattr(legacy_module, name)
+    monkeypatch.setattr(RsWaveform, name, _Marker, raising=False)
+
+    assert getattr(legacy_module, name) is before
+    assert type(legacy.RsWaveform().parent_storage) is legacy.ParentStorage
 
 
-def test_patching_root_meta_does_not_change_the_waveform_like_in_060(monkeypatch):
-    # In 0.6.0 the root ``Meta`` was only an annotation of the classes.
-    class FakeMeta:
-        pass
+def test_a_root_write_stays_on_the_root_and_the_undo_restores_it(monkeypatch):
+    monkeypatch.setattr(RsWaveform, "io", _Marker)
+    assert RsWaveform.io is _Marker
+    monkeypatch.undo()
 
-    monkeypatch.setattr(RsWaveform, "Meta", FakeMeta)
-    assert isinstance(legacy.RsWaveform().meta[0], legacy.Meta)
+    assert RsWaveform.io is io
 
 
 def test_patching_an_unrelated_root_name_stays_local(monkeypatch):
@@ -342,8 +253,8 @@ def test_patching_an_unrelated_root_name_stays_local(monkeypatch):
     assert not hasattr(legacy_module, "convert")
 
 
-def test_root_import_of_a_submodule_still_works_after_patching(monkeypatch):
-    monkeypatch.setattr(RsWaveform, "ParentStorage", legacy.ParentStorage)
+def test_root_import_of_a_submodule_still_works_after_a_root_write(monkeypatch):
+    monkeypatch.setattr(RsWaveform, "io", io)
     from RsWaveform import wv
 
     assert wv is RsWaveform.wv
@@ -841,56 +752,6 @@ def test_reload_still_gets_the_real_namespace_from_importlib():
     importlib.reload(old)
 
     assert "forward_to" not in vars(legacy.parent_storage)
-
-
-# The forwarded root names cannot drift ##############################################
-
-
-def _globals_read_by(module: types.ModuleType) -> set[str]:
-    """Return the global names that the functions of ``module`` read at run time."""
-
-    def loaded(code: types.CodeType) -> set[str]:
-        names = {
-            instruction.argval
-            for instruction in dis.get_instructions(code)
-            if instruction.opname in {"LOAD_GLOBAL", "LOAD_NAME"}
-        }
-        for constant in code.co_consts:
-            if isinstance(constant, types.CodeType):
-                names |= loaded(constant)
-        return names
-
-    def functions(value: object) -> list[types.FunctionType]:
-        value = getattr(value, "__func__", value)
-        if isinstance(value, property):
-            value = [value.fget, value.fset, value.fdel]
-        if isinstance(value, list):
-            return [item for item in value if isinstance(item, types.FunctionType)]
-        return [value] if isinstance(value, types.FunctionType) else []
-
-    names: set[str] = set()
-    for value in vars(module).values():
-        members = vars(value).values() if isinstance(value, type) else [value]
-        for member in members:
-            for function in functions(member):
-                if function.__module__ == module.__name__:
-                    names |= loaded(function.__code__)
-    return names - set(dir(builtins))
-
-
-def test_forwarded_root_names_are_the_globals_the_legacy_classes_read():
-    forwarded = set(getattr(type(RsWaveform), "_forward_names"))  # noqa: B009
-
-    read_at_run_time = _globals_read_by(legacy_module) & set(vars(RsWaveform))
-
-    assert forwarded == read_at_run_time
-    assert forwarded  # the derivation finds something to compare
-
-
-def test_every_forwarded_root_name_exists_in_the_legacy_module():
-    forwarded = set(getattr(type(RsWaveform), "_forward_names"))  # noqa: B009
-
-    assert all(hasattr(legacy_module, name) for name in forwarded)
 
 
 def test_concurrent_writes_and_namespace_reads_do_not_fail():
