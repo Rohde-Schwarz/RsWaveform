@@ -153,13 +153,13 @@ def test_without_setter_write_raises_not_implemented(holder):
 
 
 @pytest.mark.parametrize("key", [True, False])
-def test_bool_key_read_raises_type_error_with_a_hint(holder, key):
-    with pytest.raises(TypeError, match="use an int"):
+def test_bool_key_read_raises_value_error_with_a_hint(holder, key):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         holder.value[key]
 
 
-def test_bool_key_write_raises_type_error_and_keeps_the_item(holder):
-    with pytest.raises(TypeError, match="use an int"):
+def test_bool_key_write_raises_value_error_and_keeps_the_item(holder):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         holder.value[True] = 99
     assert holder.items == [10, 20, 30]
 
@@ -217,15 +217,15 @@ def test_meta_slice_read_returns_list_of_storages(wv_multi):
     assert len(metas) == 2
 
 
-def test_data_bool_key_raises_type_error_with_a_hint(wv_multi):
-    with pytest.raises(TypeError, match="use an int"):
+def test_data_bool_key_raises_value_error_with_a_hint(wv_multi):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         wv_multi.data[True]
-    with pytest.raises(TypeError, match="use an int"):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         wv_multi.data[False]
 
 
-def test_meta_bool_key_raises_type_error_with_a_hint(wv_multi):
-    with pytest.raises(TypeError, match="use an int"):
+def test_meta_bool_key_raises_value_error_with_a_hint(wv_multi):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         wv_multi.meta[False]
 
 
@@ -297,18 +297,18 @@ def test_meta_setter_writes_selected_storage(wv_multi):
     assert wv_multi.meta[1].comment == "written through the proxy"
 
 
-def test_data_bool_setter_raises_type_error_and_keeps_the_storage(wv_multi):
+def test_data_bool_setter_raises_value_error_and_keeps_the_storage(wv_multi):
     before = wv_multi.data[1].copy()
     samples = np.full(8, 0.5 + 0.25j, dtype=np.complex64)
-    with pytest.raises(TypeError, match="use an int"):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         wv_multi.data[True] = samples
     assert np.array_equal(wv_multi.data[1], before)
 
 
-def test_meta_bool_setter_raises_type_error_and_keeps_the_meta(wv_multi):
+def test_meta_bool_setter_raises_value_error_and_keeps_the_meta(wv_multi):
     meta = copy.deepcopy(wv_multi.meta[0])
     meta.comment = "written with a bool key"
-    with pytest.raises(TypeError, match="use an int"):
+    with pytest.raises(ValueError, match="bool keys are removed.*use an int"):
         wv_multi.meta[False] = meta
     assert wv_multi.meta[0] is not meta
 

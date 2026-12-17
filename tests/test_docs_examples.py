@@ -350,7 +350,7 @@ def test_the_other_deprecations_are_removed_as_the_table_says(tmp_path):
         w.save(tmp_path / "scale.wv", scale=32768)
 
     wf = RsWaveform.legacy.RsWaveform(file=str(DATA / "dummy_mwv.wv"))
-    with pytest.raises(TypeError, match="use an int"):
+    with pytest.raises(ValueError, match="use an int"):
         wf.data[True]
 
     with pytest.raises(ModuleNotFoundError):
