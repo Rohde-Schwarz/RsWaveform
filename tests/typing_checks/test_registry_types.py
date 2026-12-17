@@ -74,6 +74,12 @@ def check_registration() -> None:
         encode=encode,
         read_meta=lambda source: {},  # ty: ignore[unknown-argument]
     )
+    registry.register_format(
+        name="keyword-name",  # ty: ignore[positional-only-parameter-as-kwarg]
+        accepted_types=(Waveform,),
+        decode=decode_segment,
+        encode=encode,
+    )
     registry.register_format(  # ty: ignore[missing-argument]
         "positional",
         (Waveform,),  # ty: ignore[too-many-positional-arguments]

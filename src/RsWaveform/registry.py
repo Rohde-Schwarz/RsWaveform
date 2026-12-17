@@ -28,6 +28,7 @@ _ModelObject = Waveform | MultiSegmentWaveform | MultiChannelWaveform
 
 def register_format(
     name: str,
+    /,
     *,
     accepted_types: tuple[type[_ModelObject], ...],
     decode: Callable[..., _ModelObject],
@@ -56,9 +57,10 @@ def register_format(
     ``"Samples"``. A registered format has no suffix.
 
     Args:
-        name: The format name, such as ``"samples"``. It is lowercase, is not blank
-            and has no leading or trailing whitespace. It must not be the name of a
-            built-in format (``"wv"``, ``"iqw"``, ``"iqtar"`` or ``"npz"``).
+        name: The format name, such as ``"samples"``; it is positional-only. It is
+            lowercase, is not blank and has no leading or trailing whitespace. It
+            must not be the name of a built-in format (``"wv"``, ``"iqw"``,
+            ``"iqtar"`` or ``"npz"``).
         accepted_types: A tuple of the model types that the format can hold:
             ``Waveform``, ``MultiSegmentWaveform``, ``MultiChannelWaveform`` or
             subclasses of them. It is not empty.

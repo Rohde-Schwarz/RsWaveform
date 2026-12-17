@@ -95,6 +95,19 @@ def test_the_registry_module_is_public_and_documented():
     assert registry.register_format.__doc__
 
 
+def test_the_name_is_positional_only():
+    parameters = inspect.signature(registry.register_format).parameters
+
+    assert parameters["name"].kind is inspect.Parameter.POSITIONAL_ONLY
+    with pytest.raises(TypeError, match="name"):
+        registry.register_format(
+            name=FORMAT,  # ty: ignore[positional-only-parameter-as-kwarg]
+            accepted_types=(Waveform,),
+            decode=_decode,
+            encode=_encode,
+        )
+
+
 def test_register_format_takes_the_format_by_keyword_except_its_name():
     parameters = inspect.signature(registry.register_format).parameters
 
@@ -354,7 +367,9 @@ def test_a_taken_name_raises_and_keeps_the_first_format(tmp_path, samples):
     original = _waveform()
     original.save(path, format=FORMAT)
 
-    with pytest.raises(ValueError, match="'samples' is already registered"):
+    with pytest.raises(
+        ValueError, match="'samples' is already registered.*replace=True"
+    ):
         _register_samples(decode=lambda source: Waveform(np.zeros(1), 1.0))
 
     loaded = RsWaveform.load(path, format=FORMAT, as_type=Waveform)
