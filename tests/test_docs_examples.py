@@ -339,8 +339,17 @@ def test_every_name_that_an_old_module_defines_is_in_the_table(module_name):
     assert not missing
 
 
+def test_a_write_many_with_wv_and_iqtar_targets_is_documented_as_split(tmp_path):
+    heading = "### A `write_many` call with wv and iq.tar targets"
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert heading in text
+    assert "split the batch" in text.split(heading)[1].lower()
+    assert "together raises `ValueError`" not in text
+    assert "These warn on use" not in text
+
+
 def test_the_other_deprecations_are_removed_as_the_table_says(tmp_path):
-    [table] = tables(MIGRATION, "Other deprecations that stay from 0.6")
+    [table] = tables(MIGRATION, "Other names that are removed in 1.0")
     listed = " ".join(row[0] for row in table[1:])
     for marker in ("`scale=`", "`bool`", "fake_jit", "`_extract_pairs`"):
         assert marker in listed

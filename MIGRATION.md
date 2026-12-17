@@ -642,9 +642,9 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
 | npz | ignored, with a `UserWarning` | nothing |
 
 - wv: `save(path, gain=0.5)` writes samples at half of full scale. `gain` must be in
-  (0, 1]. Passing `gain` and `scale` together raises `ValueError`. In 0.7 `scale`
-  emits a `DeprecationWarning`. 1.0 removes it: a wv save with `scale` raises
-  `TypeError`. There is no `gain` for `scale=32768`, because `gain` cannot exceed 1.
+  (0, 1]. In 0.7 `scale` emitted a `DeprecationWarning`. 1.0 removes it: a wv save with
+  `scale` always raises `TypeError`, whether or not `gain` is also given, and writes
+  nothing. There is no `gain` for `scale=32768`, because `gain` cannot exceed 1.
   A wv file gets no volts: the key `full_scale_volts` has no effect on a wv save.
 - iq.tar: the file stores a `ScalingFactor` in volts, and a load multiplies the stored
   samples by it, so `Waveform.iq` holds volts. `save(w)` writes `full_scale_volts`
@@ -830,11 +830,12 @@ name in `RsWaveform.legacy.rswaveform` instead.
 | `RsWaveform.save_interface.warn_gain_ignored` | `RsWaveform.legacy.save_interface.warn_gain_ignored` | |
 | `RsWaveform.save_interface.warn_gain_and_scale_ignored` | `RsWaveform.legacy.save_interface.warn_gain_and_scale_ignored` | |
 | `RsWaveform.utility.integer_indexedproperty.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
-### Other deprecations that stay from 0.6
+### Other names that are removed in 1.0
 
-These warn on use and are removed in 1.0.
+0.7 warned on use of these names. 1.0 removes them: each one now raises an error or
+fails to import.
 
-| Deprecated | Use instead |
+| Removed | Use instead |
 |---|---|
 | `scale=` of a wv save (`save`, `WvWriter`, `write_many`, `convert`) | `gain=`, or neither for full scale |
 | `IntegerIndexedProperty`, from the root or from `utility.integer_indexedproperty` | `IndexedAccessor` from `RsWaveform.legacy` |
@@ -945,6 +946,34 @@ print(loaded.meta["encryption_flag"], round(float(loaded.iq[0].real), 3))
 ```text
 True 0.5
 ```
+
+### A `write_many` call with wv and iq.tar targets
+
+A `write_many` call that has a wv target and an iq.tar target cannot pass an iq.tar
+`scale` any more. `scale` is removed for wv, so the call raises `TypeError` for the
+whole batch and writes no file. Split the batch into two calls, one per format. Use
+`gain` for the wv call and `scale` for the iq.tar call:
+
+```python
+import numpy as np
+from RsWaveform import Waveform, write_many
+
+w = Waveform(np.full(4, 0.5 + 0j, dtype=np.complex64), 1e6)
+
+try:
+    write_many([("a.wv", w), ("b.iq.tar", w)], scale=2.0)
+except TypeError as error:
+    print(error)
+
+write_many([("a.wv", w)], gain=0.5)
+write_many([("b.iq.tar", w)], scale=2.0)
+```
+
+```text
+scale is removed for wv files; use gain instead
+```
+
+A batch of both formats without `scale` still works.
 
 ## Checklist
 
