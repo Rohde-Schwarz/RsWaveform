@@ -5,8 +5,6 @@ error; an unused one is reported and fails the check. The calls sit in a functio
 pytest never runs, so importing this module registers nothing.
 """
 
-import typing
-
 import numpy as np
 from typing_extensions import assert_type
 
@@ -34,11 +32,6 @@ def encode(target: str, waveform: Waveform) -> None:
     """Write one segment."""
 
 
-def read_meta(source: str) -> dict[str, typing.Any]:
-    """Read the metadata of a file."""
-    return {}
-
-
 def check_registration() -> None:
     """Never called: ty checks the calls, pytest never runs them."""
     result = registry.register_format(
@@ -46,7 +39,6 @@ def check_registration() -> None:
         accepted_types=(Waveform,),
         decode=decode_segment,
         encode=encode,
-        read_meta=read_meta,
     )
     assert_type(result, None)
 
@@ -55,7 +47,6 @@ def check_registration() -> None:
         accepted_types=(Waveform, MultiSegmentWaveform, MultiChannelWaveform),
         decode=decode_channels,
         encode=lambda target, waveform: None,
-        read_meta=read_meta,
         replace=True,
     )
 
@@ -64,25 +55,28 @@ def check_registration() -> None:
         accepted_types=(int,),  # ty: ignore[invalid-argument-type]
         decode=decode_segment,
         encode=encode,
-        read_meta=read_meta,
     )
     registry.register_format(  # ty: ignore[missing-argument]
-        "missing-read-meta",
+        "missing-encode",
         accepted_types=(Waveform,),
         decode=decode_segment,
-        encode=encode,
     )
     registry.register_format(
         "wrong-decode",
         accepted_types=(Waveform,),
         decode=decode_text,  # ty: ignore[invalid-argument-type]
         encode=encode,
-        read_meta=read_meta,
+    )
+    registry.register_format(
+        "read-meta",
+        accepted_types=(Waveform,),
+        decode=decode_segment,
+        encode=encode,
+        read_meta=lambda source: {},  # ty: ignore[unknown-argument]
     )
     registry.register_format(  # ty: ignore[missing-argument]
         "positional",
         (Waveform,),  # ty: ignore[too-many-positional-arguments]
         decode=decode_segment,
         encode=encode,
-        read_meta=read_meta,
     )

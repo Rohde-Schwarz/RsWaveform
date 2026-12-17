@@ -1,11 +1,11 @@
 """Register a file format for ``load``, ``save`` and ``convert``.
 
-A format is a decoder, an encoder, a metadata reader and the model types that the
-format can hold. Register it once, for example at import time, with
-:func:`register_format`. Then its name is the ``format`` of ``RsWaveform.load`` and
-``RsWaveform.save``, and the ``source_format`` or ``target_format`` of
-``RsWaveform.convert``. These functions match the name in lowercase, so
-``format="Samples"`` selects the format registered as ``"samples"``.
+A format is a decoder, an encoder and the model types that the format can hold.
+Register it once, for example at import time, with :func:`register_format`. Then its
+name is the ``format`` of ``RsWaveform.load`` and ``RsWaveform.save``, and the
+``source_format`` or ``target_format`` of ``RsWaveform.convert``. These functions
+match the name in lowercase, so ``format="Samples"`` selects the format registered as
+``"samples"``.
 
 Registration is process-wide and cannot be undone through this module. A format is
 used by its name only: a suffix does not select a registered format. The built-in
@@ -32,7 +32,6 @@ def register_format(
     accepted_types: tuple[type[_ModelObject], ...],
     decode: Callable[..., _ModelObject],
     encode: Callable[..., None],
-    read_meta: Callable[..., Any],
     replace: bool = False,
 ) -> None:
     """Register a file format under ``name``.
@@ -52,9 +51,6 @@ def register_format(
     the options against ``encode`` before it writes anything, and writes a path
     atomically.
 
-    ``read_meta(source, **options)`` returns the metadata of a file without decoding
-    its samples. ``load``, ``save`` and ``convert`` do not call it.
-
     A registered name is matched in lowercase: ``load``, ``save`` and ``convert``
     select the format registered as ``"samples"`` for ``"samples"`` and for
     ``"Samples"``. A registered format has no suffix.
@@ -68,14 +64,13 @@ def register_format(
             subclasses of them. It is not empty.
         decode: The function that reads a file of the format.
         encode: The function that writes a model object to a file of the format.
-        read_meta: The function that reads the metadata of a file of the format.
         replace: Replace a format that was registered under the same name before.
             It does not make a built-in name available, and does nothing for a name
             that is not registered.
 
     Raises:
         TypeError: If ``name`` is not a string, ``accepted_types`` is not a tuple of
-            model types, or ``decode``, ``encode`` or ``read_meta`` is not callable.
+            model types, or ``decode`` or ``encode`` is not callable.
         ValueError: If ``name`` is blank, has an uppercase letter or has leading or
             trailing whitespace, if ``accepted_types`` is empty, if ``name`` is the
             name of a built-in format (also with ``replace=True``), or if the name is
@@ -88,10 +83,18 @@ def register_format(
             accepted_types=accepted_types,
             decode=decode,
             encode=encode,
-            read_meta=read_meta,
+            read_meta=_no_read_meta,
         ),
         replace=replace,
     )
+
+
+def _no_read_meta(source: object, **options: Any) -> Any:
+    """Stand in for the metadata reader that the private adapter requires.
+
+    Nothing calls it: ``load``, ``save`` and ``convert`` do not read the metadata alone.
+    """
+    raise NotImplementedError("a registered format has no metadata reader")
 
 
 def _check_name(name: object) -> None:

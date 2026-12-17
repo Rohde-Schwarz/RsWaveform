@@ -41,18 +41,11 @@ def _encode(target: str, waveform: Waveform) -> None:
         file.write("\n".join(lines) + "\n")
 
 
-def _read_meta(source: str) -> dict[str, Any]:
-    with open(source, encoding="utf-8") as file:
-        header = file.readline()
-    return {"clock": float(header.removeprefix("clock "))}
-
-
 def _register_samples(**overrides: Any) -> None:
     arguments: dict[str, Any] = {
         "accepted_types": (Waveform,),
         "decode": _decode,
         "encode": _encode,
-        "read_meta": _read_meta,
     }
     arguments.update(overrides)
     registry.register_format(FORMAT, **arguments)
@@ -110,12 +103,25 @@ def test_register_format_takes_the_format_by_keyword_except_its_name():
         "accepted_types",
         "decode",
         "encode",
-        "read_meta",
         "replace",
     ]
     assert parameters["replace"].default is False
     for name in list(parameters)[1:]:
         assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY, name
+
+
+def test_read_meta_is_not_a_parameter_of_register_format(formats):
+    with pytest.raises(TypeError, match="read_meta"):
+        _register_samples(read_meta=lambda source: {})
+
+    assert FORMAT not in _registry.adapter_names()
+
+
+def test_a_registered_format_has_no_metadata_reader(samples):
+    adapter = _registry.get_adapter(FORMAT)
+
+    with pytest.raises(NotImplementedError, match="no metadata reader"):
+        adapter.read_meta("tone.samples")
 
 
 def test_the_private_adapter_and_its_lookup_are_not_public():
@@ -281,7 +287,6 @@ def test_convert_clock_applies_to_every_part_of_a_collection(tmp_path, formats):
         accepted_types=(MultiSegmentWaveform,),
         decode=decode,
         encode=encode,
-        read_meta=_read_meta,
     )
     source = tmp_path / "in.bin"
     source.write_bytes(b"")
@@ -385,7 +390,6 @@ def test_a_built_in_name_cannot_be_registered_even_with_replace(
             accepted_types=(Waveform,),
             decode=lambda source: Waveform(np.zeros(2, dtype=np.complex64), 7.0),
             encode=_encode,
-            read_meta=_read_meta,
             replace=replace,
         )
 
@@ -409,7 +413,6 @@ def test_a_built_in_name_in_another_letter_case_is_refused_and_not_selected(
             accepted_types=(Waveform,),
             decode=lambda source: Waveform(np.zeros(2, dtype=np.complex64), 7.0),
             encode=_encode,
-            read_meta=_read_meta,
             replace=replace,
         )
 
@@ -428,12 +431,11 @@ def test_replace_does_not_make_a_missing_name_an_error(formats):
     [
         ({"decode": "not callable"}, TypeError, "decode must be callable"),
         ({"encode": None}, TypeError, "encode must be callable"),
-        ({"read_meta": 3}, TypeError, "read_meta must be callable"),
         ({"accepted_types": ()}, ValueError, "accepted_types must not be empty"),
         ({"accepted_types": (int,)}, TypeError, "accepted_types must hold model types"),
         ({"accepted_types": Waveform}, TypeError, "accepted_types must be"),
     ],
-    ids=["decode", "encode", "read_meta", "empty", "not-model", "bare-class"],
+    ids=["decode", "encode", "empty", "not-model", "bare-class"],
 )
 def test_an_invalid_format_is_refused_and_not_registered(
     formats, arguments, error, message
@@ -452,7 +454,6 @@ def test_a_blank_or_padded_name_is_refused(formats, name):
             accepted_types=(Waveform,),
             decode=_decode,
             encode=_encode,
-            read_meta=_read_meta,
         )
 
     assert _registry.adapter_names() == formats
@@ -466,7 +467,6 @@ def test_a_name_with_an_uppercase_letter_is_refused_with_a_hint(formats, name):
             accepted_types=(Waveform,),
             decode=_decode,
             encode=_encode,
-            read_meta=_read_meta,
         )
 
     assert repr(name) in str(caught.value)
@@ -480,7 +480,6 @@ def test_a_padded_name_is_refused_with_the_lowercase_hint(formats):
             accepted_types=(Waveform,),
             decode=_decode,
             encode=_encode,
-            read_meta=_read_meta,
         )
 
 

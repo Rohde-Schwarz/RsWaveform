@@ -260,7 +260,7 @@ Binary payload tags are decoded by codecs registered in the `rswaveform.codecs` 
 
 ### Register a file format
 
-`RsWaveform.registry.register_format` adds a file format. `load`, `save` and `convert` then use its name: `format=` for `load` and `save`, and `source_format=` or `target_format=` for `convert`. A format is a decoder, an encoder, a metadata reader and the model types it can hold. A registered format has no suffix, so pass its name. The name is lowercase without surrounding whitespace, and `load`, `save` and `convert` match it in lowercase. A built-in name (`wv`, `iqw`, `iqtar`, `npz`) cannot be registered or replaced, and a name that is already registered raises `ValueError` unless you pass `replace=True`. `read_many` and `write_many` support the built-in formats only in 1.0 and raise `ValueError` for a registered name. The registration lasts for the process.
+`RsWaveform.registry.register_format` adds a file format. `load`, `save` and `convert` then use its name: `format=` for `load` and `save`, and `source_format=` or `target_format=` for `convert`. A format is a decoder, an encoder and the model types it can hold. A registered format has no suffix, so pass its name. The name is lowercase without surrounding whitespace, and `load`, `save` and `convert` match it in lowercase. A built-in name (`wv`, `iqw`, `iqtar`, `npz`) cannot be registered or replaced, and a name that is already registered raises `ValueError` unless you pass `replace=True`. `read_many` and `write_many` support the built-in formats only in 1.0 and raise `ValueError` for a registered name. The registration lasts for the process.
 
 The example registers a text format: a `clock` line and one `real imag` line per sample.
 
@@ -284,17 +284,11 @@ def write_samples(path, waveform):
             file.write(f"{float(value.real)!r} {float(value.imag)!r}\n")
 
 
-def read_samples_meta(path):
-    with open(path, encoding="utf-8") as file:
-        return {"clock": float(file.readline().removeprefix("clock "))}
-
-
 registry.register_format(
     "samples",
     accepted_types=(Waveform,),
     decode=read_samples,
     encode=write_samples,
-    read_meta=read_samples_meta,
 )
 
 tone = Waveform(np.full(4, 0.5, dtype=np.complex64), 1e6)
