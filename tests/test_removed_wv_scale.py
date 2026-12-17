@@ -10,8 +10,11 @@ import pytest
 import RsWaveform
 from RsWaveform import Waveform, WvWriter, convert, write_many
 from RsWaveform.legacy import RsWaveform as LegacyWaveform
+from RsWaveform.legacy.parent_storage import ParentStorage
+from RsWaveform.wv import Save
 
 SAMPLES = np.array([1, -1, 0.5 - 0.5j, 0], dtype=np.complex64)
+HINT = r"(?s)(?=.*scale)(?=.*gain)"
 
 
 def _legacy_wv() -> LegacyWaveform:
@@ -51,6 +54,36 @@ def _convert(path: Path) -> None:
 )
 def test_the_wv_scale_keyword_raises_type_error_on_every_path(tmp_path, save):
     path = tmp_path / "out.wv"
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=HINT):
         save(path)
     assert not path.exists()
+
+
+def _datas() -> ParentStorage:
+    return _legacy_wv()._parent_storage
+
+
+def test_wv_save_scale_given_by_position_raises_type_error(tmp_path):
+    path = tmp_path / "out.wv"
+    with pytest.raises(TypeError, match=HINT):
+        Save().save(str(path), _datas(), 32768)
+    assert not path.exists()
+
+
+def test_wv_save_scale_given_by_keyword_raises_type_error(tmp_path):
+    path = tmp_path / "out.wv"
+    with pytest.raises(TypeError, match=HINT):
+        Save().save(str(path), _datas(), scale=32768)
+    assert not path.exists()
+
+
+def test_wv_save_without_scale_still_writes(tmp_path):
+    path = tmp_path / "out.wv"
+    Save().save(str(path), _datas())
+    assert path.stat().st_size > 0
+
+
+def test_wv_save_keeps_rounding_and_gain_keyword_only(tmp_path):
+    path = tmp_path / "out.wv"
+    with pytest.raises(TypeError):
+        Save().save(str(path), _datas(), None, "half_even")  # ty: ignore[too-many-positional-arguments]
