@@ -356,8 +356,9 @@ def test_the_other_deprecations_are_removed_as_the_table_says(tmp_path):
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("RsWaveform.utility.fake_jit")
 
+    removed_helper = "_extract_pairs"
     with pytest.raises(AttributeError):
-        RsWaveform.wv.Load._extract_pairs(b"\x00\x00\x00\x00")
+        getattr(RsWaveform.wv.Load, removed_helper)
 
 
 @pytest.mark.parametrize(

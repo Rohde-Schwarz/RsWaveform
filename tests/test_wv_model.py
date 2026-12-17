@@ -28,7 +28,7 @@ from RsWaveform.errors import (
     WvParseError,
     WvSpecWarning,
 )
-from RsWaveform.formats.int16_iq import encode_int16_iq
+from RsWaveform.formats.int16_iq import Rounding, encode_int16_iq
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
@@ -625,7 +625,7 @@ def test_encode_rounding_modes_decide_the_ties():
     # A factor of 2 maps 0.25 to the tie 0.5 and -0.25 to -0.5
     samples = np.array([0.25 - 0.25j], dtype=np.complex64)
 
-    def codes(rounding: str) -> list[int]:
+    def codes(rounding: Rounding) -> list[int]:
         return encode_int16_iq(samples, 2, rounding).ravel().tolist()
 
     assert codes("half_away") == [1, -1]
