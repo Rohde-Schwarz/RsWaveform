@@ -14,11 +14,21 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   `LoadInterface`, `SaveInterface`, `IndexedAccessor`, `IntegerIndexedProperty`, and the
   constants `META_WV_DEFAULTS`, `META_IQTAR_DEFAULTS` and `_KNOWN_META_KEYS`. Reading one
   as an attribute raises `AttributeError`, and `from RsWaveform import ...` raises
-  `ImportError`. Both name the replacement in `RsWaveform.legacy`.
+  `ImportError`. Both name the replacement in `RsWaveform.legacy`. Except for
+  `RsWaveform`, `Iqw` and `IqTar`, which pickles of 0.6.0 name at the package root, the
+  names are not bound any more: `hasattr` is false and `getattr` with a default returns
+  the default. `RsWaveform.IntegerIndexedProperty` is not kept at the root; its hint
+  points to `RsWaveform.legacy.IndexedAccessor`.
 - **Breaking change:** The old module paths `RsWaveform.storage`, `parent_storage`,
-  `load_interface`, `save_interface`, `meta` and `utility.integer_indexedproperty` raise
-  on the same reads of their names. Use the same name from `RsWaveform.legacy`. Importing
-  these modules, and loading 0.6.0 and 0.7 pickles, stays silent.
+  `load_interface`, `save_interface`, `meta` and `utility.integer_indexedproperty` no
+  longer give the removed names. Reading a name from these modules raises
+  `AttributeError`; importing them stays silent, and `from ... import *` binds nothing.
+  Use the same name from `RsWaveform.legacy`. Old (0.6.0) pickles still load silently.
+- **Breaking change:** Writes to the package root no longer reach the legacy classes.
+  In 0.6.0 and 0.7, assigning `RsWaveform.ParentStorage` (and `LoadInterface`,
+  `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings`) changed what the legacy classes
+  used. Assign the name in `RsWaveform.legacy.rswaveform` instead.
+- Type checkers reject the removed names at the package root and in the old modules.
 
 ## [0.7.0] - 2026-12-15
 

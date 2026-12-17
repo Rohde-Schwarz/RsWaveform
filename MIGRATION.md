@@ -798,9 +798,14 @@ is what to use in new code, where the model has an equivalent.
 `IntegerIndexedProperty` in `RsWaveform.legacy` still warns on each creation.
 
 The old modules are aliases of the modules in `RsWaveform.legacy`. Importing them is
-silent. Reading a removed name from them raises. A name of an old module that is not
-listed below follows the same rule: `RsWaveform.<module>.<name>` becomes
-`RsWaveform.legacy.<module>.<name>`.
+silent. Reading a name from them raises `AttributeError`, and `from <module> import *`
+binds nothing. A name of an old module that is not listed below follows the same rule:
+`RsWaveform.<module>.<name>` becomes `RsWaveform.legacy.<module>.<name>`.
+
+Assigning to a root name no longer reaches the legacy classes. In 0.7,
+`RsWaveform.ParentStorage = ...` (and the same for `LoadInterface`, `SaveInterface`,
+`_KNOWN_META_KEYS`, `io` and `warnings`) changed what the legacy classes used. Assign the
+name in `RsWaveform.legacy.rswaveform` instead.
 
 | Old name | Replacement | New code |
 |---|---|---|
