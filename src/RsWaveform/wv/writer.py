@@ -16,6 +16,7 @@ from ..formats.int16_iq import (
     collect_clipping,
     encode_int16_iq,
     gain_level_shift_db,
+    reject_wv_scale,
     resolve_wv_scale,
 )
 from ..legacy.parent_storage import ParentStorage
@@ -81,7 +82,7 @@ class WvWriter:
         `gain` follows :meth:`RsWaveform.wv.Save.save`.
         """
         if "scale" in meta:  # removed in 1.0; without this check it would be metadata
-            raise TypeError("WvWriter has no scale argument; use gain instead")
+            reject_wv_scale(meta.pop("scale"))
         if not meta.get("clock"):
             raise ValueError("Clock is a mandatory parameter!")
         code = resolve_wv_scale(gain)

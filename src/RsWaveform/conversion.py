@@ -6,6 +6,7 @@ import typing
 from pathlib import Path
 
 from . import iqtar, iqw, npz, wv
+from .formats.int16_iq import reject_wv_scale
 from .legacy.parent_storage import ParentStorage
 from .utility.file_handling import StagedFile
 from .utility.save_notices import deferred_notices
@@ -72,16 +73,17 @@ def convert(
     for name in (src_name, dst_name):
         if name not in _FORMATS:
             raise ValueError(f"unknown format {name!r}")
+    # Refuse a wv scale before the source is read, so that no work is done for it.
+    options = dict(save_options or {})
+    scale = options.pop("scale", None)
+    if dst_name == "wv":
+        reject_wv_scale(scale)
+    scale_option = {} if scale is None else {"scale": scale}
     loader = _FORMATS[src_name][0]()
     saver = _FORMATS[dst_name][1]()
     storage: ParentStorage = loader.load(str(source), **dict(load_options or {}))
     for item in storage.storages:
         item.meta.update(meta)
-    options = dict(save_options or {})
-    scale = options.pop("scale", None)
-    if dst_name == "wv" and scale is not None:
-        raise TypeError("scale is removed for wv files; use gain instead")
-    scale_option = {} if scale is None else {"scale": scale}
 
     def write(staged: Path) -> None:
         if dst_name == "npz":

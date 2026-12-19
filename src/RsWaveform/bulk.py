@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from .errors import ReadManyError, WriteManyError
-from .formats.int16_iq import gain_level_shift_db, resolve_wv_scale
+from .formats.int16_iq import gain_level_shift_db, reject_wv_scale, resolve_wv_scale
 from .iqw.save import check_single_segment
 from .legacy.parent_storage import ParentStorage
 from .legacy.save_interface import warn_gain_and_scale_ignored, warn_gain_ignored
@@ -478,8 +478,8 @@ def _write_options(
     rounding: str,
 ) -> _WriteOptions:
     """Validate the options for the formats of one call and warn about ignored ones."""
-    if "wv" in names and scale is not None:
-        raise TypeError("scale is removed for wv files; use gain instead")
+    if "wv" in names:
+        reject_wv_scale(scale)
     code = resolve_wv_scale(gain) if "wv" in names else 1.0
     full_scale = 1.0 if scale is None else float(scale)
     if "iqtar" in names and not (math.isfinite(full_scale) and full_scale > 0):
