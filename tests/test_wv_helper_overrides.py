@@ -310,13 +310,13 @@ class ShortDecode(wv.Load):
 
 
 class PassChunk(wv.Load):
-    def _decode_chunk(self, raw, tags, samples):
-        return super()._decode_chunk(raw, tags, samples)
+    def _decode_chunk(self, raw, tags):
+        return super()._decode_chunk(raw, tags)
 
 
 class ShortChunk(wv.Load):
-    def _decode_chunk(self, raw, tags, samples):
-        return super()._decode_chunk(raw, tags, samples)[:3]
+    def _decode_chunk(self, raw, tags):
+        return super()._decode_chunk(raw, tags)[:3]
 
 
 def test_decode_waveform_accepts_a_super_call():
