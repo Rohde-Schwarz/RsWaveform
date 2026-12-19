@@ -40,9 +40,7 @@ def _format_key(name: typing.Any, registered: frozenset[str]) -> typing.Any:
     A built-in or registered name is matched in lowercase, as ``load`` and ``save``
     match it. Any other name is returned unchanged, so the caller reports it as given.
     """
-    if not isinstance(name, str):
-        return name
-    lowered = name.lower()
+    lowered = name.lower() if isinstance(name, str) else name
     if lowered in _FORMATS or lowered in registered:
         return lowered
     return name
