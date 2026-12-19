@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+
 import pytest
 
 import RsWaveform
@@ -14,3 +16,9 @@ def test_integer_indexed_property_is_removed_and_indexed_accessor_remains():
     with pytest.raises(AttributeError):
         _ = RsWaveform.IntegerIndexedProperty
     assert "IntegerIndexedProperty" not in dir(RsWaveform)
+
+
+def test_the_legacy_module_and_its_export_are_gone():
+    # The frozen legacy package drops the name, as 0.7 announced for 1.0.
+    assert importlib.util.find_spec("RsWaveform.legacy.integer_indexedproperty") is None
+    assert "IntegerIndexedProperty" not in legacy.__all__

@@ -44,7 +44,8 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   `wv.Load.load_in_chunks` no longer calls an `_extract_iq_chunks` override.
 - **Breaking change:** The alias `IntegerIndexedProperty` is removed, from the package
   root, from `RsWaveform.legacy` and from `RsWaveform.utility.integer_indexedproperty`.
-  Use `RsWaveform.legacy.IndexedAccessor` instead.
+  This is an exception to the frozen `RsWaveform.legacy` package: 0.7 announced the
+  removal for 1.0. Use `RsWaveform.legacy.IndexedAccessor` instead.
 - **Breaking change:** The `write_many` of the `wv` package is removed. Use
   `RsWaveform.write_many` with `target_format="wv"` for files of any suffix.
 
