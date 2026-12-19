@@ -37,6 +37,19 @@ def _adapter() -> ModuleType:
 class Load(LoadInterface):
     """Load class for generic waveform."""
 
+    def __init_subclass__(cls, **kwargs: typing.Any) -> None:
+        """Refuse a subclass that overrides the 0.5 chunk hook, which 1.0 removed.
+
+        ``load_in_chunks`` would ignore such an override without a sign, so the class
+        is rejected when it is defined, with the replacement.
+        """
+        super().__init_subclass__(**kwargs)
+        if hasattr(cls, "_extract_iq_chunks"):
+            raise TypeError(
+                f"{cls.__qualname__} overrides _extract_iq_chunks, which was removed "
+                "in 1.0; override _extract_iq for a payload hook, or use a codec"
+            )
+
     def load(
         self,
         file: str | typing.IO | Path,

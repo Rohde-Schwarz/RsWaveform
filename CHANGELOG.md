@@ -40,8 +40,9 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   used). The 0.5.x helpers `wv.Load._extract_pairs`, `_fix_to_double`,
   `_extract_iq_chunks`, `_read_chunks`, `_create_regex_pattern`,
   `_get_regex_mwv_comment_tokens`, `_create_regex_mwv_comment_pattern` and
-  `_extract_mwv_comments` are removed. Override `_extract_iq` for a payload hook;
-  `wv.Load.load_in_chunks` no longer calls an `_extract_iq_chunks` override.
+  `_extract_mwv_comments` are removed. Override `_extract_iq` for a payload hook. A
+  subclass of `wv.Load` that still defines `_extract_iq_chunks` raises `TypeError`
+  when the class is created.
 - **Breaking change:** The alias `IntegerIndexedProperty` is removed, from the package
   root, from `RsWaveform.legacy` and from `RsWaveform.utility.integer_indexedproperty`.
   This is an exception to the frozen `RsWaveform.legacy` package: 0.7 announced the

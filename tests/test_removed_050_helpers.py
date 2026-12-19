@@ -24,3 +24,23 @@ REMOVED_HELPERS = [
 def test_the_050_helpers_of_wv_load_and_fake_jit_are_removed(name):
     assert not hasattr(wv.Load, name)
     assert importlib.util.find_spec("RsWaveform.utility.fake_jit") is None
+
+
+def test_a_subclass_that_overrides_extract_iq_chunks_raises_type_error():
+    # The 0.5 hook would be silently ignored by load_in_chunks, so the class is refused.
+    with pytest.raises(TypeError, match=r"_extract_iq_chunks.*removed in 1\.0") as info:
+
+        class OldLoader(wv.Load):
+            def _extract_iq_chunks(self, *args, **kwargs):
+                return None
+
+    assert "_extract_iq" in str(info.value)
+
+
+def test_a_subclass_that_overrides_extract_iq_is_still_accepted():
+    class PayloadLoader(wv.Load):
+        @staticmethod
+        def _extract_iq(tags, dtype=None):
+            return wv.Load._extract_iq(tags, dtype)
+
+    assert issubclass(PayloadLoader, wv.Load)
