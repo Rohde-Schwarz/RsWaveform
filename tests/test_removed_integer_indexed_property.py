@@ -14,7 +14,7 @@ def test_integer_indexed_property_is_removed_and_indexed_accessor_remains():
     assert not hasattr(legacy, "IntegerIndexedProperty")
     assert legacy.IndexedAccessor is not None
     with pytest.raises(AttributeError):
-        _ = RsWaveform.IntegerIndexedProperty
+        _ = RsWaveform.IntegerIndexedProperty  # ty: ignore[missing-attribute]
     assert "IntegerIndexedProperty" not in dir(RsWaveform)
 
 
