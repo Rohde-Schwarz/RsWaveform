@@ -13,7 +13,7 @@ class IndexedAccessor(typing.Generic[_T]):
     """Descriptor that gives a class attribute list-like item access.
 
     The decorated function reads one item: ``getter(obj, index)``. Add
-    ``@<name>.setter`` for ``setter(obj, index, value)`` and     ``@<name>.length``
+    ``@<name>.setter`` for ``setter(obj, index, value)`` and ``@<name>.length``
     for ``length(obj)``. Without a length, ``len()`` raises ``TypeError`` and
     integer keys are passed to the getter unchecked.
 

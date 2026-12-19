@@ -831,6 +831,7 @@ name in `RsWaveform.legacy.rswaveform` instead.
 | `RsWaveform.save_interface.warn_gain_ignored` | `RsWaveform.legacy.save_interface.warn_gain_ignored` | |
 | `RsWaveform.save_interface.warn_gain_and_scale_ignored` | `RsWaveform.legacy.save_interface.warn_gain_and_scale_ignored` | |
 | `RsWaveform.utility.integer_indexedproperty.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
+
 ### Other names that are removed in 1.0
 
 0.7 warned on use of these names. 1.0 removes them: each one now raises an error or
