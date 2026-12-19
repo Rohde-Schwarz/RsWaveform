@@ -21,8 +21,11 @@ REMOVED_HELPERS = [
 
 
 @pytest.mark.parametrize("name", REMOVED_HELPERS)
-def test_the_050_helpers_of_wv_load_and_fake_jit_are_removed(name):
+def test_the_050_helpers_of_wv_load_are_removed(name):
     assert not hasattr(wv.Load, name)
+
+
+def test_the_fake_jit_module_is_removed():
     assert importlib.util.find_spec("RsWaveform.utility.fake_jit") is None
 
 
