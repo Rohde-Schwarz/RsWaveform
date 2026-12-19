@@ -32,7 +32,8 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 - **Breaking change:** The `scale` keyword of wv saves (`save`, `WvWriter`,
   `write_many` and `convert`) is removed and raises `TypeError`. Use `gain` in
   (0, 1], or omit it for full scale. A `write_many` call with a wv target and an iq.tar
-  target can no longer pass an iq.tar `scale`; split it into one call per format.
+  target can no longer pass an iq.tar `scale`; split it into one call per format. The
+  0.5.x byte reproduction (`scale=32768` with `rounding="half_even"`) has no public path.
 - **Breaking change:** A `bool` index of `wf.data` and `wf.meta` (for example
   `wf.data[True]`) is removed and raises `ValueError`, like any other key that is not
   an `int`. Use an `int` index, such as `1` for `True`.
