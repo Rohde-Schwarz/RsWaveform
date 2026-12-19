@@ -478,10 +478,12 @@ def test_a_multi_segment_waveform_is_not_accepted_where_only_waveform_is():
 # --------------------------------------------------------------------------- #
 
 
-def test_the_registry_is_not_part_of_the_public_api():
-    assert not hasattr(RsWaveform, "registry")
+def test_the_private_adapter_is_not_part_of_the_public_api():
+    # The public module RsWaveform.registry exposes register_format only; see
+    # tests/test_public_registry.py.
     assert not hasattr(RsWaveform, "FormatAdapter")
     assert "FormatAdapter" not in RsWaveform.__all__
+    assert not hasattr(RsWaveform.registry, "FormatAdapter")
 
 
 def test_registering_an_adapter_leaves_the_convert_formats_unchanged():

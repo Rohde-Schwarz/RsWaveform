@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import typing
 from pathlib import Path
 
@@ -18,6 +19,31 @@ _FORMATS = {
     "npz": (npz.Load, npz.Save),
 }
 _SUFFIXES = {".iq.tar": "iqtar", ".wv": "wv", ".iqw": "iqw", ".npz": "npz"}
+
+
+def _registered_names() -> frozenset[str]:
+    """Return the names of the formats of the registry, without importing it.
+
+    The root package keeps the typed model out of its eager import, and the registry
+    imports it. A format can be registered only after the registry module is imported,
+    so a process that has not imported it has no registered format, and the module is
+    not imported here. This keeps a conversion between built-in formats free of the
+    typed model.
+    """
+    registry = sys.modules.get(f"{__package__}._registry")
+    return frozenset(registry.adapter_names()) if registry else frozenset()
+
+
+def _format_key(name: typing.Any, registered: frozenset[str]) -> typing.Any:
+    """Return ``name`` as the key of the built-in table or of the registry.
+
+    A built-in or registered name is matched in lowercase, as ``load`` and ``save``
+    match it. Any other name is returned unchanged, so the caller reports it as given.
+    """
+    lowered = name.lower() if isinstance(name, str) else name
+    if lowered in _FORMATS or lowered in registered:
+        return lowered
+    return name
 
 
 def detect_format(path: str | Path) -> str:
@@ -48,8 +74,10 @@ def convert(
     Args:
         source: Input file.
         target: Output file.
-        source_format: ``wv``, ``iqw``, ``iqtar`` or ``npz``; inferred from the
-            suffix if omitted.
+        source_format: ``wv``, ``iqw``, ``iqtar`` or ``npz``, or a name registered
+            with ``RsWaveform.registry.register_format``; inferred from the suffix if
+            omitted. Names are matched in lowercase, so ``"WV"`` is ``"wv"``. A
+            registered format has no suffix, so pass its name here.
         target_format: Like ``source_format`` for the output.
         load_options: Keyword options for the loader (for example ``strict``).
         save_options: Keyword options for the saver (for example ``gain`` for wv;
@@ -67,11 +95,17 @@ def convert(
             (``KeyboardInterrupt`` or any other exception), the staging directory is
             removed before the exception leaves the call.
     """
-    src_name = source_format or detect_format(source)
-    dst_name = target_format or detect_format(target)
+    registered = _registered_names()
+    src_name = _format_key(source_format or detect_format(source), registered)
+    dst_name = _format_key(target_format or detect_format(target), registered)
     for name in (src_name, dst_name):
-        if name not in _FORMATS:
+        if name not in _FORMATS and name not in registered:
             raise ValueError(f"unknown format {name!r}")
+    if src_name in registered or dst_name in registered:
+        _convert_with_registry(
+            source, target, src_name, dst_name, load_options, save_options, meta
+        )
+        return
     loader = _FORMATS[src_name][0]()
     saver = _FORMATS[dst_name][1]()
     storage: ParentStorage = loader.load(str(source), **dict(load_options or {}))
@@ -89,16 +123,65 @@ def convert(
         else:
             saver.save(str(staged), storage, *args, **options)
 
+    _write_and_commit(target, write)
+
+
+@transparent
+def _write_and_commit(target: str | Path, write: typing.Callable[[Path], None]) -> None:
+    """Stage ``write`` for ``target``, then commit it and emit the notices of the save.
+
+    The saver only noted what it clipped or dropped; the warnings point at the caller
+    of ``convert`` (or of its shortcut). They come before the target is touched, so a
+    filter that turns a warning into an error leaves it unchanged.
+    """
     with deferred_notices() as notices:
         staged = StagedFile(Path(target), write)
-    # The saver only noted what it clipped or dropped; the warnings point at the
-    # caller of ``convert`` (or of its shortcut). They come before the target is
-    # touched, so a filter that turns a warning into an error leaves it unchanged.
     try:
         notices.emit(logical_stacklevel(3, skip=1))
         staged.commit()
     finally:
         staged.discard()
+
+
+@transparent
+def _convert_with_registry(
+    source: str | Path,
+    target: str | Path,
+    src_name: str,
+    dst_name: str,
+    load_options: typing.Mapping[str, typing.Any] | None,
+    save_options: typing.Mapping[str, typing.Any] | None,
+    meta: typing.Mapping[str, typing.Any],
+) -> None:
+    """Convert through the typed API, for a format that the registry holds.
+
+    The source is read by its adapter and the target is encoded by its adapter, as
+    ``save`` does, but the notices of the encoder are held here and emitted with the
+    frame count of :func:`convert`, so they point at the caller of ``convert``.
+
+    The ``clock`` of ``meta`` is the field ``clock`` of every part, as the typed model
+    keeps the sample rate there and not in the metadata; the other keys update the
+    metadata of every part.
+    """
+    from . import _io  # lazy: the typed API imports the format adapters
+    from .model.waveform import _check_clock  # lazy: the same reason
+
+    keys = dict(meta)
+    sets_clock = "clock" in keys
+    clock = keys.pop("clock", None)
+    if sets_clock:
+        _check_clock(clock)
+    waveform = _io.load(source, format=src_name, **dict(load_options or {}))
+    for part in waveform.parts:
+        part.meta.update(keys)
+        if sets_clock:
+            part.clock = clock
+    options = dict(save_options or {})
+
+    def write(staged: Path) -> None:
+        _io.encode_staged(waveform, staged, dst_name, **options)
+
+    _write_and_commit(target, write)
 
 
 def _shortcut(source_format: str, target_format: str) -> typing.Callable[..., None]:

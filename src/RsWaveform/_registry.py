@@ -160,7 +160,10 @@ def register_adapter(adapter: FormatAdapter, *, replace: bool = False) -> None:
         )
     with _LOCK:
         if adapter.name in _ADAPTERS and not replace:
-            raise ValueError(f"format {adapter.name!r} is already registered")
+            raise ValueError(
+                f"format {adapter.name!r} is already registered; "
+                "pass replace=True to replace it"
+            )
         _ADAPTERS[adapter.name] = adapter
 
 

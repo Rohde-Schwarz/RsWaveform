@@ -7,6 +7,11 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 
 ## [Unreleased]
 
+### Added
+
+- Add `RsWaveform.registry.register_format` to register your own file format, so
+  that `load`, `save` and `convert` can read and write it by name.
+
 ## [0.7.0] - 2026-12-15
 
 RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new

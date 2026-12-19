@@ -147,6 +147,9 @@ def write_many(
     precision of the stored samples. The
     deprecated wv ``scale`` warns once for the call, whatever the number of items.
 
+    The bulk functions support the built-in formats only in 1.0: a format registered
+    with ``RsWaveform.registry`` is refused with ``ValueError``.
+
     Args:
         items: Iterable of ``(path, item)`` pairs, or a mapping from path to item.
         workers: Number of threads, at least 1. Threads can overlap the writes;
@@ -206,14 +209,16 @@ def write_many(
             cannot hold the model type of its item (the message names the target,
             the format and the types it holds). Nothing is written in this case.
         ValueError: ``workers`` is below 1, ``target_format`` or a suffix is unknown,
-            a pair is not ``(path, item)``, an item is neither a ``WaveformItem``,
-            a waveform instance nor a model object (or has unknown or missing
-            keys), two items name
-            the same path, ``gain`` (wv) is outside (0, 1] or given with ``scale``,
-            ``scale`` for an iq.tar target is not positive and finite, or an iqw
-            target gets a waveform with more than one segment. These cases are
-            checked before the first file is written, so nothing is written in them.
-            Errors found while writing a file are reported as ``WriteManyError``.
+            ``target_format`` names a format registered with
+            ``RsWaveform.registry`` (the bulk functions support the built-in formats
+            only in 1.0), a pair is not ``(path, item)``, an item is neither a
+            ``WaveformItem``, a waveform instance nor a model object (or has
+            unknown or missing keys), two items name the same path, ``gain`` (wv) is
+            outside (0, 1] or given with ``scale``, ``scale`` for an iq.tar target is
+            not positive and finite, or an iqw target gets a waveform with more than
+            one segment. These cases are checked before the first file is written,
+            so nothing is written in them. Errors found while writing a file are
+            reported as ``WriteManyError``.
         WriteManyError: One or more items could not be written. Every item is still
             processed and the successful files stay written. A failed target gets no
             partial file and keeps the content it had before, if any. ``errors``
@@ -336,6 +341,9 @@ def read_many(
     :class:`ParentStorage`, as in 0.6. With ``as_type`` (also ``None``) each file is
     read by :func:`RsWaveform.load` and the result is a list of model objects.
 
+    The bulk functions support the built-in formats only in 1.0: a format registered
+    with ``RsWaveform.registry`` is refused with ``ValueError``.
+
     Args:
         paths: Files to load. The format of each comes from its suffix, or from
             ``target_format``.
@@ -377,8 +385,10 @@ def read_many(
             ``None``, the format of a file cannot hold it, or a load option is not
             known to the format of a file. The message names the file or the format.
         ValueError: ``workers`` is below 1 or ``target_format`` or a suffix is
-            unknown, or (with ``as_type``) the value of a load option is invalid.
-            Nothing is read in these cases.
+            unknown, ``target_format`` names a format registered with
+            ``RsWaveform.registry`` (the bulk functions support the built-in formats
+            only in 1.0), or (with ``as_type``) the value of a load option is
+            invalid. Nothing is read in these cases.
         ReadManyError: One or more files could not be read. Every file is still
             processed. ``errors`` lists ``(index, path, exception)`` for each failure,
             and ``results`` holds the loaded objects with ``None`` at each failed
@@ -737,16 +747,30 @@ def _save_wv(
 
 def _format_names(targets: list[Path], target_format: str | None) -> list[str]:
     """Return the format name of each target; raise before any file is touched."""
-    from .conversion import detect_format  # lazy: see _convert_formats
+    from .conversion import _registered_names, detect_format  # lazy: see above
 
     registry = _convert_formats()
     names = []
     for target in targets:
         name = detect_format(target) if target_format is None else target_format
         if name not in registry:
-            raise ValueError(f"unknown format {name!r}")
+            raise _unsupported_format(name, _registered_names())
         names.append(name)
     return names
+
+
+def _unsupported_format(name: typing.Any, registered: frozenset[str]) -> ValueError:
+    """Return the error for a format name that the bulk functions cannot use.
+
+    A name that was registered with ``RsWaveform.registry.register_format`` is a
+    known format that these functions do not support yet; any other name is unknown.
+    """
+    if isinstance(name, str) and name.lower() in registered:
+        return ValueError(
+            f"format {name!r} was registered with RsWaveform.registry; read_many and "
+            "write_many support the built-in formats only in 1.0"
+        )
+    return ValueError(f"unknown format {name!r}")
 
 
 def _convert_formats() -> dict[str, tuple[typing.Any, typing.Any]]:
