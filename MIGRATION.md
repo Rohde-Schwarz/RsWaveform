@@ -16,8 +16,8 @@ the sample files of the RsWaveform repository; use your own files instead.
   `LoadInterface`, `SaveInterface` and `IndexedAccessor` now live in `RsWaveform.legacy`.
   They behave as in 0.6, and files that they write are byte for byte the same.
 - Reading one of these names from the package root (`RsWaveform.Storage`) or from an old
-  module (`RsWaveform.storage`) emits a `DeprecationWarning`. See
-  [Deprecation timeline](#deprecation-timeline).
+  module (`RsWaveform.storage`) emitted a `DeprecationWarning` in 0.7. 1.0 removes the
+  names. See [Deprecation timeline](#deprecation-timeline).
 - RsWaveform needs `typing_extensions>=4.13` now. It installs with the package.
 
 ## Fastest fix: change the import
@@ -133,7 +133,7 @@ lists the options of the format.
 
 | Format | Options of `load` | Options of `save` |
 |---|---|---|
-| wv | `dtype`, `strict` | `gain`, `rounding`, `scale` (deprecated) |
+| wv | `dtype`, `strict` | `gain`, `rounding` |
 | iqw | `dtype`, `clock` | `scale`, `gain` (both ignored with a `UserWarning`) |
 | iq.tar | `dtype`, `strict`, `legacy_block_layout` | `scale`, `legacy_block_layout` |
 | npz | `dtype`, `allow_pickle` | `dtype`, `scale`, `gain` (the last two ignored with a `UserWarning`) |
@@ -636,16 +636,16 @@ The 0.6 keyword `scale` meant one thing per format. The typed API names the mean
 
 | Format | Meaning of `scale` in 0.6 | Use in 0.7 |
 |---|---|---|
-| wv | the int16 full scale (deprecated) | `gain` in (0, 1] |
+| wv | the int16 full scale (deprecated in 0.7, removed in 1.0) | `gain` in (0, 1] |
 | iq.tar | the full-scale voltage in volts | `meta["full_scale_volts"]` for samples in volts; `scale=` for samples stored as they are |
 | iqw | ignored, with a `UserWarning` | nothing |
 | npz | ignored, with a `UserWarning` | nothing |
 
 - wv: `save(path, gain=0.5)` writes samples at half of full scale. `gain` must be in
-  (0, 1]. Passing `gain` and `scale` together raises `ValueError`. `scale` emits a
-  `DeprecationWarning` and is removed in 1.0. There is no `gain` for
-  `scale=32768`, because `gain` cannot exceed 1. A wv file gets no volts: the key
-  `full_scale_volts` has no effect on a wv save.
+  (0, 1]. In 0.7 `scale` emitted a `DeprecationWarning`. 1.0 removes it: a wv save with
+  `scale` always raises `TypeError`, whether or not `gain` is also given, and writes
+  nothing. There is no `gain` for `scale=32768`, because `gain` cannot exceed 1.
+  A wv file gets no volts: the key `full_scale_volts` has no effect on a wv save.
 - iq.tar: the file stores a `ScalingFactor` in volts, and a load multiplies the stored
   samples by it, so `Waveform.iq` holds volts. `save(w)` writes `full_scale_volts`
   from the metadata, or 1, and stores the samples divided by it. `save(w, scale=s)`
@@ -740,52 +740,42 @@ RsWaveform.legacy.storage
 | 1.0 | removed from the root, see below | frozen; the same API as in 0.7 |
 | 2.0 | not applicable | removed |
 
-The warning is a `DeprecationWarning` from the first 0.7.0 release. There is no
-`PendingDeprecationWarning` step before it, and no 0.8 release is planned: 1.0 follows
-the 0.7 line.
+In 0.7 the old names emitted a `DeprecationWarning` when source code read them as
+attributes (`RsWaveform.Storage`, `from RsWaveform import Storage`). 1.0 removes them, so
+the same reads now raise:
 
-What the warning does:
-
-- It is issued once per name and process. It points at the line that reads the name and
-  names the replacement. The exception is creating an `IntegerIndexedProperty`, which
-  warns on each creation; see below.
-- It fires when your source reads the name as an attribute: `RsWaveform.Storage`,
-  `from RsWaveform import Storage`, `from RsWaveform.storage import Storage`.
-- It stays silent for `import RsWaveform`, `import RsWaveform.legacy`, `getattr`,
-  `hasattr`, `dir`, `vars`, `from X import *` and unpickling.
-- Python shows a `DeprecationWarning` by default only for code in `__main__`. Run
-  `python -W default::DeprecationWarning script.py`, or use `pytest`, to see all of
-  them. To find every use in a test run, use `-W error::DeprecationWarning`.
-
+- Reading an old name as an attribute raises `AttributeError`, and the message names the
+  replacement.
+- `from RsWaveform import Storage` and `from RsWaveform.storage import Storage` raise
+  `ImportError` with the same message.
+- `import RsWaveform`, `import RsWaveform.legacy` and the imports of the old modules stay
+  silent. Unpickling 0.6.0 files stays silent too, because pickle resolves the old names.
+- `hasattr(RsWaveform, "Storage")` is `False` and `getattr(RsWaveform, "Storage", None)`
+  returns `None`. This holds for every removed root name except `RsWaveform`, `Iqw` and
+  `IqTar`: the pickles of 0.6.0 name only these three at the package root, so they stay
+  resolvable, and `hasattr` and `getattr` still see them although reading them in source
+  raises. The old modules keep their removed names for the same reason, so
+  `hasattr(RsWaveform.storage, "Storage")` is `True`.
 ```python
-import warnings
-
 import RsWaveform
 
-with warnings.catch_warnings(record=True) as caught:
-    warnings.simplefilter("always")
+try:
     storage_class = RsWaveform.Storage
-
-print(caught[0].category.__name__)
-print(storage_class is RsWaveform.legacy.Storage)
-print("RsWaveform.legacy.Storage" in str(caught[0].message))
+except AttributeError as error:
+    print(error)
 ```
 
 ```text
-DeprecationWarning
-True
-True
+RsWaveform.Storage was removed in 1.0; use RsWaveform.legacy.Storage instead, or the model type Waveform in new code
 ```
 
-In 1.0 the old root names, the three root constants and the old module paths are
-removed. `RsWaveform.Storage` then raises `AttributeError` with a hint to
-`RsWaveform.legacy`. The aliases that 0.6.0 pickles need stay, and they stay silent, so
-old pickles keep loading. `RsWaveform.legacy` stays through 1.x.
+`RsWaveform.legacy` stays through 1.x.
 
-### Names that warn
+### Names removed in 1.0
 
-Each row is a name that warns in 0.7.0. The second column is its new path. The third
-column is what to use in new code, where the model has an equivalent.
+Each row is a name that 1.0 removed. Reading it as an attribute raises `AttributeError`,
+and a `from` import raises `ImportError`; both name the second column. The third column
+is what to use in new code, where the model has an equivalent.
 
 | Old name | Replacement | New code |
 |---|---|---|
@@ -803,17 +793,18 @@ column is what to use in new code, where the model has an equivalent.
 | `RsWaveform.META_IQTAR_DEFAULTS` | `RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS` | |
 | `RsWaveform._KNOWN_META_KEYS` | `RsWaveform.legacy.rswaveform._KNOWN_META_KEYS` | |
 
-`RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. Reading the name
-from the package root warns once per name and process, like the other moved root
-names, and `getattr`, `hasattr`, `dir` and `vars` stay silent. Creating an
-`IntegerIndexedProperty` warns on each creation. The three constants are removed in 1.0
-without an alias. Assigning to `RsWaveform._KNOWN_META_KEYS` still changes the spelling
-check of the legacy classes.
+`RsWaveform.IntegerIndexedProperty` is not in `RsWaveform.__all__`. It is removed in 1.0,
+without an alias; use `RsWaveform.legacy.IndexedAccessor`.
 
 The old modules are aliases of the modules in `RsWaveform.legacy`. Importing them is
-silent. Reading a name from them warns. A name of an old module that is not listed
-below follows the same rule: `RsWaveform.<module>.<name>` becomes
-`RsWaveform.legacy.<module>.<name>`.
+silent. Reading a name from them raises `AttributeError`, and `from <module> import *`
+binds nothing. A name of an old module that is not listed below follows the same rule:
+`RsWaveform.<module>.<name>` becomes `RsWaveform.legacy.<module>.<name>`.
+
+Assigning to a root name no longer reaches the legacy classes. In 0.7,
+`RsWaveform.ParentStorage = ...` (and the same for `LoadInterface`, `SaveInterface`,
+`_KNOWN_META_KEYS`, `io` and `warnings`) changed what the legacy classes used. Assign the
+name in `RsWaveform.legacy.rswaveform` instead.
 
 | Old name | Replacement | New code |
 |---|---|---|
@@ -840,17 +831,19 @@ below follows the same rule: `RsWaveform.<module>.<name>` becomes
 | `RsWaveform.save_interface.warn_gain_ignored` | `RsWaveform.legacy.save_interface.warn_gain_ignored` | |
 | `RsWaveform.save_interface.warn_gain_and_scale_ignored` | `RsWaveform.legacy.save_interface.warn_gain_and_scale_ignored` | |
 | `RsWaveform.utility.integer_indexedproperty.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
-| `RsWaveform.utility.integer_indexedproperty.IntegerIndexedProperty` | `RsWaveform.legacy.IndexedAccessor` | |
 
-### Other deprecations that stay from 0.6
+### Other names that are removed in 1.0
 
-These warn on use and are removed in 1.0.
+0.7 warned on use of these names. 1.0 removes them: each one now raises an error or
+fails to import.
 
-| Deprecated | Use instead |
+| Removed | Use instead |
 |---|---|
 | `scale=` of a wv save (`save`, `WvWriter`, `write_many`, `convert`) | `gain=`, or neither for full scale |
+| `IntegerIndexedProperty`, from the root or from `utility.integer_indexedproperty` | `IndexedAccessor` from `RsWaveform.legacy` |
+| the `write_many` of the `wv` package | `write_many` from `RsWaveform`, with `target_format="wv"` for files of any suffix |
 | a `bool` key such as `wf.data[True]` | an `int` key (in 1.0 it raises `ValueError`) |
-| `RsWaveform.utility.fake_jit` | nothing: RsWaveform no longer uses numba |
+| the module `utility.fake_jit` of the package | nothing: RsWaveform no longer uses numba |
 | the private `wv.Load` helpers of 0.5 and 0.6 (`_extract_pairs`, `_fix_to_double`, `_extract_iq_chunks` and the regular-expression helpers) | `_extract_iq` for a payload hook, or a codec |
 
 ## Subclass hooks and codecs stay
@@ -884,8 +877,9 @@ registered codecs.
   since 0.6.0; 0.5.0 called the overrides. `iqw.Load.load_in_chunks()` still calls
   them. The decision on `load()` is open. If you rely on such an override, test it
   against your version.
-- `wv.Load.load_in_chunks` still calls an override of `_extract_iq_chunks` until 1.0.
-  The base method of it emits a `DeprecationWarning`.
+- A subclass of `wv.Load` that defines `_extract_iq_chunks` raises `TypeError` when the
+  class is created, because 1.0 removed the hook. Override `_extract_iq` instead: a
+  window of `load_in_chunks` goes through it too.
 
 ```python
 import numpy as np
@@ -955,6 +949,34 @@ print(loaded.meta["encryption_flag"], round(float(loaded.iq[0].real), 3))
 ```text
 True 0.5
 ```
+
+### A `write_many` call with wv and iq.tar targets
+
+A `write_many` call that has a wv target and an iq.tar target cannot pass an iq.tar
+`scale` any more. `scale` is removed for wv, so the call raises `TypeError` for the
+whole batch and writes no file. Split the batch into two calls, one per format. Use
+`gain` for the wv call and `scale` for the iq.tar call:
+
+```python
+import numpy as np
+from RsWaveform import Waveform, write_many
+
+w = Waveform(np.full(4, 0.5 + 0j, dtype=np.complex64), 1e6)
+
+try:
+    write_many([("a.wv", w), ("b.iq.tar", w)], scale=2.0)
+except TypeError as error:
+    print(error)
+
+write_many([("a.wv", w)], gain=0.5)
+write_many([("b.iq.tar", w)], scale=2.0)
+```
+
+```text
+scale is removed for wv files; use gain instead
+```
+
+A batch of both formats without `scale` still works.
 
 ## Checklist
 

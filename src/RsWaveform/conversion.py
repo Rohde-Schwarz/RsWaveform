@@ -6,6 +6,7 @@ import typing
 from pathlib import Path
 
 from . import iqtar, iqw, npz, wv
+from .formats.int16_iq import reject_wv_scale
 from .legacy.parent_storage import ParentStorage
 from .utility.file_handling import StagedFile
 from .utility.save_notices import deferred_notices
@@ -53,7 +54,7 @@ def convert(
         target_format: Like ``source_format`` for the output.
         load_options: Keyword options for the loader (for example ``strict``).
         save_options: Keyword options for the saver (for example ``gain`` for wv;
-            the deprecated ``scale`` is still accepted).
+            ``scale`` is the iq.tar full-scale voltage; a wv target takes no ``scale``).
         **meta: Metadata to set on all channels, overriding file contents.
 
     Warns:
@@ -72,22 +73,25 @@ def convert(
     for name in (src_name, dst_name):
         if name not in _FORMATS:
             raise ValueError(f"unknown format {name!r}")
+    # Refuse a wv scale before the source is read, so that no work is done for it.
+    options = dict(save_options or {})
+    scale = options.pop("scale", None)
+    if dst_name == "wv":
+        reject_wv_scale(scale)
+    scale_option = {} if scale is None else {"scale": scale}
     loader = _FORMATS[src_name][0]()
     saver = _FORMATS[dst_name][1]()
     storage: ParentStorage = loader.load(str(source), **dict(load_options or {}))
     for item in storage.storages:
         item.meta.update(meta)
-    options = dict(save_options or {})
-    scale = options.pop("scale", None)
-    args = () if scale is None else (scale,)
 
     def write(staged: Path) -> None:
         if dst_name == "npz":
             # numpy appends ".npz" to bare paths; open the file to keep the exact name
             with open(staged, "wb") as stream:
-                saver.save(stream, storage, *args, **options)
+                saver.save(stream, storage, **scale_option, **options)
         else:
-            saver.save(str(staged), storage, *args, **options)
+            saver.save(str(staged), storage, **scale_option, **options)
 
     with deferred_notices() as notices:
         staged = StagedFile(Path(target), write)

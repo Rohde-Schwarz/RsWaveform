@@ -273,7 +273,7 @@ def save(
     sample is at most about 3e-5 of full scale (1/32767), and each of the real and
     imaginary parts is clipped to the range -1 to 1. ``gain`` (0 < ``gain`` <= 1)
     multiplies the samples before they are stored, so the loaded samples are about
-    ``gain`` times the originals; ``scale`` is deprecated for wv. An iqw file stores
+    ``gain`` times the originals; wv has no ``scale`` option. An iqw file stores
     no clock, so a loaded iqw waveform has the default clock of 1 GHz unless ``load``
     is given ``clock`` (a save with another clock warns, see below).
 
@@ -314,8 +314,8 @@ def save(
             needs a format.
         **options: Options of the format, passed on to its adapter: ``gain`` and
             ``rounding`` (wv), ``legacy_block_layout`` (iqtar), ``dtype`` (npz).
-            ``scale`` is deprecated for wv and means the volts of the full scale for
-            iq.tar; iqw and npz ignore ``gain`` and ``scale`` with a warning. An
+            ``scale`` means the volts of the full scale for iq.tar; iqw and npz
+            ignore ``gain`` and ``scale`` with a warning, and wv takes no ``scale``. An
             option that the format does not know, and every hook or other internal
             parameter of an adapter, raises ``TypeError``, and the message names the
             format and lists the options above.

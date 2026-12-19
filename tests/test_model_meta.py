@@ -463,13 +463,10 @@ _IMPORT_ROOT_ONLY = (
     "import sys\n"
     "import RsWaveform\n"
     "for module in ('RsWaveform.model.waveform', 'RsWaveform.model.multi',\n"
-    "               'RsWaveform._io', 'RsWaveform.bulk', 'RsWaveform.wv.bulk',\n"
-    "               'typing_extensions'):\n"
+    "               'RsWaveform._io', 'RsWaveform.bulk', 'typing_extensions'):\n"
     "    assert module not in sys.modules, module\n"
     "assert 'Waveform' in dir(RsWaveform)\n"
     "assert 'load' in dir(RsWaveform)\n"
-    "assert 'write_many' in dir(RsWaveform.wv)\n"
-    "assert callable(RsWaveform.wv.write_many)\n"
     "waveform = RsWaveform.Waveform\n"
     "import RsWaveform.model.waveform as model_waveform\n"
     "assert waveform is model_waveform.Waveform\n"
@@ -505,7 +502,7 @@ _LAZY_SUBMODULE_ACCESS = (
     "import RsWaveform\n"
     "absent = ('RsWaveform.model.waveform', 'RsWaveform.model.multi',\n"
     "          'RsWaveform._io', 'RsWaveform._registry', 'RsWaveform._types',\n"
-    "          'RsWaveform._window', 'RsWaveform.bulk', 'RsWaveform.wv.bulk')\n"
+    "          'RsWaveform._window', 'RsWaveform.bulk')\n"
     "for module in absent:\n"
     "    assert module not in sys.modules, module\n"
     "assert 'Waveform' not in vars(RsWaveform)\n"
@@ -516,8 +513,6 @@ _LAZY_SUBMODULE_ACCESS = (
     "assert RsWaveform._window.__name__ == 'RsWaveform._window'\n"
     "assert RsWaveform.bulk is sys.modules['RsWaveform.bulk']\n"
     "assert RsWaveform._io.__name__ == 'RsWaveform._io'\n"
-    "assert RsWaveform.wv.bulk.__name__ == 'RsWaveform.wv.bulk'\n"
-    "assert callable(RsWaveform.wv.write_many)\n"
     "assert set(RsWaveform.__all__) <= set(dir(RsWaveform))\n"
     "assert set(RsWaveform.wv.__all__) <= set(dir(RsWaveform.wv))\n"
 )
@@ -534,7 +529,7 @@ _STAR_IMPORT = (
     "assert callable(load) and callable(save)\n"
     "assert callable(read_many) and callable(write_many)\n"
     "assert Waveform.__name__ == 'Waveform'\n"
-    "assert RsWaveform.__name__ == 'RsWaveform'\n"
+    "assert 'RsWaveform' not in globals()\n"
 )
 
 

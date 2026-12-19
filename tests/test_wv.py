@@ -177,8 +177,8 @@ def test_saver(
     if calculate:
         parent_storage.storages[0].meta._items["rms"] = None
         parent_storage.storages[0].meta._items["peak"] = None
-    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
-        saver.save(file, parent_storage, scale=32768)
+    with io.BytesIO() as file:
+        saver._write(file, parent_storage, 32768)  # 0.5.x full scale
         bins = file.getvalue()
     bins = _strip_padding(bins)
     with open(reference_waveform_file_name, "rb") as file:
@@ -212,8 +212,8 @@ def test_saver_mwv(
     data2.meta = meta_mwv
 
     parent_storage.storages = [data1, data2]
-    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
-        saver.save(file, parent_storage, scale=32768)
+    with io.BytesIO() as file:
+        saver._write_mwv(file, parent_storage, 32768)  # 0.5.x full scale
         bins = file.getvalue()
     bins = _strip_padding(bins)
     with open(reference_waveform_mwv_file_name, "rb") as file:
@@ -283,8 +283,8 @@ def test_save(reference_waveform_file_name: str, reference: np.ndarray, meta: di
     wv = RsWaveform()
     wv.data[0] = normalize(reference)
     wv.meta[0] = meta
-    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
-        wv.save(file, scale=32768)
+    with io.BytesIO() as file:
+        Save()._write(file, wv.parent_storage, 32768)  # 0.5.x full scale
         bins = file.getvalue()
     bins = _strip_padding(bins)
     with open(reference_waveform_file_name, "rb") as file:

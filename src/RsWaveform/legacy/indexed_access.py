@@ -2,12 +2,11 @@
 
 import collections.abc
 import typing
-import warnings
 
 _T = typing.TypeVar("_T")
 
 _INTEGER_KEY_ERROR = "Just integer as keys allowed."
-_BOOL_KEY_WARNING = "bool indices are deprecated and will raise in 1.0; use an int"
+_BOOL_KEY_ERROR = "bool keys are removed in 1.0; use an int key"
 
 
 class IndexedAccessor(typing.Generic[_T]):
@@ -19,8 +18,8 @@ class IndexedAccessor(typing.Generic[_T]):
     integer keys are passed to the getter unchecked.
 
     Accessing the attribute returns a proxy bound to the instance. Keys must be
-    ``int``. A ``bool`` key is deprecated: the proxy reads or writes it as ``1`` or
-    ``0`` and emits a ``DeprecationWarning``. Negative keys count from the end.
+    ``int``. A ``bool`` key raises ``ValueError`` (removed in 1.0), like any other key
+    that is not an ``int``. Negative keys count from the end.
     Slices read a list, and slice assignment and item deletion raise ``TypeError``.
     ``in`` and ``index()`` compare items with ``==``, which is not meaningful for
     numpy arrays.
@@ -76,7 +75,7 @@ class IndexedAccessor(typing.Generic[_T]):
     def normalize(self, owner: typing.Any, key: typing.Any) -> int:
         """Validate an integer key and resolve negative keys against the length.
 
-        ``bool`` is rejected here; the proxy converts a deprecated bool key first.
+        ``bool`` is rejected here; the proxy rejects a bool key before this call.
         """
         if isinstance(key, bool) or not isinstance(key, int):
             raise ValueError(_INTEGER_KEY_ERROR)
@@ -116,14 +115,12 @@ class _IndexedProxy(collections.abc.Sequence[_T]):
 
     @staticmethod
     def _int_key(key: typing.Any) -> typing.Any:
-        """Return a bool key as its int value and warn; other keys pass unchanged.
+        """Return a key unchanged; a ``bool`` key raises ``ValueError``.
 
-        Called from ``__getitem__`` or ``__setitem__``, so ``stacklevel=3`` points
-        at the line that indexed the waveform property.
+        ``bool`` indices were deprecated in 0.7 and are removed in 1.0.
         """
         if isinstance(key, bool):
-            warnings.warn(_BOOL_KEY_WARNING, DeprecationWarning, stacklevel=3)
-            return int(key)
+            raise ValueError(_BOOL_KEY_ERROR)
         return key
 
     @typing.overload

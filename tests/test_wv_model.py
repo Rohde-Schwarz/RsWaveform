@@ -28,6 +28,7 @@ from RsWaveform.errors import (
     WvParseError,
     WvSpecWarning,
 )
+from RsWaveform.formats.int16_iq import Rounding, encode_int16_iq
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.legacy.meta.defaults import DefaultClock
 from RsWaveform.model.multi import MultiChannelWaveform, MultiSegmentWaveform
@@ -620,33 +621,16 @@ def test_encode_clock_types_equal_the_legacy_save(clock):
     assert adapter_bytes(waveform) == legacy_bytes(parent)
 
 
-def test_encode_scale_is_deprecated_like_in_the_legacy_save():
-    waveform, parent = single_pair()
-    with pytest.warns(DeprecationWarning, match="scale"):
-        expected = legacy_bytes(parent, scale=32768, rounding="half_even")
-    with pytest.warns(DeprecationWarning, match="scale"):
-        got = adapter_bytes(waveform, scale=32768, rounding="half_even")
-    assert got == expected
-
-
 def test_encode_rounding_modes_decide_the_ties():
-    # scale 2 maps 0.25 to the tie 0.5 and -0.25 to -0.5
-    waveform = Waveform(np.array([0.25 - 0.25j], dtype=np.complex64), 1e6)
+    # A factor of 2 maps 0.25 to the tie 0.5 and -0.25 to -0.5
+    samples = np.array([0.25 - 0.25j], dtype=np.complex64)
 
-    def codes(rounding: str) -> list[int]:
-        with pytest.warns(DeprecationWarning):
-            content = adapter_bytes(waveform, scale=2, rounding=rounding)
-        return payload_codes(content).ravel().tolist()
+    def codes(rounding: Rounding) -> list[int]:
+        return encode_int16_iq(samples, 2, rounding).ravel().tolist()
 
     assert codes("half_away") == [1, -1]
     assert codes("half_up") == [1, 0]
     assert codes("half_even") == [0, 0]
-
-
-def test_encode_scale_and_gain_together_raise():
-    waveform, _ = single_pair()
-    with pytest.raises(ValueError, match="scale or gain"):
-        _model.encode(io.BytesIO(), waveform, scale=1, gain=0.5)
 
 
 @pytest.mark.parametrize("gain", [0, -0.5, 1.5, float("nan")])
@@ -1103,9 +1087,6 @@ def test_prepare_data_hook_gets_the_scale_of_the_gain():
     waveform, _ = single_pair()
     adapter_bytes(waveform, gain=0.5, prepare_data=hook)
     assert scales == [32767 * 0.5]
-    with pytest.warns(DeprecationWarning):
-        adapter_bytes(waveform, scale=1000, prepare_data=hook)
-    assert scales[-1] == 1000
 
 
 def test_prepare_data_hook_gets_rounding_only_when_it_is_not_half_away():

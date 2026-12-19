@@ -104,38 +104,40 @@ def collect_clipping(summary: ClipSummary) -> typing.Generator[ClipSummary, None
         _sink.reset(token)
 
 
-def resolve_wv_scale(
-    scale: float | None, gain: float | None, *, stacklevel: int = 3
-) -> float:
+# The message of every ``TypeError`` for a ``scale`` that is given for a wv file.
+WV_SCALE_REMOVED = "scale is removed for wv files; use gain instead"
+
+
+def reject_wv_scale(scale: typing.Any) -> None:
+    """Raise ``TypeError`` if ``scale`` is given for a wv file.
+
+    ``None`` means that ``scale`` is not given, as it does for every other format.
+
+    Args:
+        scale: The ``scale`` argument as the caller passed it.
+
+    Raises:
+        TypeError: If ``scale`` is not None.
+    """
+    if scale is not None:
+        raise TypeError(WV_SCALE_REMOVED)
+
+
+def resolve_wv_scale(gain: float | None) -> float:
     """Return the factor that maps a sample of 1.0 to a wv code.
 
     Samples are multiplied by ``gain`` and mapped with :data:`FULL_SCALE`, so
-    the factor is ``FULL_SCALE * gain``. The explicit ``scale`` argument is
-    deprecated and still works as before.
+    the factor is ``FULL_SCALE * gain``.
 
     Args:
-        scale: Deprecated code of full scale, or None when it is not given.
         gain: Factor in (0, 1] that the samples are multiplied by, or None for 1.0.
-        stacklevel: Where the ``DeprecationWarning`` for ``scale`` points; the default
-            is the caller of the function that calls this one.
 
     Returns:
         The factor for :func:`encode_int16_iq`.
 
     Raises:
-        ValueError: If ``gain`` is given and not in (0, 1], or if ``scale`` and
-            ``gain`` are both given.
+        ValueError: If ``gain`` is given and not in (0, 1].
     """
-    if scale is not None and gain is not None:
-        raise ValueError("pass either scale or gain, not both")
-    if scale is not None:
-        warnings.warn(
-            "the scale argument is deprecated and will be removed in 1.0; "
-            "use gain instead, or omit both for full scale",
-            DeprecationWarning,
-            stacklevel=stacklevel,
-        )
-        return float(scale)
     if gain is None:
         return float(FULL_SCALE)
     if not 0 < gain <= 1:  # also rejects NaN

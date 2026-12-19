@@ -6,7 +6,6 @@ or from the ``target_format`` argument. The savers come from the same registry.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import math
 import os
@@ -21,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from .errors import ReadManyError, WriteManyError
-from .formats.int16_iq import gain_level_shift_db, resolve_wv_scale
+from .formats.int16_iq import gain_level_shift_db, reject_wv_scale, resolve_wv_scale
 from .iqw.save import check_single_segment
 from .legacy.parent_storage import ParentStorage
 from .legacy.save_interface import warn_gain_and_scale_ignored, warn_gain_ignored
@@ -53,10 +52,6 @@ class _LegacyResult:
 
 
 _LEGACY_RESULT = _LegacyResult()
-
-# The start of the message of the deprecated wv ``scale`` warning, see
-# ``resolve_wv_scale``; a test pins that a call emits it once.
-_SCALE_WARNING = "the scale argument is deprecated"
 
 # The formats whose save can warn: wv about clipping, iqw about the lost clock
 # and iq.tar about values stored as 0 (the last only for a division by more
@@ -144,8 +139,7 @@ def write_many(
     model object, ``scale`` and ``gain`` have the meaning they have in ``save``: an
     iq.tar file without ``scale`` takes the ``full_scale_volts`` of the object and
     stores the samples divided by it, so ``read_many`` gives them back within the
-    precision of the stored samples. The
-    deprecated wv ``scale`` warns once for the call, whatever the number of items.
+    precision of the stored samples.
 
     Args:
         items: Iterable of ``(path, item)`` pairs, or a mapping from path to item.
@@ -155,9 +149,10 @@ def write_many(
             lower case: unlike ``format`` of ``load`` and ``save``, it is
             case-sensitive, for every kind of item. If omitted, each file's format
             comes from its suffix.
-        scale: Per format: the deprecated full scale for wv, the full-scale voltage
-            (``ScalingFactor``, positive and finite) for iq.tar. iqw and npz store
-            neither and ignore it with a warning.
+        scale: The full-scale voltage (``ScalingFactor``, positive and finite) of
+            iq.tar files. It is removed for wv files and raises ``TypeError`` when
+            a wv target is in the call; use ``gain``. iqw and npz store neither and
+            ignore it with a warning.
         gain: Factor in (0, 1] for wv (see :meth:`wv.Save.save`). iqw, iq.tar and npz
             store no gain and ignore it with a warning.
         rounding: Tie handling of wv samples. Other formats ignore it with a
@@ -251,8 +246,7 @@ def write_many(
                 )
             return targets[index]
 
-        with _scale_warning_once(options, names, sources):
-            _, failures = _run_many(range(len(pairs)), one, workers)
+        _, failures = _run_many(range(len(pairs)), one, workers)
         _emit_notices(notices, {index for index, _ in failures})
         failures = sorted(failures + batch.commit())
     if failures:
@@ -484,7 +478,9 @@ def _write_options(
     rounding: str,
 ) -> _WriteOptions:
     """Validate the options for the formats of one call and warn about ignored ones."""
-    code = resolve_wv_scale(scale, gain) if "wv" in names else 1.0
+    if "wv" in names:
+        reject_wv_scale(scale)
+    code = resolve_wv_scale(gain) if "wv" in names else 1.0
     full_scale = 1.0 if scale is None else float(scale)
     if "iqtar" in names and not (math.isfinite(full_scale) and full_scale > 0):
         raise ValueError("iq.tar scale must be a positive, finite number")
@@ -499,32 +495,6 @@ def _write_options(
     return _WriteOptions(code, full_scale, gain, rounding, scale)
 
 
-@contextlib.contextmanager
-def _scale_warning_once(
-    options: _WriteOptions, names: list[str], sources: list[ParentStorage | ModelObject]
-) -> typing.Generator[None, None, None]:
-    """Hide the repeats of the deprecated wv ``scale`` warning during the writes.
-
-    :func:`_write_options` has warned once for the call. Each wv model object is
-    saved with ``scale`` and would warn again, so while the files are written the
-    warning is filtered out. The filter is set here, in the calling thread, before
-    the worker threads start and removed after they have finished, so threads never
-    change the filters. It matches that one message only; other warnings pass.
-    """
-    repeats = options.given_scale is not None and any(
-        name == "wv" and not isinstance(source, ParentStorage)
-        for name, source in zip(names, sources, strict=True)
-    )
-    if not repeats:
-        yield
-        return
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore", message=_SCALE_WARNING, category=DeprecationWarning
-        )
-        yield
-
-
 def _model_options(name: str, options: _WriteOptions) -> dict[str, typing.Any]:
     """Return the options of ``save`` that the options of a call mean for a format.
 
@@ -537,7 +507,7 @@ def _model_options(name: str, options: _WriteOptions) -> dict[str, typing.Any]:
     elif name in ("wv", "iqw"):  # iqw: the adapter warns about an ignored value
         if options.gain is not None:
             found["gain"] = options.gain
-    if name in ("wv", "iqw", "iqtar") and options.given_scale is not None:
+    if name in ("iqw", "iqtar") and options.given_scale is not None:
         found["scale"] = options.given_scale
     if name == "wv":
         found["rounding"] = options.rounding

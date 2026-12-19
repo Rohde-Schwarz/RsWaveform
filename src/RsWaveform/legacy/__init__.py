@@ -8,7 +8,6 @@ legacy classes from this package only.
 """
 
 from .indexed_access import IndexedAccessor
-from .integer_indexedproperty import IntegerIndexedProperty
 from .load_interface import LoadInterface
 from .meta import Meta
 from .parent_storage import ParentStorage
@@ -18,7 +17,6 @@ from .storage import Storage
 
 __all__ = [
     "IndexedAccessor",
-    "IntegerIndexedProperty",
     "IqTar",
     "Iqw",
     "LoadInterface",
