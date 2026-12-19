@@ -876,8 +876,9 @@ registered codecs.
   since 0.6.0; 0.5.0 called the overrides. `iqw.Load.load_in_chunks()` still calls
   them. The decision on `load()` is open. If you rely on such an override, test it
   against your version.
-- `wv.Load.load_in_chunks` no longer calls an override of `_extract_iq_chunks`, which
-  is removed in 1.0. Override `_extract_iq` instead: a window goes through it too.
+- A subclass of `wv.Load` that defines `_extract_iq_chunks` raises `TypeError` when the
+  class is created, because 1.0 removed the hook. Override `_extract_iq` instead: a
+  window of `load_in_chunks` goes through it too.
 
 ```python
 import numpy as np
