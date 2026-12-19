@@ -104,6 +104,25 @@ def collect_clipping(summary: ClipSummary) -> typing.Generator[ClipSummary, None
         _sink.reset(token)
 
 
+# The message of every ``TypeError`` for a ``scale`` that is given for a wv file.
+WV_SCALE_REMOVED = "scale is removed for wv files; use gain instead"
+
+
+def reject_wv_scale(scale: typing.Any) -> None:
+    """Raise ``TypeError`` if ``scale`` is given for a wv file.
+
+    ``None`` means that ``scale`` is not given, as it does for every other format.
+
+    Args:
+        scale: The ``scale`` argument as the caller passed it.
+
+    Raises:
+        TypeError: If ``scale`` is not None.
+    """
+    if scale is not None:
+        raise TypeError(WV_SCALE_REMOVED)
+
+
 def resolve_wv_scale(gain: float | None) -> float:
     """Return the factor that maps a sample of 1.0 to a wv code.
 

@@ -12,7 +12,7 @@ import typing
 
 import numpy as np
 
-from ..formats.int16_iq import FULL_SCALE
+from ..formats.int16_iq import FULL_SCALE, reject_wv_scale
 from ..legacy.parent_storage import ParentStorage
 from ..legacy.save_interface import SaveInterface
 from ..legacy.storage import Storage
@@ -76,8 +76,7 @@ class Save(SaveInterface):
         Warns:
             ClippingWarning: If samples were clipped.
         """
-        if scale is not None:
-            raise TypeError("scale is removed for wv; use gain")
+        reject_wv_scale(scale)
         _adapter().save_parent(file, datas, gain=gain, rounding=rounding, saver=self)
 
     def _prepare(
