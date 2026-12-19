@@ -37,12 +37,15 @@ def _registered_names() -> frozenset[str]:
 def _format_key(name: typing.Any, registered: frozenset[str]) -> typing.Any:
     """Return ``name`` as the key of the built-in table or of the registry.
 
-    A built-in name is matched as given. A registered name is matched in lowercase,
-    as ``load`` and ``save`` match it. Anything else is returned unchanged.
+    A built-in or registered name is matched in lowercase, as ``load`` and ``save``
+    match it. Any other name is returned unchanged, so the caller reports it as given.
     """
-    if name in _FORMATS or not isinstance(name, str):
+    if not isinstance(name, str):
         return name
-    return name.lower() if name.lower() in registered else name
+    lowered = name.lower()
+    if lowered in _FORMATS or lowered in registered:
+        return lowered
+    return name
 
 
 def detect_format(path: str | Path) -> str:
@@ -75,7 +78,8 @@ def convert(
         target: Output file.
         source_format: ``wv``, ``iqw``, ``iqtar`` or ``npz``, or a name registered
             with ``RsWaveform.registry.register_format``; inferred from the suffix if
-            omitted. A registered format has no suffix, so pass its name here.
+            omitted. Names are matched in lowercase, so ``"WV"`` is ``"wv"``. A
+            registered format has no suffix, so pass its name here.
         target_format: Like ``source_format`` for the output.
         load_options: Keyword options for the loader (for example ``strict``).
         save_options: Keyword options for the saver (for example ``gain`` for wv;

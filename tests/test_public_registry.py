@@ -681,9 +681,22 @@ def test_the_bulk_functions_still_write_and_read_built_in_formats(tmp_path, samp
     assert loaded[0].clock == 2e6
 
 
-def test_convert_does_not_accept_a_built_in_name_in_another_case(tmp_path, samples):
+@pytest.mark.parametrize("name", ["WV", "Wv"])
+def test_load_save_and_convert_match_a_built_in_name_in_lowercase(tmp_path, name):
+    path = tmp_path / "tone.wv"
+    RsWaveform.save(_waveform(), path, format=name)
+    target = tmp_path / "out.wv"
+
+    loaded = RsWaveform.load(path, format=name, as_type=Waveform)
+    convert(path, target, source_format=name, target_format=name)
+
+    assert loaded.clock == 2e6
+    assert RsWaveform.load(target, as_type=Waveform).clock == 2e6
+
+
+def test_convert_still_refuses_an_unknown_name_in_upper_case(tmp_path, samples):
     path = tmp_path / "tone.samples"
     _waveform().save(path, format=FORMAT)
 
-    with pytest.raises(ValueError, match="unknown format 'WV'"):
-        convert(path, tmp_path / "out.wv", source_format=FORMAT, target_format="WV")
+    with pytest.raises(ValueError, match="unknown format 'NOPE'"):
+        convert(path, tmp_path / "out.wv", source_format=FORMAT, target_format="NOPE")
