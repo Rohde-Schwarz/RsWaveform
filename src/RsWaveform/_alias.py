@@ -19,7 +19,7 @@ import threading
 import types
 import typing
 
-from ._removed_names import reject_old_name
+from ._removed_names import raise_removed_name, reject_old_name
 
 
 class _AliasModule(types.ModuleType):
@@ -298,7 +298,11 @@ def _refresh(alias: _AliasModule) -> None:
 
 
 def forward_to(
-    alias_name: str, target: types.ModuleType, *, reject: bool = True
+    alias_name: str,
+    target: types.ModuleType,
+    *,
+    reject: bool = True,
+    removed: typing.Container[str] = (),
 ) -> typing.Callable[[str], typing.Any]:
     """Turn the module ``alias_name`` into an alias of ``target``.
 
@@ -311,11 +315,17 @@ def forward_to(
     import of the old module binds no removed name, and the public names of ``target``
     for an alias that is not a removal (``reject`` false).
 
+    The names in ``removed`` that ``target`` no longer has raise with the replacement,
+    as the root names do, so ``hasattr`` is false and a from-import names the
+    replacement. Use it when only some names of ``target`` are removed.
+
     Running it again (``importlib.reload``) keeps the module type.
     """
 
     def module_getattr(name: str) -> typing.Any:
         if not name.startswith("__"):
+            if name in removed:
+                raise_removed_name(alias_name, name, None, target.__name__)
             try:
                 return getattr(target, name)
             except AttributeError:
