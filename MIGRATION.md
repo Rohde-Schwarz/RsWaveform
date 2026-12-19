@@ -788,6 +788,7 @@ is what to use in new code, where the model has an equivalent.
 | `RsWaveform.LoadInterface` | `RsWaveform.legacy.LoadInterface` | |
 | `RsWaveform.SaveInterface` | `RsWaveform.legacy.SaveInterface` | |
 | `RsWaveform.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
+| `RsWaveform.IntegerIndexedProperty` | `RsWaveform.legacy.IndexedAccessor` | |
 | `RsWaveform.META_WV_DEFAULTS` | `RsWaveform.legacy.meta.defaults.META_WV_DEFAULTS` | |
 | `RsWaveform.META_IQTAR_DEFAULTS` | `RsWaveform.legacy.meta.defaults.META_IQTAR_DEFAULTS` | |
 | `RsWaveform._KNOWN_META_KEYS` | `RsWaveform.legacy.rswaveform._KNOWN_META_KEYS` | |
