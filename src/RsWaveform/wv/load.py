@@ -100,9 +100,9 @@ class Load(LoadInterface):
         """Run the payload codec (encrypted tags) and the sample decoder."""
         return _decode.decode_waveform(self, tags, dtype)
 
-    def _decode_chunk(self, raw: bytes, tags: dict, samples: int) -> np.ndarray:
+    def _decode_chunk(self, raw: bytes, tags: dict) -> np.ndarray:
         """Decode a payload window, honoring an overridden ``_extract_iq``."""
-        return _decode.decode_chunk(self, raw, tags, samples)
+        return _decode.decode_chunk(self, raw, tags)
 
     # -- legacy template hooks (kept for downstream subclasses) -----------------
 

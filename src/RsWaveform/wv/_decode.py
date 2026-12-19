@@ -321,7 +321,7 @@ def read_window_parent(
     parent_storage = ParentStorage()
     if isinstance(file, str):
         parent_storage.filename = file
-    iq_data = loader._decode_chunk(raw, tags, samples)
+    iq_data = loader._decode_chunk(raw, tags)
     if len(iq_data) != samples:
         raise ValueError(
             "Sanity problem. Sample setting and actual sample count does not match."
@@ -335,12 +335,12 @@ def read_window_parent(
 
 
 @transparent
-def decode_chunk(loader: Load, raw: bytes, tags: dict, samples: int) -> np.ndarray:
+def decode_chunk(loader: Load, raw: bytes, tags: dict) -> np.ndarray:
     """Decode a payload window, honoring an overridden ``_extract_iq`` of ``loader``.
 
     This is the body of ``Load._decode_chunk``. A subclass that overrides
     ``_extract_iq`` receives the window as ``tags["waveform"]``, as in ``read_parent``.
-    ``samples`` is not needed by the stock decoder: the window is the samples.
+    The window is the whole of ``raw``, so no sample count is passed.
     """
     if type(loader)._extract_iq is not _stock_load()._extract_iq:
         return loader._extract_iq({**tags, "waveform": raw})
