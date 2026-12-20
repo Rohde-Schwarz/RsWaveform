@@ -1,9 +1,71 @@
-"""Error and warning classes are importable from the package root."""
+"""Error and warning classes are importable from the package root.
+
+The public surface is three views that must agree: ``RsWaveform.__all__``, the names
+that ``dir(RsWaveform)`` lists, and the names documented in ``docs/api.md``.
+"""
+
+import importlib
+import re
+from pathlib import Path
 
 import pytest
 
 import RsWaveform
 from RsWaveform import errors
+
+API_DOC = Path(__file__).resolve().parents[1] / "docs" / "api.md"
+
+# Names that ``dir(RsWaveform)`` lists but that are not API: subpackages, the 0.6.0
+# root names kept for old code, and imports. A new public-looking name fails the drift
+# test until it is listed in ``__all__`` and ``docs/api.md``, or is added here with a
+# reason.
+NOT_API = frozenset(
+    {
+        # Subpackages and modules. Reachable, but not part of the root API.
+        "bulk",
+        "codecs",
+        "conversion",
+        "errors",
+        "formats",
+        "iqtar",
+        "iqw",
+        "legacy",
+        "meta",
+        "model",
+        "npz",
+        "parent_storage",
+        "storage",
+        "utility",
+        "wv",
+        # Names of the 0.6.0 root namespace that old code may still read.
+        "io",
+        "np",
+        "warnings",
+        # Imports and helpers of the package module.
+        "PackageNotFoundError",
+        "annotations",
+        "raise_removed_name",
+        "reject_on_read",
+        "typing",
+        "version",
+    }
+)
+
+
+def documented_section(heading: str) -> str:
+    """Return the text of ``docs/api.md`` below ``heading``, up to the next ``##``."""
+    lines = API_DOC.read_text(encoding="utf-8").splitlines()
+    start = lines.index(heading)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+        len(lines),
+    )
+    return "\n".join(lines[start + 1 : end])
+
+
+def bullet_names(section: str) -> list[str]:
+    return re.findall(r"^- `([A-Za-z_]\w*)`", section, flags=re.MULTILINE)
+
 
 PUBLIC_ERRORS = [
     "RsWaveformError",
@@ -127,3 +189,27 @@ def test_the_other_removed_root_names_are_not_bound(name):
 def test_the_public_names_are_documented():
     for name in NEW_NAMES:
         assert getattr(RsWaveform, name).__doc__, name
+
+
+def test_the_documented_public_names_are_the_exported_names():
+    documented = bullet_names(documented_section("## Public names"))
+
+    assert len(documented) == len(set(documented)), "a name is documented twice"
+    assert set(documented) == set(RsWaveform.__all__)
+
+
+def test_dir_lists_no_public_name_beyond_all_and_the_known_set():
+    public_in_dir = {name for name in dir(RsWaveform) if not name.startswith("_")}
+
+    assert public_in_dir - set(RsWaveform.__all__) == NOT_API
+    assert not NOT_API & set(RsWaveform.__all__)
+
+
+def test_the_frozen_packages_are_documented_and_importable():
+    names = bullet_names(documented_section("## Frozen packages"))
+
+    assert names == ["legacy", "codecs"]
+    for name in names:
+        assert importlib.import_module(f"RsWaveform.{name}") is getattr(
+            RsWaveform, name
+        )

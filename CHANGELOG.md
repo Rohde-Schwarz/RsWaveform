@@ -7,8 +7,41 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 
 ## [Unreleased]
 
+### Breaking changes
+
+The names that 0.7 deprecated are removed, and so are the items below. Each line names
+the replacement. The steps and examples are in the "0.7 to 1.0" section of
+[MIGRATION.md][migration].
+
+- The 0.6 root names (`RsWaveform.Storage`, `ParentStorage`, `Meta`, `LoadInterface`,
+  `SaveInterface`, `IndexedAccessor`, `RsWaveform.RsWaveform`, `Iqw`, `IqTar`, and the
+  constants `META_WV_DEFAULTS`, `META_IQTAR_DEFAULTS` and `_KNOWN_META_KEYS`) raise an
+  error when read. Use the same name from `RsWaveform.legacy`, or `Waveform`, `load` and
+  `save` in new code ([MIGRATION.md][migration]).
+- The old module paths (`RsWaveform.storage`, `parent_storage`, `load_interface`,
+  `save_interface`, `meta` and `utility.integer_indexedproperty`) no longer give the
+  removed names. Use the same name from `RsWaveform.legacy` ([MIGRATION.md][migration]).
+- Assigning a root name, such as `RsWaveform.ParentStorage = ...`, no longer changes the
+  legacy classes. Use `RsWaveform.legacy.rswaveform` for that assignment instead
+  ([MIGRATION.md][migration]).
+- The `scale` keyword of wv saves (`save`, `WvWriter`, `write_many` and `convert`) raises
+  `TypeError`. Use `gain` in (0, 1], or omit it for full scale ([MIGRATION.md][migration]).
+- A `bool` index such as `wf.data[True]` raises `ValueError`. Use an `int` index, such as
+  `1` for `True` ([MIGRATION.md][migration]).
+- `RsWaveform.utility.fake_jit` and the 0.5 helpers of `wv.Load`, such as
+  `_extract_pairs`, are removed. Use `_extract_iq` for a payload hook. `fake_jit` has no
+  replacement, because numba is no longer used ([MIGRATION.md][migration]).
+- The alias `IntegerIndexedProperty` is removed from the root, from `RsWaveform.legacy`
+  and from `RsWaveform.utility.integer_indexedproperty`. Use
+  `RsWaveform.legacy.IndexedAccessor` ([MIGRATION.md][migration]).
+- The `write_many` of the `wv` package is removed. Use `RsWaveform.write_many` with
+  `target_format="wv"` ([MIGRATION.md][migration]).
+
 ### Added
 
+- Document the public names (`docs/api.md`) and the versioning and deprecation policy
+  (`docs/policy.md`). A test keeps `RsWaveform.__all__`, `dir(RsWaveform)` and the list
+  in `docs/api.md` in step.
 - Add `RsWaveform.registry.register_format` to register your own file format, so
   that `load`, `save` and `convert` can read and write it by name.
 
@@ -57,7 +90,8 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   `RsWaveform.write_many` with `target_format="wv"` for files of any suffix.
 
 ## [0.7.0] - 2026-12-15
->RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
+
+RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
 `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform` types. The classes
 of 0.6 move to `RsWaveform.legacy` and keep working as before. See `MIGRATION.md`
 for the move to the typed API and the deprecation timeline: 0.7 warns, 1.0
@@ -533,3 +567,5 @@ The suite is in `benchmarks/`; numbers are in `benchmarks/results/`.
 [0.3.0]: https://github.com/Rohde-Schwarz/RsWaveform/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/Rohde-Schwarz/RsWaveform/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/Rohde-Schwarz/RsWaveform/releases/tag/0.1.0
+
+[migration]: https://github.com/Rohde-Schwarz/RsWaveform/blob/main/MIGRATION.md

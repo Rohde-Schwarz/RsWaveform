@@ -7,6 +7,7 @@ installation.md
 usage.md
 migration.md
 api.md
+policy.md
 changelog.md
 contributing.md
 ```
