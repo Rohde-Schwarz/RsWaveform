@@ -1,14 +1,177 @@
-# Migrating from RsWaveform 0.6 to 0.7
+# Migrating RsWaveform
+
+This guide covers the upgrades from 0.6 to 1.0. The first part covers 0.7 to 1.0, the
+second 0.6 to 0.7.
+
+## 0.7 to 1.0
+
+1.0 removes the names that 0.7 deprecated, and the `scale` keyword of wv saves. On 0.7
+these ran with a `DeprecationWarning`; on 1.0 they fail. Everything else in 0.7 stays:
+the typed API, the classes of `RsWaveform.legacy` with their behavior, the payload codec
+contract and the legacy subclass hooks.
+
+Code that imports the legacy classes from `RsWaveform.legacy` needs no change.
+
+### What to change, most likely first
+
+| Your 0.7 code | What 1.0 does | Change it to |
+|---|---|---|
+| `RsWaveform.Storage`, `RsWaveform.ParentStorage`, `RsWaveform.Meta` and the other 0.6 root names | `AttributeError` | the same name from `RsWaveform.legacy`, or `Waveform`, `load` and `save` |
+| `from RsWaveform import Storage` | `ImportError` | `from RsWaveform.legacy import Storage` |
+| `save(path, scale=...)` for a `.wv` file, and `scale=` of `WvWriter`, `write_many` and `convert` | `TypeError` | `gain=` in (0, 1], or nothing for full scale |
+| `from RsWaveform.storage import Storage` and the other old module paths | `ImportError` | the same name from `RsWaveform.legacy` |
+| `wf.data[True]` and `wf.meta[False]` | `ValueError` | an `int` key: `wf.data[1]`, `wf.meta[0]` |
+| `RsWaveform.IntegerIndexedProperty` | `AttributeError` | `RsWaveform.legacy.IndexedAccessor` |
+| `write_many` of the `wv` package | `AttributeError` | `RsWaveform.write_many` with `target_format="wv"` |
+| a subclass of `wv.Load` that defines `_extract_iq_chunks` | `TypeError` when the class is created | override `_extract_iq` |
+| `RsWaveform.ParentStorage = ...` and the other root names | no effect on the legacy classes | assign the name in `RsWaveform.legacy.rswaveform` |
+| the module `utility.fake_jit` and the 0.5 helpers of `wv.Load` | `AttributeError` or `ImportError` | nothing for `fake_jit`; `_extract_iq` for a payload hook |
+
+The full lists of removed names are the tables "Names removed in 1.0" and "Other names
+that are removed in 1.0" in the 0.6 to 0.7 part below.
+
+Before you upgrade, run your tests on 0.7.x with `-W error::DeprecationWarning`. Each
+warning names the replacement, and the table above lists the same replacements. The flag
+catches only the warnings that 0.7 emits, so it has no effect on 1.0.
+
+On 1.0 the 0.6 root names are not bound. `hasattr(RsWaveform, name)` is `False` for them,
+with one exception: `RsWaveform`, `Iqw` and `IqTar` stay bound, so that 0.6.0 pickles
+still load. Reading one of those three returns the legacy class without a warning.
+
+### Examples
+
+#### Root names
+
+```python
+import RsWaveform
+
+try:
+    RsWaveform.Storage  # 0.7: works with a DeprecationWarning. 1.0: AttributeError.
+except AttributeError as error:
+    print(error)
+
+storage_class = RsWaveform.legacy.Storage  # the same class, from the legacy package
+print(storage_class.__name__)
+```
+
+```text
+RsWaveform.Storage was removed in 1.0; use RsWaveform.legacy.Storage instead, or the model type Waveform in new code
+Storage
+```
+
+#### The scale keyword of wv saves
+
+```python
+import numpy as np
+from RsWaveform import Waveform
+
+w = Waveform(np.full(4, 0.5 + 0j, dtype=np.complex64), 1e6)
+
+try:
+    w.save("half.wv", scale=32768)  # 0.7: DeprecationWarning. 1.0: TypeError.
+except TypeError as error:
+    print(error)
+
+w.save("half.wv", gain=0.5)  # gain in (0, 1]: half of full scale
+```
+
+```text
+wv save does not take 'scale'; options: gain, rounding
+```
+
+The `scale` keyword of `.iq.tar` saves is unchanged. It still sets the full-scale
+voltage that the file stores as `ScalingFactor`.
+
+#### Old module paths
+
+```python
+try:
+    from RsWaveform.storage import Storage  # 0.7: works with a DeprecationWarning
+except ImportError as error:
+    print(error)
+
+from RsWaveform.legacy import Storage  # the same class
+print(Storage.__name__)
+```
+
+```text
+RsWaveform.storage.Storage was removed in 1.0; use RsWaveform.legacy.Storage instead, or the model type Waveform in new code
+Storage
+```
+
+#### A bool index
+
+```python
+import RsWaveform
+
+wf = RsWaveform.legacy.RsWaveform(file="tests/data/dummy_mwv.wv")
+
+try:
+    wf.data[True]  # 0.7: selects storage 1, with a DeprecationWarning. 1.0: ValueError.
+except ValueError as error:
+    print(error)
+
+print(type(wf.data[1]).__name__)  # use an int key: 1 is the storage that True selected
+```
+
+```text
+bool keys are removed in 1.0; use an int key
+ndarray
+```
+
+#### write_many of the wv package
+
+```python
+import numpy as np
+import RsWaveform
+from RsWaveform import Waveform
+
+w = Waveform(np.full(4, 0.5 + 0j, dtype=np.complex64), 1e6)
+
+try:
+    RsWaveform.wv.write_many([("old.wv", w)])  # removed in 1.0
+except AttributeError as error:
+    print(error)
+
+RsWaveform.write_many([("new.wv", w)], target_format="wv")
+```
+
+```text
+module 'RsWaveform.wv' has no attribute 'write_many'
+```
+
+#### A subclass that defines a removed helper
+
+```python
+from RsWaveform import wv
+
+try:
+
+    class OldLoad(wv.Load):
+        @staticmethod
+        def _extract_iq_chunks(*args):
+            return None
+
+except TypeError as error:
+    print(error)
+```
+
+```text
+OldLoad overrides _extract_iq_chunks, which was removed in 1.0; override _extract_iq for a payload hook, or use a codec
+```
+
+## 0.6 to 0.7
 
 RsWaveform 0.7 adds a typed API for loading and saving waveform files. The classes of
-0.6 move to `RsWaveform.legacy`. Your 0.6 code keeps working. The old names now emit a
-`DeprecationWarning` that tells you the new name.
+0.6 move to `RsWaveform.legacy`. Your 0.6 code keeps working. In 0.7 the old names
+emitted a `DeprecationWarning` that told you the new name. 1.0 removed them; see the
+0.7 to 1.0 section above.
 
 This guide is for readers who know 0.6. Every Python example runs as it is. Examples
 write their files into the current directory. Examples that read `tests/data/...` use
 the sample files of the RsWaveform repository; use your own files instead.
 
-## What changes
+### What changes
 
 - New: `RsWaveform.load` and `RsWaveform.save`, and the dataclasses `Waveform`,
   `MultiSegmentWaveform` and `MultiChannelWaveform`.
@@ -20,10 +183,11 @@ the sample files of the RsWaveform repository; use your own files instead.
   names. See [Deprecation timeline](#deprecation-timeline).
 - RsWaveform needs `typing_extensions>=4.13` now. It installs with the package.
 
-## Fastest fix: change the import
+### Fastest fix: change the import
 
-If you only want to silence the warnings, read the classes from `RsWaveform.legacy`.
-The code that uses them stays as it is.
+Reading the classes from `RsWaveform.legacy` is the fastest fix on 0.7. It silences the
+warnings, and the code that uses the classes stays as it is. On 1.0 this change is
+required, because the root names are removed.
 
 ```python
 import RsWaveform
@@ -42,7 +206,7 @@ print(wf.meta[0]["clock"])
 `import RsWaveform` and `import RsWaveform.legacy` are silent. `Iqw`, `IqTar` and the
 other legacy names work the same way: `RsWaveform.legacy.Iqw`, `RsWaveform.legacy.IqTar`.
 
-## Old code, new code
+### Old code, new code
 
 | Task | 0.6 (legacy classes) | 0.7 (typed API) |
 |---|---|---|
@@ -59,7 +223,7 @@ other legacy names work the same way: `RsWaveform.legacy.Iqw`, `RsWaveform.legac
 You can move one call at a time. The legacy classes and the typed API read and write
 the same files.
 
-## Load
+### Load
 
 `RsWaveform.load(path)` returns what the file holds.
 
@@ -94,7 +258,7 @@ The format comes from the suffix (`.wv`, `.iqw`, `.iq.tar`, `.npz`, in any lette
 A stream has no suffix and needs `format=`, one of `"wv"`, `"iqw"`, `"iqtar"` and
 `"npz"` (the iq.tar format is `"iqtar"`).
 
-### Ask for a type
+#### Ask for a type
 
 The class that you call decides the type of the result. Use it when you know what the
 file holds. `Waveform.load` of a file with several parts raises `RsWaveformError`, with
@@ -125,7 +289,7 @@ the file holds 2 segments, not one waveform; use MultiSegmentWaveform.load to re
 `RsWaveform.load(path, as_type=cls)` is the function behind the classmethods. A format
 accepts only some types, see [Which format holds which type](#which-format-holds-which-type).
 
-### Options
+#### Options
 
 All formats take `format`, `offset`, `count` and `as_type`. The other options depend on
 the format. An option that the format does not know raises `TypeError` and the message
@@ -171,7 +335,7 @@ complex128
 - An iqw file has no clock. A loaded iqw waveform has the clock 1 GHz unless you pass
   `clock=`.
 
-### Typed load is stricter than the legacy loaders
+#### Typed load is stricter than the legacy loaders
 
 A `Waveform` needs a clock that is a finite number above zero. A file that stores
 another clock does not load through `RsWaveform.load`: a wv file with `CLOCK:0` raises
@@ -184,7 +348,7 @@ raise `IqTarParseError`). iqw has no header, so an empty iqw file loads as a wav
 with 0 samples, and other bytes load as samples (pairs of float32) when their size
 fits. A size that does not fit raises `WaveformFileError`.
 
-## Save
+### Save
 
 `w.save(path)` and `RsWaveform.save(w, path)` do the same. The format comes from the
 suffix or from `format=`.
@@ -245,7 +409,7 @@ stream without `tell()` raises `AttributeError`. To save to a pipe or a socket, 
 can seek (`io.UnsupportedOperation` otherwise); wv and iqw files load from any readable
 stream.
 
-## Multi-segment and multi-channel files
+### Multi-segment and multi-channel files
 
 A segment is one part of a sequence. A channel is one of several parallel signals.
 They have different rules, so they have different types.
@@ -255,7 +419,7 @@ They have different rules, so they have different types.
 - `MultiChannelWaveform` holds parallel channels. All channels must have the same
   length and the same clock. A multi-channel iq.tar file loads as this type.
 
-### Which format holds which type
+#### Which format holds which type
 
 | Format | `Waveform` | `MultiSegmentWaveform` | `MultiChannelWaveform` |
 |---|---|---|---|
@@ -309,7 +473,7 @@ channel 1 has 500 samples, channel 0 has 1000
 iqw files cannot hold MultiSegmentWaveform; accepted types: Waveform
 ```
 
-### Parts are read-only
+#### Parts are read-only
 
 A collection keeps its parts in the read-only attribute `parts`, a tuple. You can
 iterate over a collection, index it with an integer and ask for `len()`. A slice or a
@@ -359,7 +523,7 @@ The model classes are mutable dataclasses. A `Waveform` keeps the array that you
 it, without a copy. The constructor checks its fields once. Equality compares the
 clock, the metadata and the samples by value.
 
-## Metadata
+### Metadata
 
 The metadata of a `Waveform` is a plain `dict`. The keys are the names that the legacy
 `Meta` uses, with one rename: the iq.tar `ScalingFactor` is `full_scale_volts`. A key
@@ -389,7 +553,7 @@ A loaded wv file can hold more keys than the file has tags, such as `center_freq
 or `scalingfactor`. The legacy `Meta` merges them in as defaults. They mean nothing
 for wv.
 
-### The format decides how metadata is split
+#### The format decides how metadata is split
 
 A file with several parts has metadata for the whole file and metadata for each part.
 A file with one part loaded as a collection splits its metadata the same way, so it
@@ -427,7 +591,7 @@ print("copyright" in collection.meta, "comment" in collection.meta)
 True False
 ```
 
-### The clock is a field
+#### The clock is a field
 
 The sample rate is the field `clock` of a `Waveform`. A typed load puts no `clock` key
 in `meta`, for every format. A save writes the field and ignores a `clock` key in
@@ -454,7 +618,7 @@ print(loaded.clock, "clock" in loaded.meta)
 
 The legacy classes are unchanged: their `Meta` still holds the key `clock`.
 
-## Bulk reading and writing
+### Bulk reading and writing
 
 `read_many` and `write_many` take model objects.
 
@@ -499,7 +663,7 @@ except TypeError as error:
 TypeError
 ```
 
-## Warnings on save and staging
+### Warnings on save and staging
 
 A save warns when it loses information. The bytes of the file do not change.
 
@@ -589,7 +753,7 @@ file before it moves the first one. Any other batch of iq.tar and npz targets mo
 each file as soon as it is written. If the call is interrupted, the staging directories
 are removed.
 
-## npz layout and file metadata
+### npz layout and file metadata
 
 npz stores several entries without saying whether they are segments or channels. A
 save of a `MultiSegmentWaveform` or `MultiChannelWaveform` now writes two optional
@@ -630,7 +794,7 @@ and `write_many` for legacy items) do not write them, so their files are byte fo
 what they were. Readers of 0.6 and the legacy loaders ignore the new members: they read
 the same samples and clocks, but see only the metadata of each entry.
 
-## `scale`, `gain` and `full_scale_volts`
+### `scale`, `gain` and `full_scale_volts`
 
 The 0.6 keyword `scale` meant one thing per format. The typed API names the meanings.
 
@@ -697,7 +861,7 @@ print(round(float(RsWaveform.load("twice.iq.tar").iq[0].real), 3))
 2.0
 ```
 
-## Pickle
+### Pickle
 
 Pickles of the legacy classes name the module of the class. The classes moved, so the
 module names changed.
@@ -731,7 +895,7 @@ True
 RsWaveform.legacy.storage
 ```
 
-## Deprecation timeline
+### Deprecation timeline
 
 | Release | Old names (root and old modules) | `RsWaveform.legacy` |
 |---|---|---|
@@ -756,6 +920,7 @@ the same reads now raise:
   resolvable, and `hasattr` and `getattr` still see them although reading them in source
   raises. The old modules keep their removed names for the same reason, so
   `hasattr(RsWaveform.storage, "Storage")` is `True`.
+
 ```python
 import RsWaveform
 
@@ -771,7 +936,7 @@ RsWaveform.Storage was removed in 1.0; use RsWaveform.legacy.Storage instead, or
 
 `RsWaveform.legacy` stays through 1.x.
 
-### Names removed in 1.0
+#### Names removed in 1.0
 
 Each row is a name that 1.0 removed. Reading it as an attribute raises `AttributeError`,
 and a `from` import raises `ImportError`; both name the second column. The third column
@@ -832,7 +997,7 @@ name in `RsWaveform.legacy.rswaveform` instead.
 | `RsWaveform.save_interface.warn_gain_and_scale_ignored` | `RsWaveform.legacy.save_interface.warn_gain_and_scale_ignored` | |
 | `RsWaveform.utility.integer_indexedproperty.IndexedAccessor` | `RsWaveform.legacy.IndexedAccessor` | |
 
-### Other names that are removed in 1.0
+#### Other names that are removed in 1.0
 
 0.7 warned on use of these names. 1.0 removes them: each one now raises an error or
 fails to import.
@@ -846,7 +1011,7 @@ fails to import.
 | the module `utility.fake_jit` of the package | nothing: RsWaveform no longer uses numba |
 | the private `wv.Load` helpers of 0.5 and 0.6 (`_extract_pairs`, `_fix_to_double`, `_extract_iq_chunks` and the regular-expression helpers) | `_extract_iq` for a payload hook, or a codec |
 
-## Subclass hooks and codecs stay
+### Subclass hooks and codecs stay
 
 Code that subclasses the legacy `Load` and `Save` classes keeps working, with one
 exception for iqw loading, listed below. The hooks and the codec contract are part of
@@ -950,7 +1115,7 @@ print(loaded.meta["encryption_flag"], round(float(loaded.iq[0].real), 3))
 True 0.5
 ```
 
-### A `write_many` call with wv and iq.tar targets
+#### A `write_many` call with wv and iq.tar targets
 
 A `write_many` call that has a wv target and an iq.tar target cannot pass an iq.tar
 `scale` any more. `scale` is removed for wv, so the call raises `TypeError` for the
@@ -978,13 +1143,15 @@ scale is removed for wv files; use gain instead
 
 A batch of both formats without `scale` still works.
 
-## Checklist
+### Checklist
 
-1. Run your tests with `-W error::DeprecationWarning`. Each warning names a replacement.
+1. Run your tests on 0.6 or 0.7 with `-W error::DeprecationWarning`. Each warning names
+   a replacement.
 2. Replace the old names with `RsWaveform.legacy.<name>`, or move to `RsWaveform.load`
    and `RsWaveform.save`.
 3. Replace `scale=` of wv saves with `gain=`. Saves of loaded iq.tar files need no
    `scale=1`; do not pass the loaded `full_scale_volts` as `scale`.
 4. If 0.6 must read your pickles, write them with 0.6, or stop using pickle for
    waveform data. Pickles written by 0.7 do not load on 0.6.
-5. Do this before you update to 1.0.
+5. Items 1 to 3 are also the first steps of the upgrade to 1.0. For 1.0, follow the
+   0.7 to 1.0 section at the top of this guide.
