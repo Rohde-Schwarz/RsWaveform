@@ -5,19 +5,10 @@ import typing
 from .._alias import forward_to
 from ..legacy import meta as _target
 
-if typing.TYPE_CHECKING:
-    # Static checkers see exactly the public names, so a typo is an error.
-    from ..legacy.meta import (
-        Meta as Meta,
-    )
-    from ..legacy.meta import (
-        MetaIqtar as MetaIqtar,
-    )
-    from ..legacy.meta import (
-        MetaWv as MetaWv,
-    )
-else:
-    # At run time every name of the legacy module resolves, as it did before.
+if not typing.TYPE_CHECKING:
+    # Static checkers see no name here: the names are removed, so a type checker
+    # rejects them. At run time pickle still resolves them, and a read in source code
+    # raises with the replacement.
     __getattr__ = forward_to(__name__, _target)
 
 # The old submodules, imported so that `RsWaveform.meta.meta_wv` resolves as before.
