@@ -35,7 +35,6 @@ from RsWaveform import (
     MultiChannelWaveform,
     MultiSegmentWaveform,
     Waveform,
-    _shim_warning,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,7 +218,12 @@ def table_rows(tables_: list[list[list[str]]]) -> list[tuple[str, str, list[str]
     return rows
 
 
-NAME_ROWS = table_rows(tables(MIGRATION, "Names that warn"))
+NAME_ROWS = table_rows(tables(MIGRATION, "Names removed in 1.0"))
+
+# The removed root names that are not bound at all (see ``RsWaveform.__getattr__``).
+_UNBOUND_ROOT_NAMES = frozenset(
+    typing.cast("typing.Any", RsWaveform)._UNBOUND_REMOVED_NAMES  # noqa: SLF001
+)
 
 
 def resolve(path: str) -> tuple[types.ModuleType, str]:
@@ -249,37 +253,46 @@ def test_the_name_tables_have_rows():
 @pytest.mark.parametrize(
     ("old", "replacement", "new_code"), NAME_ROWS, ids=[row[0] for row in NAME_ROWS]
 )
-def test_a_listed_name_warns_with_its_replacement(old, replacement, new_code):
-    _shim_warning.reset_record()
+def test_a_listed_name_raises_with_its_replacement(old, replacement, new_code):
     module, name = resolve(old)
 
-    with warnings.catch_warnings(record=True) as record:
-        warnings.simplefilter("always")
-        old_object = read_attribute(module, name)
-
-    [warning] = [w for w in record if issubclass(w.category, DeprecationWarning)]
-    assert warning.category is DeprecationWarning
-    text = str(warning.message)
-    assert text.startswith(f"{old} is deprecated and will be removed in 1.0; ")
+    with pytest.raises(AttributeError) as info:
+        read_attribute(module, name)
+    text = str(info.value)
+    assert text.startswith(f"{old} was removed in 1.0; ")
     assert f"use {replacement} instead" in text
     for item in new_code:
         assert item in text
 
+    with pytest.raises(ImportError, match="was removed in 1.0"):
+        exec(  # noqa: S102 - a fixed import statement of the table
+            compile(f"from {module.__name__} import {name}", __file__, "exec"), {}
+        )
+
+    if module is RsWaveform and name in _UNBOUND_ROOT_NAMES:
+        # Not bound: introspection sees nothing, and a default comes back.
+        sentinel = object()
+        assert hasattr(module, name) is False
+        assert getattr(module, name, sentinel) is sentinel
+        return
+
+    old_object = getattr(module, name)  # pickle resolves it this way
     new_module, new_name = resolve(replacement)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        new_object = read_attribute(new_module, new_name)
+    new_object = getattr(new_module, new_name)
     if isinstance(old_object, type) and old_object is not new_object:
         assert issubclass(old_object, new_object)
     else:
         assert old_object is new_object
 
 
-def test_the_root_names_that_warn_are_in_the_table():
-    warned = typing.cast("typing.Any", type(RsWaveform))._warn_targets  # noqa: SLF001
+def test_the_root_names_that_were_removed_are_in_the_table():
+    removed = {
+        *typing.cast("typing.Any", type(RsWaveform))._removed_targets,  # noqa: SLF001
+        *_UNBOUND_ROOT_NAMES,
+    }
     documented = {old for old, _, _ in NAME_ROWS}
 
-    missing = {f"RsWaveform.{name}" for name in warned} - documented
+    missing = {f"RsWaveform.{name}" for name in removed} - documented
     assert not missing
     assert "RsWaveform.IntegerIndexedProperty" in documented
 
@@ -314,9 +327,13 @@ def test_every_name_that_an_old_module_defines_is_in_the_table(module_name):
     target = typing.cast("typing.Any", type(module))._alias_target  # noqa: SLF001
     documented = {old for old, _, _ in NAME_ROWS}
 
+    # The alias lists no name in ``__all__``; the names of the target are the old ones.
+    old_names = getattr(target, "__all__", None) or [
+        name for name in vars(target) if not name.startswith("_")
+    ]
     missing = [
         f"{module_name}.{name}"
-        for name in module.__all__
+        for name in old_names
         if defined_in(getattr(target, name), target)
         and f"{module_name}.{name}" not in documented
     ]
@@ -363,7 +380,8 @@ def test_the_other_deprecations_warn_as_the_table_says(tmp_path):
     [
         "import RsWaveform; import RsWaveform.legacy",
         (
-            "import RsWaveform; getattr(RsWaveform, 'Storage'); "
+            "import RsWaveform; getattr(RsWaveform, 'Iqw'); "
+            "getattr(RsWaveform, 'Storage', None); "
             "hasattr(RsWaveform, 'Meta'); dir(RsWaveform); vars(RsWaveform)"
         ),
         "from RsWaveform import *",
@@ -383,15 +401,9 @@ def test_the_paths_that_the_timeline_calls_silent_are_silent(code):
     assert result.returncode == 0, result.stderr
 
 
-def test_reading_an_old_name_fails_under_the_error_filter_and_names_the_new_path():
+def test_reading_a_removed_name_raises_and_names_the_new_path():
     result = subprocess.run(  # noqa: S603 - the test interpreter and fixed code
-        [
-            sys.executable,
-            "-W",
-            "error::DeprecationWarning",
-            "-c",
-            "import RsWaveform; RsWaveform.Storage",
-        ],
+        [sys.executable, "-c", "import RsWaveform; RsWaveform.Storage"],
         capture_output=True,
         text=True,
         check=False,
@@ -399,6 +411,7 @@ def test_reading_an_old_name_fails_under_the_error_filter_and_names_the_new_path
     )
 
     assert result.returncode != 0
+    assert "AttributeError" in result.stderr
     assert "RsWaveform.legacy.Storage" in result.stderr
 
 
@@ -511,7 +524,8 @@ def resolves(path: str) -> bool:
 
 
 def test_every_dotted_name_in_the_migration_guide_exists():
-    names = dotted_names(MIGRATION)
+    # The removed root names that are not bound have their own test above.
+    names = dotted_names(MIGRATION) - {f"RsWaveform.{n}" for n in _UNBOUND_ROOT_NAMES}
     assert len(names) >= 60
 
     with warnings.catch_warnings():
