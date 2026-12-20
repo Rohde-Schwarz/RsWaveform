@@ -69,7 +69,10 @@ one is a breaking change. See the [versioning and deprecation policy](policy.md)
 
 ### Old module aliases
 
-These two names come from 0.6.0. They stay in `__all__` through 1.x.
+These two names are the old module paths of `RsWaveform.legacy.load_interface` and
+`RsWaveform.legacy.save_interface`, from 0.6.0. They stay in `__all__` through 1.x, for
+old imports and for pickles. Reading a name that the legacy module does not have raises
+`AttributeError`. They are removed in 2.0 at the earliest.
 
 - `load_interface`
 - `save_interface`

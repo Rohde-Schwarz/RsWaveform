@@ -16,8 +16,12 @@ this policy.
   iqw savers). They keep working through 1.x, see below.
 
 Names that start with an underscore are internal. So is everything that the list above
-does not name. The format packages (`RsWaveform.wv`, `iqw`, `iqtar`, `npz`) are not on
-the list, so this policy does not cover them yet.
+does not name.
+
+The format packages (`RsWaveform.wv`, `iqw`, `iqtar`, `npz`) are public only for the
+names that [docs/api.md](api.md) documents. It documents none of their names yet, so
+this policy freezes none of them, apart from the hooks listed above and the legacy
+classes in `RsWaveform.legacy`. Whether to document them is an open question.
 
 ## What is breaking
 
@@ -53,6 +57,14 @@ The hooks `wv.Load._extract_iq`, `wv.Save._prepare_data` and `iqw.Save._prepare_
 work through 1.x. A 1.x minor release may warn about them with a `DeprecationWarning`.
 They are removed in 2.0 at the earliest, after such a warning. Helper methods that 0.5
 had and that 1.0 removed, such as `_extract_iq_chunks`, were not hooks; they are gone.
+
+## Old module aliases
+
+`load_interface` and `save_interface` are the old module paths of
+`RsWaveform.legacy.load_interface` and `RsWaveform.legacy.save_interface`. They stay in
+`RsWaveform.__all__` through 1.x, for old imports and for pickles. Reading a name that
+the legacy module does not have raises `AttributeError`. They are removed in 2.0 at the
+earliest.
 
 ## Pickles
 

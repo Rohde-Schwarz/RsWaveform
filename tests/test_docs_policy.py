@@ -166,6 +166,20 @@ def test_the_policy_states_the_public_surface_and_the_deprecation_rules():
         assert term in text, term
 
 
+def paragraph_with(text: str, needle: str) -> str:
+    """Return the first paragraph of ``text`` that contains ``needle``."""
+    return next(p for p in text.split("\n\n") if needle in p)
+
+
+def test_the_policy_says_what_the_format_packages_and_the_old_aliases_promise():
+    text = read(POLICY)
+
+    assert "docs/api.md" in paragraph_with(text, "`RsWaveform.wv`")
+    aliases = paragraph_with(text, "`load_interface`")
+    assert "AttributeError" in aliases
+    assert "2.0" in aliases
+
+
 def test_the_policy_is_linked_from_the_readme_and_the_docs_index():
     index_toctree = read(DOCS_INDEX)
 

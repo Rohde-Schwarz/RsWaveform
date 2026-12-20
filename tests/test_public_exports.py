@@ -205,6 +205,13 @@ def test_dir_lists_no_public_name_beyond_all_and_the_known_set():
     assert not NOT_API & set(RsWaveform.__all__)
 
 
+def test_the_old_module_aliases_are_documented_as_legacy_until_2_0():
+    aliases = documented_section("## Public names").split("### Old module aliases")[1]
+
+    for phrase in ("AttributeError", "pickles", "removed in 2.0"):
+        assert phrase in aliases, phrase
+
+
 def test_the_frozen_packages_are_documented_and_importable():
     names = bullet_names(documented_section("## Frozen packages"))
 
