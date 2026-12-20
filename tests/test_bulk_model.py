@@ -500,13 +500,6 @@ class TestWriteManyWritesModelObjects:
 
         assert _bytes(written) == _single_save(tagged, written)
 
-    def test_the_wv_function_takes_model_objects_too(self, tmp_path):
-        from RsWaveform.wv import write_many as wv_write_many
-
-        (written,) = wv_write_many([(tmp_path / "w.dat", _waveform())])
-
-        assert _bytes(written) == _single_save(_waveform(), written, format="wv")
-
     def test_the_objects_are_encoded_by_the_encoder_of_the_public_save(
         self, tmp_path, monkeypatch
     ):
@@ -731,8 +724,8 @@ class TestWriteManyRefusesBadCallsBeforeWriting:
             )
         assert not (tmp_path / "a.wv").exists()
 
-    def test_gain_and_scale_together_are_refused_for_a_wv_model_object(self, tmp_path):
-        with pytest.raises(ValueError, match="gain"):
+    def test_scale_is_refused_for_a_wv_model_object_before_writing(self, tmp_path):
+        with pytest.raises(TypeError, match="scale"):
             RsWaveform.write_many(
                 [(tmp_path / "a.wv", _waveform())], gain=0.5, scale=1.0
             )
@@ -766,18 +759,6 @@ class TestWriteManyOptionsForModelObjects:
             waveform, written, gain=0.5, rounding="half_up"
         )
         assert _bytes(written) != away
-
-    def test_the_deprecated_wv_scale_reaches_the_file(self, tmp_path):
-        waveform = _waveform()
-        with pytest.warns(DeprecationWarning):
-            reference = _single_save(waveform, tmp_path / "w.wv", scale=0.5)
-
-        with pytest.warns(DeprecationWarning):
-            (written,) = RsWaveform.write_many(
-                [(tmp_path / "w.wv", waveform)], scale=0.5
-            )
-
-        assert _bytes(written) == reference
 
     def test_the_iqtar_scale_reaches_the_archive(self, tmp_path):
         waveform = _waveform()
@@ -817,52 +798,6 @@ class TestWriteManyOptionsForModelObjects:
             )
 
         assert _bytes(written) == _single_save(waveform, written)
-
-    @pytest.mark.parametrize("workers", [1, 3])
-    def test_the_deprecated_wv_scale_warns_once_for_the_call(self, tmp_path, workers):
-        pairs = [(tmp_path / f"w{index}.wv", _waveform(8, index)) for index in range(3)]
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            RsWaveform.write_many(pairs, scale=0.5, workers=workers)
-
-        messages = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-        assert len(messages) == 1
-        assert "scale argument is deprecated" in str(messages[0].message)
-
-    def test_the_deprecated_wv_scale_warns_once_for_a_mixed_call(self, tmp_path):
-        pairs = [
-            (tmp_path / "a.wv", _waveform()),
-            (tmp_path / "b.wv", _item()),
-            (tmp_path / "c.wv", _segments()),
-        ]
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            RsWaveform.write_many(pairs, scale=0.5)
-
-        assert len([w for w in caught if "scale argument" in str(w.message)]) == 1
-
-    def test_the_warning_filters_are_restored_after_the_call(self, tmp_path):
-        before = list(warnings.filters)
-
-        with pytest.warns(DeprecationWarning):
-            RsWaveform.write_many([(tmp_path / "w.wv", _waveform())], scale=0.5)
-
-        assert list(warnings.filters) == before
-
-    @pytest.mark.filterwarnings("ignore:the scale argument:DeprecationWarning")
-    def test_other_deprecation_warnings_of_a_save_are_not_hidden(
-        self, tmp_path, monkeypatch
-    ):
-        def noisy(waveform: Any, staged: Any, format: str, **kwargs: Any) -> None:
-            warnings.warn("another deprecation", DeprecationWarning, stacklevel=1)
-            Path(staged).write_bytes(b"x")
-
-        monkeypatch.setattr(_io, "encode_staged", noisy)
-
-        with pytest.warns(DeprecationWarning, match="another deprecation"):
-            RsWaveform.write_many([(tmp_path / "w.wv", _waveform())], scale=0.5)
 
     def test_npz_warns_once_for_the_call_not_once_per_object(self, tmp_path):
         pairs = [

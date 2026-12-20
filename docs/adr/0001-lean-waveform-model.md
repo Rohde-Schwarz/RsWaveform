@@ -322,9 +322,10 @@ These hooks stay supported through 1.x. Their current behavior is the contract.
   payload as before, and the hooks add no second path.
 
 Not part of the contract: the private `wv.Load` helpers in the 0.6.0 changelog. The base
-`_extract_iq_chunks` emits a `DeprecationWarning` when it runs, and the helpers are
-removed in 1.0. `load_in_chunks` still calls an override of `_extract_iq_chunks`
-(`wv/load.py`), so until 1.0 it remains a de-facto hook.
+`_extract_iq_chunks` emitted a `DeprecationWarning` when it ran. The helpers are removed
+in 1.0, and a subclass that still defines `_extract_iq_chunks` raises `TypeError` when
+the class is created (`wv/load.py`). `load_in_chunks` decodes its window through
+`_extract_iq` (or the stock decoder), so no hook of 0.5 is still called.
 
 No warning for the hooks in 0.7. A deprecation warning may ship in a later 1.x
 minor release, after downstream plugins have moved to the codec-only path, as a
@@ -334,14 +335,15 @@ separate change.
 
 Moved to `RsWaveform.legacy`: `RsWaveform`, `Iqw`, `IqTar`, `ParentStorage`, `Storage`,
 `Meta` (with `meta_base`, `meta_wv` and `meta_iqtar`), `LoadInterface`, `SaveInterface`,
-`IndexedAccessor` and `IntegerIndexedProperty`. Three module constants of the 0.6 package
-root moved with them: `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` now live in
+`IndexedAccessor` and `IntegerIndexedProperty` (1.0 removes the latter). Three module
+constants of the 0.6 package root moved with them: `META_WV_DEFAULTS` and `META_IQTAR_DEFAULTS` now live in
 `RsWaveform.legacy.meta.defaults`, and `_KNOWN_META_KEYS`, a private name, lives in
 `RsWaveform.legacy.rswaveform`.
 
 Alias modules keep the old import paths working: `RsWaveform.storage`,
 `parent_storage`, `meta` (with submodules), `load_interface`, `save_interface` and
-`utility.integer_indexedproperty`. Each resolves names through a module `__getattr__`
+`utility.integer_indexedproperty` (the last one keeps `IndexedAccessor` only). Each
+resolves names through a module `__getattr__`
 to the same class object. The `wv`, `iqw`, `iqtar` and `npz` packages, `bulk`,
 `conversion`, `codecs`, `errors` and `utility.dsp` do not move.
 

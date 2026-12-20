@@ -280,11 +280,3 @@ def test_multi_segment_iqw_instance_is_rejected_before_any_write(tmp_path):
     with pytest.raises(ValueError, match="one segment"):
         RsWaveform.write_many(items)
     assert list(tmp_path.iterdir()) == []
-
-
-def test_wv_alias_accepts_waveform_items(tmp_path):
-    from RsWaveform.wv import write_many as wv_write_many
-
-    path = tmp_path / "alias.dat"
-    wv_write_many({path: _item()})
-    assert wv.Load().load(str(path)).storages[0].meta["clock"] == 1e6

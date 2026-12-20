@@ -104,14 +104,6 @@ def test_private_loader_hooks_still_exist():
         assert hasattr(wv.Load, name), name
 
 
-def test_fake_jit_import_keeps_working():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        from RsWaveform.utility.fake_jit import jit
-
-        assert jit(lambda: 1)() == 1
-
-
 def test_legacy_subclass_hooks_still_drive_load_and_save():
     """Downstream 0.2 subclasses override these private hooks; keep them working."""
     from RsWaveform.wv.load import Load as WvLoad
@@ -143,63 +135,11 @@ def test_legacy_subclass_hooks_still_drive_load_and_save():
     np.testing.assert_allclose(other.data[0], wf.data[0], atol=1e-4)
 
 
-def _mwv_comment_content() -> bytes:
-    return (
-        b"{TYPE: SMU-MWV}{MWV_SEGMENT0_COMMENT: first}"
-        b"{MWV_SEGMENT1_COMMENT: second}{WAVEFORM-1:#}"
-    )
-
-
-_SHIM_ARGS: dict = {
-    "_read_chunks": lambda: (io.BytesIO(b"ab{WAVEFORM-1:#}"), ["{WAVEFORM"]),
-    "_create_regex_pattern": lambda: (),
-    "_get_regex_mwv_comment_tokens": lambda: (2,),
-    "_create_regex_mwv_comment_pattern": lambda: (2,),
-    "_extract_mwv_comments": lambda: (2, {}, _mwv_comment_content()),
-}
-
-
-@pytest.mark.parametrize("name", sorted(_SHIM_ARGS))
-def test_removed_050_helpers_are_deprecated_shims(name):
-    with pytest.warns(DeprecationWarning, match=name):
-        result = getattr(wv.Load, name)(*_SHIM_ARGS[name]())
-    assert result is not None
-
-
-def test_shimmed_helpers_keep_their_050_results():
-    with pytest.warns(DeprecationWarning):
-        part, rest = wv.Load._read_chunks(
-            io.BytesIO(b"ab{WAVEFORM-1:#}"), ["{WAVEFORM"]
-        )
-    assert part == b"ab"
-    assert rest.startswith(b"{WAVEFORM")
-    with pytest.warns(DeprecationWarning):
-        tags = wv.Load._extract_mwv_comments(2, {}, _mwv_comment_content())
-    assert tags == {
-        "mwv_segment0_comment": b" first",
-        "mwv_segment1_comment": b" second",
-    }
-
-
 def _chunk_file() -> io.BytesIO:
     wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = np.linspace(-0.5, 0.5, 20).astype(np.complex64)
     wf.meta[0]["clock"] = 1e6
     return io.BytesIO(wf.tobytes())
-
-
-def test_load_in_chunks_calls_overridden_extract_iq_chunks():
-    seen = {}
-
-    class ChunkLoad(wv.Load):
-        @staticmethod
-        def _extract_iq_chunks(tags, nr_samples, samples_offset):
-            seen["bytes"] = len(tags["waveform"])
-            return np.full(nr_samples, 7 + 0j, dtype=np.complex64)
-
-    parent = ChunkLoad().load_in_chunks(_chunk_file(), 5, 3)
-    assert seen["bytes"] >= 5 * 4
-    np.testing.assert_array_equal(parent.storages[0].data, np.full(5, 7 + 0j))
 
 
 def test_load_in_chunks_calls_overridden_extract_iq():
@@ -220,35 +160,22 @@ def test_load_in_chunks_without_overrides_is_unchanged():
 
 
 def test_0_5_save_recipe_reproduces_the_0_5_sample_codes(reference_waveform_file_name):
-    """``save(scale=32768, rounding="half_even")`` writes the 0.5.x codes.
+    """The 0.5.x full scale and ties-to-even rounding reproduce the 0.5.x codes.
 
-    The input is the float data that 0.5.x wrote, ``codes / 32768``. Re-saving the
-    samples loaded from a 0.5.x file is not the recipe: the 0.6 loader already
-    applies the 32767 full scale, so the codes move by one LSB.
+    The public ``save`` takes no scale in 1.0, so the recipe calls the protected
+    writer with the 0.5.x full scale of 32768. The input is the float data that 0.5.x
+    wrote, ``codes / 32768``. Re-saving the samples loaded from a 0.5.x file is not
+    the recipe: the 0.6 loader already applies the 32767 full scale, so the codes move
+    by one LSB.
     """
     codes = payload_codes(Path(reference_waveform_file_name).read_bytes())
     wf = RsWaveform.legacy.RsWaveform()
     wf.data[0] = (codes[:, 0] + 1j * codes[:, 1]) / 32768.0
     wf.meta[0]["clock"] = 1e6
-    with io.BytesIO() as file, pytest.warns(DeprecationWarning, match="scale"):
-        wf.save(file, scale=32768, rounding="half_even")
+    with io.BytesIO() as file:
+        wv.Save()._write(file, wf.parent_storage, 32768, "half_even")
         written = payload_codes(file.getvalue())
     np.testing.assert_array_equal(written, codes)
-
-
-_DEPRECATED_HELPER_CALLS = {
-    "_extract_pairs": (b"\x01\x00\x02\x00", 0),
-    "_fix_to_double": (np.array([32767], dtype=np.int16), np.dtype("float32")),
-    "_extract_iq_chunks": ({"waveform": b"\x01\x00\x02\x00\x03\x00\x04\x00"}, 1, 0),
-}
-
-
-@pytest.mark.parametrize("name", sorted(_DEPRECATED_HELPER_CALLS))
-def test_deprecated_050_sample_helpers_warn(name):
-    args = _DEPRECATED_HELPER_CALLS[name]
-    with pytest.warns(DeprecationWarning, match=name):
-        result = getattr(wv.Load, name)(*args)
-    assert result is not None
 
 
 def test_legacy_block_layout_reads_multichannel_without_spec_warning(
