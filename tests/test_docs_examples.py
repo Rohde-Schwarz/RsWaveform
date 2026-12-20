@@ -57,6 +57,7 @@ README_SECTIONS = (
     "Digital signal processing utilities",
     "Streaming, bulk writing and conversion",
     "Bulk reading and writing",
+    "Register a file format",
 )
 
 FENCE = re.compile(r"^```(\S*)\s*$")

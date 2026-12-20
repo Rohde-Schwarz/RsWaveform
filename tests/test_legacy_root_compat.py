@@ -175,6 +175,7 @@ def test_all_keeps_060_public_names_in_order_then_adds_the_model_api():
         "ClippingWarning",
         "ClockNotStoredWarning",
         "ZeroedSamplesWarning",
+        "registry",
     ]
 
 

@@ -7,6 +7,11 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
 
 ## [Unreleased]
 
+### Added
+
+- Add `RsWaveform.registry.register_format` to register your own file format, so
+  that `load`, `save` and `convert` can read and write it by name.
+
 ### Removed
 
 - **Breaking change:** The names that 0.7 deprecated at the package root are removed:

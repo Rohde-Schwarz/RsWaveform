@@ -34,6 +34,7 @@ NEW_NAMES = [
     "MultiSegmentWaveform",
     "MultiChannelWaveform",
     "WaveformLike",
+    "registry",
 ]
 
 # The names of the root namespace before load and save were added.

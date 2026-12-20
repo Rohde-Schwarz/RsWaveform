@@ -507,8 +507,10 @@ def _adapter(name: str) -> FormatAdapter:
     """Return the adapter of ``name``, given in any letter case.
 
     A registered adapter wins over the adapter of a format that ships with the
-    package, so registering ``"wv"`` replaces the built-in wv for ``load`` and
-    ``save``. A registered name is tried as given before it is lower-cased.
+    package. The public ``register_format`` refuses a built-in name; a private
+    adapter registered under one, such as ``"wv"`` in ``RsWaveform._registry``,
+    replaces the built-in format for ``load`` and ``save``. A registered name is
+    tried as given before it is lower-cased.
     """
     for candidate in dict.fromkeys([name, name.lower()]):
         try:
