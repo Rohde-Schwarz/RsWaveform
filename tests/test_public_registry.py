@@ -268,6 +268,23 @@ def test_convert_applies_its_metadata_to_a_built_in_target(tmp_path, samples):
     assert RsWaveform.load(wv_path, as_type=Waveform).meta["comment"] == "converted"
 
 
+def test_convert_refuses_a_wv_scale_for_a_registered_source_before_it_loads(
+    tmp_path, samples
+):
+    wv_path = tmp_path / "out.wv"
+
+    with pytest.raises(TypeError, match="scale is removed for wv"):
+        convert(
+            tmp_path / "missing.samples",
+            wv_path,
+            source_format=FORMAT,
+            target_format="wv",
+            save_options={"scale": 1},
+        )
+
+    assert not wv_path.exists()
+
+
 def test_convert_warns_at_the_caller_for_a_clipped_built_in_target(tmp_path, samples):
     samples_path = tmp_path / "loud.samples"
     wv_path = tmp_path / "loud.wv"
