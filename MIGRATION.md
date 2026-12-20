@@ -1,7 +1,7 @@
 # Migrating RsWaveform
 
-This guide has two parts. The first covers the upgrade from 0.7 to 1.0, the second the
-upgrade from 0.6 to 0.7.
+This guide covers the upgrades from 0.6 to 1.0. The first part covers 0.7 to 1.0, the
+second 0.6 to 0.7.
 
 ## 0.7 to 1.0
 
@@ -30,8 +30,13 @@ Code that imports the legacy classes from `RsWaveform.legacy` needs no change.
 The full lists of removed names are the tables "Names removed in 1.0" and "Other names
 that are removed in 1.0" in the 0.6 to 0.7 part below.
 
-Before you upgrade, run your tests on 0.7 with `-W error::DeprecationWarning`. Each
-warning names the replacement, and the table above lists the same replacements.
+Before you upgrade, run your tests on 0.7.x with `-W error::DeprecationWarning`. Each
+warning names the replacement, and the table above lists the same replacements. The flag
+catches only the warnings that 0.7 emits, so it has no effect on 1.0.
+
+On 1.0 the 0.6 root names are not bound. `hasattr(RsWaveform, name)` is `False` for them,
+with one exception: `RsWaveform`, `Iqw` and `IqTar` stay bound, so that 0.6.0 pickles
+still load. Reading one of those three returns the legacy class without a warning.
 
 ### Examples
 

@@ -146,6 +146,21 @@ def test_the_migration_guide_opens_with_the_07_to_10_section():
     assert lines.index("## 0.7 to 1.0") < lines.index("## 0.6 to 0.7")
 
 
+def test_the_guide_covers_the_upgrades_from_06_to_10():
+    intro = read(MIGRATION).split("## 0.7 to 1.0")[0]
+
+    assert "0.6 to 1.0" in intro
+
+
+def test_the_upgrade_section_says_what_hasattr_and_the_warning_flag_do():
+    upgrade = section(read(MIGRATION), "## 0.7 to 1.0", level=2)
+
+    assert "`hasattr(RsWaveform, name)`" in upgrade
+    assert "`RsWaveform`, `Iqw` and `IqTar`" in upgrade
+    assert "before you upgrade" in upgrade.lower()
+    assert "has no effect on 1.0" in upgrade
+
+
 def test_the_upgrade_section_has_runnable_examples_and_a_replacement_table():
     text = read(MIGRATION)
     upgrade = section(text, "## 0.7 to 1.0", level=2)
