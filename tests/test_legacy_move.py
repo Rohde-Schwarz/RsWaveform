@@ -68,8 +68,8 @@ ALIASES = [
     ),
     (
         "RsWaveform.utility.integer_indexedproperty",
-        "RsWaveform.legacy.integer_indexedproperty",
-        ["IntegerIndexedProperty"],
+        "RsWaveform.legacy.indexed_access",
+        ["IndexedAccessor"],
     ),
 ]
 ALIAS_IDS = [old for old, _, _ in ALIASES]
@@ -137,13 +137,6 @@ def test_old_submodule_stays_an_attribute_of_the_package(name):
     assert getattr(RsWaveform, name).__name__ == f"RsWaveform.{name}"
 
 
-def test_integer_indexed_property_alias_is_the_moved_class():
-    module = _module("RsWaveform.utility.integer_indexedproperty")
-
-    assert getattr(module, "IntegerIndexedProperty") is legacy.IntegerIndexedProperty  # noqa: B009 - silent read
-    assert issubclass(legacy.IntegerIndexedProperty, legacy.IndexedAccessor)
-
-
 def test_isinstance_holds_across_both_import_paths():
     Meta = getattr(_module("RsWaveform.meta"), "Meta")  # noqa: B009 - silent read
     ParentStorage = getattr(_module("RsWaveform.parent_storage"), "ParentStorage")  # noqa: B009 - silent read
@@ -187,8 +180,7 @@ def test_moved_classes_report_a_legacy_module():
 
 
 def test_legacy_package_exports_every_moved_name():
-    expected = {*MOVED_CLASSES, "IntegerIndexedProperty"}
-    assert set(legacy.__all__) == expected
+    assert set(legacy.__all__) == set(MOVED_CLASSES)
 
 
 def test_format_packages_stay_where_they_are():

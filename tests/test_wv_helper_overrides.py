@@ -158,13 +158,6 @@ def test_load_calls_the_segment_helpers_once_per_segment():
     assert calls_of(wv.Load, "_decode_waveform", load_multi) == 1
 
 
-def test_a_chunk_hook_is_called_for_a_window():
-    with pytest.warns(
-        DeprecationWarning, match="Load._extract_iq_chunks is deprecated"
-    ):
-        assert calls_of(wv.Load, "_extract_iq_chunks", load_window) == 1
-
-
 class MetaCopyright(wv.Load):
     @staticmethod
     def _extract_meta(tags: dict, index: int = 0) -> dict:
@@ -317,13 +310,13 @@ class ShortDecode(wv.Load):
 
 
 class PassChunk(wv.Load):
-    def _decode_chunk(self, raw, tags, samples):
-        return super()._decode_chunk(raw, tags, samples)
+    def _decode_chunk(self, raw, tags):
+        return super()._decode_chunk(raw, tags)
 
 
 class ShortChunk(wv.Load):
-    def _decode_chunk(self, raw, tags, samples):
-        return super()._decode_chunk(raw, tags, samples)[:3]
+    def _decode_chunk(self, raw, tags):
+        return super()._decode_chunk(raw, tags)[:3]
 
 
 def test_decode_waveform_accepts_a_super_call():

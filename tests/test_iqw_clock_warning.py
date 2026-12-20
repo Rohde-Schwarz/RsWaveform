@@ -433,10 +433,10 @@ def test_write_many_with_the_default_clock_is_silent(tmp_path):
     silent(lambda: RsWaveform.write_many([(tmp_path / "a.iqw", item(1e9))]))
 
 
-def test_the_wv_alias_of_write_many_does_not_warn_about_the_clock(tmp_path):
+def test_write_many_of_a_wv_file_does_not_warn_about_the_clock(tmp_path):
     assert (
         clock_warnings_from(
-            lambda: RsWaveform.wv.write_many([(tmp_path / "a.wv", item(1e6))])
+            lambda: RsWaveform.write_many([(tmp_path / "a.wv", item(1e6))])
         )
         == []
     )

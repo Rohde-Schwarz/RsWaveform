@@ -55,21 +55,6 @@ def test_invalid_gain_does_not_create_the_file(tmp_path):
     assert not path.exists()
 
 
-def test_scale_argument_emits_deprecation_warning():
-    with pytest.warns(DeprecationWarning, match="scale"):
-        _bytes(_wv(), scale=32767)
-
-
-def test_scale_and_gain_together_are_rejected():
-    with pytest.raises(ValueError, match="scale"):
-        _wv().save(io.BytesIO(), scale=32768, gain=0.5)
-
-
-def test_explicit_gain_one_with_scale_is_rejected():
-    with pytest.raises(ValueError, match="scale"):
-        _wv().save(io.BytesIO(), scale=32767, gain=1.0)
-
-
 def test_gain_none_means_full_scale():
     assert _bytes(_wv(), gain=None) == _bytes(_wv())
 
@@ -102,13 +87,6 @@ def test_writer_rejects_invalid_gain_without_leaving_files(tmp_path):
     assert not (tmp_path / "writer.wv.part").exists()
 
 
-def test_writer_scale_argument_emits_deprecation_warning(tmp_path):
-    path = tmp_path / "writer.wv"
-    with pytest.warns(DeprecationWarning, match="scale"):
-        with WvWriter(str(path), clock=1e6, scale=32767) as writer:
-            writer.write(SAMPLES)
-
-
 def _item(**meta) -> WaveformItem:
     return {"data": SAMPLES, "meta": {"clock": 1e6, **meta}}
 
@@ -125,11 +103,6 @@ def test_write_many_rejects_invalid_gain_before_writing(tmp_path):
     with pytest.raises(ValueError, match="gain"):
         write_many([(p, _item()) for p in paths], gain=-1.0)
     assert not any(p.exists() for p in paths)
-
-
-def test_write_many_scale_argument_emits_deprecation_warning(tmp_path):
-    with pytest.warns(DeprecationWarning, match="scale"):
-        write_many([(tmp_path / "a.wv", _item())], scale=32767)
 
 
 def test_convert_forwards_gain_to_wv_target(tmp_path):

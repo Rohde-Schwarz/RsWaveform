@@ -299,7 +299,9 @@ def test_the_legacy_package_exports_every_moved_name_and_stays_silent(record):
     assert _deprecations(record) == []
 
 
-@pytest.mark.parametrize("name", ROOT_NAMES)
+@pytest.mark.parametrize(
+    "name", [n for n in ROOT_NAMES if n != "IntegerIndexedProperty"]
+)
 def test_from_import_of_each_legacy_name_works(name):
     value = import_from("RsWaveform.legacy", name)
 
@@ -469,6 +471,9 @@ def test_star_import_of_the_root_gives_only_the_public_names():
 
 REJECTING_MODULES = sorted({module for module, _, _ in ALIAS_NAMES})
 
+# A module that still forwards a name that is not removed, so type checkers see it.
+KEPT_PUBLIC_NAMES = {"RsWaveform.utility.integer_indexedproperty": {"IndexedAccessor"}}
+
 
 @pytest.mark.parametrize("module_name", REJECTING_MODULES)
 def test_star_import_of_an_old_module_binds_no_removed_name(module_name, record):
@@ -507,8 +512,11 @@ def test_an_old_module_shows_no_name_to_a_type_checker(module_name):
     module = importlib.import_module(module_name)
     seen = _statements_that_type_checkers_see(module.__file__ or "")
 
-    # Only the helper and the submodules of the alias package are visible.
+    # Only the helper and the submodules of the alias package are visible, and the
+    # names that the module still forwards (``IndexedAccessor`` for the module that
+    # kept it in 0.7).
     allowed = {"typing", "forward_to", "defaults", "meta_base", "meta_iqtar", "meta_wv"}
+    allowed |= KEPT_PUBLIC_NAMES.get(module_name, set())
     assert _public_names_bound_by(seen) <= allowed
 
 

@@ -34,10 +34,30 @@ and versions are tagged `X.Y.Z` without a `v` prefix.
   `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings`) changed what the legacy classes
   used. Assign the name in `RsWaveform.legacy.rswaveform` instead.
 - Type checkers reject the removed names at the package root and in the old modules.
+- **Breaking change:** The `scale` keyword of wv saves (`save`, `WvWriter`,
+  `write_many` and `convert`) is removed and raises `TypeError`. Use `gain` in
+  (0, 1], or omit it for full scale. A `write_many` call with a wv target and an iq.tar
+  target can no longer pass an iq.tar `scale`; split it into one call per format. The
+  0.5.x byte reproduction (`scale=32768` with `rounding="half_even"`) has no public path.
+- **Breaking change:** A `bool` index of `wf.data` and `wf.meta` (for example
+  `wf.data[True]`) is removed and raises `ValueError`, like any other key that is not
+  an `int`. Use an `int` index, such as `1` for `True`.
+- **Breaking change:** `RsWaveform.utility.fake_jit` is removed (numba is no longer
+  used). The 0.5.x helpers `wv.Load._extract_pairs`, `_fix_to_double`,
+  `_extract_iq_chunks`, `_read_chunks`, `_create_regex_pattern`,
+  `_get_regex_mwv_comment_tokens`, `_create_regex_mwv_comment_pattern` and
+  `_extract_mwv_comments` are removed. Override `_extract_iq` for a payload hook. A
+  subclass of `wv.Load` that still defines `_extract_iq_chunks` raises `TypeError`
+  when the class is created.
+- **Breaking change:** The alias `IntegerIndexedProperty` is removed, from the package
+  root, from `RsWaveform.legacy` and from `RsWaveform.utility.integer_indexedproperty`.
+  This is an exception to the frozen `RsWaveform.legacy` package: 0.7 announced the
+  removal for 1.0. Use `RsWaveform.legacy.IndexedAccessor` instead.
+- **Breaking change:** The `write_many` of the `wv` package is removed. Use
+  `RsWaveform.write_many` with `target_format="wv"` for files of any suffix.
 
 ## [0.7.0] - 2026-12-15
-
-RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
+>RsWaveform 0.7 adds a typed API for loading and saving waveform files, with new
 `Waveform`, `MultiSegmentWaveform` and `MultiChannelWaveform` types. The classes
 of 0.6 move to `RsWaveform.legacy` and keep working as before. See `MIGRATION.md`
 for the move to the typed API and the deprecation timeline: 0.7 warns, 1.0

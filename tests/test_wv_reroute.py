@@ -220,41 +220,6 @@ def test_legacy_multi_segment_storages_are_views_of_one_array():
     assert (len(first), len(second)) == (12, 8)
 
 
-class ChunkHook(wv.Load):
-    """A subclass of 0.5.x that overrides ``_extract_iq_chunks``."""
-
-    calls: list = []
-
-    @staticmethod
-    def _extract_iq_chunks(tags, nr_samples, samples_offset):
-        ChunkHook.calls.append((sorted(tags), nr_samples, samples_offset))
-        return wv.Load._extract_iq(tags) * 2
-
-
-def test_legacy_load_in_chunks_calls_an_overridden_extract_iq_chunks():
-    ChunkHook.calls = []
-    plain = wv.Load().load_in_chunks(io.BytesIO(single_file()), 5, 3)
-    parent = ChunkHook().load_in_chunks(io.BytesIO(single_file()), 5, 3)
-    np.testing.assert_allclose(parent.storages[0].data, plain.storages[0].data * 2)
-    ((tag_names, count, offset),) = ChunkHook.calls
-    assert (count, offset) == (5, 0)
-    assert "waveform" in tag_names
-
-
-def test_extract_iq_chunks_wins_over_extract_iq_for_a_window_only():
-    class Both(ChunkHook):
-        @staticmethod
-        def _extract_iq(tags, dtype=np.complex64):
-            return wv.Load._extract_iq(tags, dtype) * 3
-
-    content = single_file()
-    plain = wv.Load().load(io.BytesIO(content)).storages[0].data
-    window = Both().load_in_chunks(io.BytesIO(content), 5, 3).storages[0].data
-    np.testing.assert_allclose(window, plain[3:8] * 2)
-    whole = Both().load(io.BytesIO(content)).storages[0].data
-    np.testing.assert_allclose(whole, plain * 3)
-
-
 def test_extract_iq_override_alone_serves_a_window():
     class Halves(wv.Load):
         @staticmethod
@@ -265,49 +230,6 @@ def test_extract_iq_override_alone_serves_a_window():
     plain = wv.Load().load(io.BytesIO(content)).storages[0].data
     window = Halves().load_in_chunks(io.BytesIO(content), 5, 3).storages[0].data
     np.testing.assert_allclose(window, plain[3:8] * 0.5)
-
-
-def test_an_unchanged_load_does_not_touch_the_deprecated_chunk_hook(recwarn):
-    wv.Load().load_in_chunks(io.BytesIO(single_file()), 5, 3)
-    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
-
-
-def test_calling_the_stock_chunk_hook_still_warns():
-    tags = {"waveform": CODES.tobytes()}
-    with pytest.warns(DeprecationWarning, match="_extract_iq_chunks"):
-        wv.Load._extract_iq_chunks(tags, 2, 0)
-
-
-def test_adapter_takes_an_extract_iq_chunks_hook_for_a_window_only():
-    ChunkHook.calls = []
-    content = single_file()
-    plain = _model.decode(io.BytesIO(content))
-    hooked = _model.decode(
-        io.BytesIO(content),
-        count=5,
-        offset=3,
-        extract_iq_chunks=ChunkHook._extract_iq_chunks,
-    )
-    np.testing.assert_allclose(samples_of(hooked), samples_of(plain)[3:8] * 2)
-    assert len(ChunkHook.calls) == 1
-    whole = _model.decode(
-        io.BytesIO(content), extract_iq_chunks=ChunkHook._extract_iq_chunks
-    )
-    np.testing.assert_array_equal(samples_of(whole), samples_of(plain))
-    assert len(ChunkHook.calls) == 1
-
-
-def test_the_stock_chunk_hook_is_no_override(recwarn):
-    content = single_file()
-    stock = _model.decode(
-        io.BytesIO(content),
-        count=5,
-        offset=3,
-        extract_iq_chunks=wv.Load._extract_iq_chunks,
-    )
-    plain = _model.decode(io.BytesIO(content), count=5, offset=3)
-    np.testing.assert_array_equal(samples_of(stock), samples_of(plain))
-    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
 
 
 class SpyOn:
@@ -341,7 +263,7 @@ def test_load_passes_a_subclass_instance_to_the_adapter(monkeypatch):
 
 def test_load_in_chunks_calls_the_adapter_and_passes_itself(monkeypatch):
     spy = SpyOn(monkeypatch, "load_window_parent")
-    loader = ChunkHook()
+    loader = wv.Load()
     assert loader.load_in_chunks("a.wv", 5, 3, strict=True) is spy.result
     ((args, kwargs),) = spy.calls
     assert args == ("a.wv", 5, 3)
@@ -363,7 +285,6 @@ def test_save_calls_the_adapter_and_passes_itself(monkeypatch):
     ((args, kwargs),) = spy.calls
     assert args == ("a.wv", parent)
     assert kwargs == {
-        "scale": None,
         "gain": 0.5,
         "rounding": "half_even",
         "saver": saver,
@@ -586,10 +507,6 @@ def test_the_legacy_hooks_decode_the_payload_as_before():
     plain = wv.Load._extract_iq({"waveform": raw}, np.complex128)
     assert plain.dtype == np.complex128
     np.testing.assert_allclose(plain, expected)
-    with pytest.warns(DeprecationWarning, match="_extract_iq_chunks") as caught:
-        chunk = wv.Load._extract_iq_chunks({"waveform": raw}, 2, 1)
-    np.testing.assert_allclose(chunk, expected[1:3])
-    assert caught[0].filename == __file__
 
 
 def test_the_legacy_prepare_hook_quantizes_as_before():

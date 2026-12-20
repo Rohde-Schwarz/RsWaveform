@@ -201,23 +201,10 @@ def test_root_write_many_is_the_global_function():
     assert RsWaveform.write_many is bulk.write_many
 
 
-def test_wv_alias_forces_wv_for_any_suffix(tmp_path):
-    from RsWaveform.wv import write_many as wv_write_many
-
+def test_target_format_wv_forces_wv_for_any_suffix(tmp_path):
     path = tmp_path / "legacy.dat"
-    wv_write_many([(path, _item(_iq()))])
+    RsWaveform.write_many([(path, _item(_iq()))], target_format="wv")
     assert payload_codes(path.read_bytes()).shape == (64, 2)
-
-
-def test_wv_alias_rejects_a_target_format_keyword_before_writing(tmp_path):
-    from RsWaveform.wv import write_many as wv_write_many
-
-    with pytest.raises(TypeError, match="target_format"):
-        wv_write_many(
-            [(tmp_path / "a.iqw", _item(_iq()))],
-            target_format="iqw",  # ty: ignore[unknown-argument]
-        )
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_format_keyword_is_item_metadata(tmp_path):

@@ -135,9 +135,9 @@ class RsWaveform:
 
         Args:
             file: Path or binary stream.
-            scale: Deprecated code of full scale for wv; passing it emits a
-                ``DeprecationWarning``. If omitted, the saver applies its default
-                (full scale 32767 for wv).
+            scale: The full-scale voltage of iq.tar files. wv takes no ``scale``
+                (removed in 1.0; use ``gain``). If omitted, the saver applies its
+                default.
             **options: Forwarded to the saver, for example ``gain=0.5`` for wv.
         """
         if scale is None:

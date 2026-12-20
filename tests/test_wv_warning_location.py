@@ -7,9 +7,7 @@ so a warning that points into the library is hidden from the scripts that cause 
 from __future__ import annotations
 
 import io
-import subprocess
 import sys
-import textwrap
 import warnings
 from datetime import datetime
 from pathlib import Path
@@ -18,7 +16,7 @@ import numpy as np
 import pytest
 
 from RsWaveform import wv
-from RsWaveform.errors import WvSpecWarning
+from RsWaveform.errors import ClippingWarning, WvSpecWarning
 from RsWaveform.legacy import ParentStorage, Storage
 from RsWaveform.wv import _model
 
@@ -81,57 +79,11 @@ def multi_file(lengths: bytes = b"12,8") -> bytes:
     return header + f"{{WAVEFORM-{len(raw) + 1}:#".encode() + raw + b"}"
 
 
-# -- the deprecated scale argument ---------------------------------------------------
-
-
-@pytest.mark.parametrize("parent", [single_parent, multi_parent])
-def test_the_scale_warning_points_at_the_caller_of_save(parent):
-    caught = caught_from(
-        lambda: wv.Save().save(io.BytesIO(), parent(), scale=32768),
-    )
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert "scale argument is deprecated" in str(warning.message)
-    assert where(warning) == THIS_FILE
-
-
-def test_the_scale_warning_of_a_subclass_points_at_its_caller():
-    class Quiet(wv.Save):
-        pass
-
-    caught = caught_from(lambda: Quiet().save(io.BytesIO(), single_parent(), scale=1))
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert where(warning) == THIS_FILE
-
-
-def test_the_scale_warning_of_the_adapter_points_at_its_caller():
-    waveform = _model.decode(io.BytesIO(wv_file()))
-    caught = caught_from(lambda: _model.encode(io.BytesIO(), waveform, scale=32768))
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert where(warning) == THIS_FILE
-
-
-def test_a_script_sees_the_scale_warning_with_the_default_filters():
-    script = textwrap.dedent(
-        """
-        import io
-        import numpy as np
-        from RsWaveform import wv
-        from RsWaveform.legacy import ParentStorage
-
-        parent = ParentStorage()
-        parent.storages[0].data = np.zeros(4, dtype=np.complex64)
-        parent.storages[0].meta["clock"] = 1e6
-        wv.Save().save(io.BytesIO(), parent, scale=32768)
-        """
-    )
-    result = subprocess.run(  # noqa: S603 - runs the interpreter of the tests
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=120,
-    )
-    assert "the scale argument is deprecated" in result.stderr
+def loud_single_parent() -> ParentStorage:
+    """Return a one-segment parent whose samples exceed full scale, so it clips."""
+    parent = single_parent()
+    parent.storages[0].data = np.full(12, 2 + 0j, dtype=np.complex64)
+    return parent
 
 
 # -- the specification warnings of the loader ---------------------------------------
@@ -215,16 +167,6 @@ def test_the_default_clock_warning_points_at_save(parent):
     assert where(warning) == WV_PACKAGE / "save.py"
 
 
-# -- the deprecated hook ------------------------------------------------------------
-
-
-def test_the_deprecated_chunk_hook_points_at_its_caller():
-    raw = np.arange(-4, 4, dtype="<i2").tobytes()
-    caught = caught_from(lambda: wv.Load._extract_iq_chunks({"waveform": raw}, 2, 1))
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert where(warning) == THIS_FILE
-
-
 def test_the_logical_stack_level_falls_back_to_the_level_when_the_stack_is_shorter():
     from RsWaveform.wv._validate import logical_stacklevel
 
@@ -283,7 +225,7 @@ def test_a_subclass_that_wraps_load_is_the_location_of_a_load_warning():
     assert warning.lineno == lines[0]
 
 
-def test_a_subclass_that_wraps_save_is_the_location_of_the_scale_warning():
+def test_a_subclass_that_wraps_save_is_the_location_of_the_clipping_warning():
     lines: list[int] = []
 
     class Wrapping(wv.Save):
@@ -291,29 +233,27 @@ def test_a_subclass_that_wraps_save_is_the_location_of_the_scale_warning():
             lines.append(sys._getframe().f_lineno + 1)  # noqa: SLF001
             return super().save(*args, **kwargs)
 
-    caught = caught_from(
-        lambda: Wrapping().save(io.BytesIO(), single_parent(), scale=32768)
-    )
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    caught = caught_from(lambda: Wrapping().save(io.BytesIO(), loud_single_parent()))
+    (warning,) = [w for w in caught if issubclass(w.category, ClippingWarning)]
     assert warning.lineno == lines[0]
 
 
 def test_nested_wrappers_of_the_caller_point_at_the_innermost_one():
     def inner(lines: list[int]):
         lines.append(sys._getframe().f_lineno + 1)  # noqa: SLF001
-        wv.Save().save(io.BytesIO(), single_parent(), scale=32768)
+        wv.Save().save(io.BytesIO(), loud_single_parent())
 
     def outer(lines: list[int]):
         inner(lines)
 
     lines: list[int] = []
     caught = caught_from(lambda: outer(lines))
-    (warning,) = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+    (warning,) = [w for w in caught if issubclass(w.category, ClippingWarning)]
     assert warning.lineno == lines[0]
 
 
 def test_the_pass_through_functions_of_the_library_are_pinned():
-    from RsWaveform.wv import _decode, _encode, _validate, bulk  # noqa: F401
+    from RsWaveform.wv import _decode, _encode, _validate  # noqa: F401
 
     marked = sorted(
         (Path(code.co_filename).name, code.co_name)
@@ -326,7 +266,6 @@ def test_the_pass_through_functions_of_the_library_are_pinned():
         ("_decode.py", "read_meta_parent"),
         ("_decode.py", "read_parent"),
         ("_decode.py", "read_window_parent"),
-        ("_decode.py", "stock_extract_iq_chunks"),
         ("_encode.py", "prepare"),
         ("_encode.py", "write_multi"),
         ("_encode.py", "write_single"),
@@ -334,5 +273,4 @@ def test_the_pass_through_functions_of_the_library_are_pinned():
         ("_model.py", "load_parent"),
         ("_model.py", "load_window_parent"),
         ("_model.py", "save_parent"),
-        ("bulk.py", "write_many"),
     ]

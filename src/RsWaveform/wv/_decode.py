@@ -13,7 +13,6 @@ import logging
 import math
 import re
 import typing
-import warnings
 from datetime import datetime
 
 import numpy as np
@@ -26,7 +25,7 @@ from ..legacy.parent_storage import ParentStorage
 from ..legacy.storage import Storage
 from ..utility.file_handling import open_buffer, read_file_handle
 from ._container import Tag, Truncated, iter_tags
-from ._validate import logical_stacklevel, report, transparent
+from ._validate import report, transparent
 from .utility.array_to_bytes import unpack_bytes_to_bool_array
 
 if typing.TYPE_CHECKING:
@@ -322,7 +321,7 @@ def read_window_parent(
     parent_storage = ParentStorage()
     if isinstance(file, str):
         parent_storage.filename = file
-    iq_data = loader._decode_chunk(raw, tags, samples)
+    iq_data = loader._decode_chunk(raw, tags)
     if len(iq_data) != samples:
         raise ValueError(
             "Sanity problem. Sample setting and actual sample count does not match."
@@ -336,21 +335,15 @@ def read_window_parent(
 
 
 @transparent
-def decode_chunk(loader: Load, raw: bytes, tags: dict, samples: int) -> np.ndarray:
-    """Decode a payload window, honoring overridden 0.5.x hooks of ``loader``.
+def decode_chunk(loader: Load, raw: bytes, tags: dict) -> np.ndarray:
+    """Decode a payload window, honoring an overridden ``_extract_iq`` of ``loader``.
 
     This is the body of ``Load._decode_chunk``. A subclass that overrides
-    ``_extract_iq_chunks`` receives the window as ``tags["waveform"]`` with
-    ``samples_offset`` 0; one that only overrides ``_extract_iq`` is called like in
-    ``read_parent``.
+    ``_extract_iq`` receives the window as ``tags["waveform"]``, as in ``read_parent``.
+    The window is the whole of ``raw``, so no sample count is passed.
     """
-    hook_tags = {**tags, "waveform": raw}
-    cls = type(loader)
-    stock = _stock_load()
-    if cls._extract_iq_chunks is not stock._extract_iq_chunks:
-        return loader._extract_iq_chunks(hook_tags, samples, 0)
-    if cls._extract_iq is not stock._extract_iq:
-        return loader._extract_iq(hook_tags)
+    if type(loader)._extract_iq is not _stock_load()._extract_iq:
+        return loader._extract_iq({**tags, "waveform": raw})
     return decode_int16_iq(raw)
 
 
@@ -374,108 +367,6 @@ def read_meta_parent(loader: Load, file: str | typing.IO | Path) -> ParentStorag
 def stock_extract_iq(tags: dict, dtype: typing.Any = np.complex64) -> np.ndarray:
     iq_bytes = tags.pop("waveform")  # empty for a waveform without samples
     return decode_int16_iq(iq_bytes, dtype)
-
-
-@transparent
-def stock_extract_iq_chunks(
-    tags: dict, nr_samples: int, samples_offset: int
-) -> np.ndarray:
-    _deprecated("_extract_iq_chunks")
-    iq_bytes = tags.pop("waveform")
-    total = len(iq_bytes) // 4
-    count = min(nr_samples, total)
-    start = max(0, min(samples_offset, total - count))
-    return decode_int16_iq(iq_bytes[start * 4 : (start + count) * 4])
-
-
-def _fix_to_double(values: np.ndarray, to_float_type: np.dtype) -> np.ndarray:
-    _deprecated("_fix_to_double")
-    maximum = np.iinfo(values.dtype).max
-    return to_float_type.type(values) / to_float_type.type(maximum)
-
-
-def _extract_pairs(
-    buf: bytes, start: int = 0, offset: int = 0, length: int = 0
-) -> bytes:
-    """Extract the I (start=0) or Q (start=1) int16 values as bytes."""
-    _deprecated("_extract_pairs")
-    values = np.frombuffer(buf, dtype="<i2")
-    pairs: np.ndarray = values[: len(values) // 2 * 2].reshape(-1, 2)
-    if length and length <= len(pairs):
-        first = min(offset, len(pairs) - length)
-        pairs = pairs[first : first + length]
-    return pairs[:, start].tobytes()
-
-
-# -- removed 0.5.x helpers, kept as deprecated shims ---------------------------
-
-
-def _read_chunks(stream: typing.IO, separators: list) -> tuple[bytes, bytes]:
-    """Split the stream at the first separator (0.5.x helper)."""
-    _deprecated("_read_chunks")
-    regex = ("(" + "|".join(separators) + ")").encode("utf-8")
-    buffer = b""
-    while True:
-        chunk = stream.read(4096)
-        if not chunk:
-            return buffer, b""
-        buffer += chunk
-        parts = re.split(regex, buffer, maxsplit=1)
-        if len(parts) == 3:
-            return parts[0], parts[1] + parts[2]
-
-
-def _create_regex_pattern() -> bytes:
-    """Return the regular expression of the 0.5.x tag tokenizer."""
-    _deprecated("_create_regex_pattern")
-    tok_regex = "|".join(
-        rf"(?P<{pair[0].lower().replace(' ', '_').replace('.', '')}"
-        rf"{'_' + pair[1].replace(' ', '') if pair[1] != '' else ''}>"
-        rf"(?<={{{pair[0]}{pair[1]}:)\s{{0,1}}({pair[2]})(?=}}))"
-        for pair in _get_regex_tokens()
-    )
-    return tok_regex.encode("utf-8")
-
-
-def _get_regex_mwv_comment_tokens(mwv_segment_count: int) -> list:
-    """Return the MWV segment comment tokens (0.5.x helper)."""
-    _deprecated("_get_regex_mwv_comment_tokens")
-    return [
-        (f"MWV_SEGMENT{idx}_COMMENT", r"[\w \.]+") for idx in range(mwv_segment_count)
-    ]
-
-
-def _create_regex_mwv_comment_pattern(mwv_segment_count: int) -> bytes:
-    """Return the regular expression for MWV segment comments (0.5.x helper)."""
-    _deprecated("_create_regex_mwv_comment_pattern")
-    tokens = [
-        (f"MWV_SEGMENT{idx}_COMMENT", r"[\w \.]+") for idx in range(mwv_segment_count)
-    ]
-    tok_regex = "|".join(
-        rf"(?P<{pair[0].lower().replace(' ', '_').replace('.', '')}>"
-        rf"(?<={{{pair[0]}:)\s{{0,1}}({pair[1]})(?=}}))"
-        for pair in tokens
-    )
-    return tok_regex.encode("utf-8")
-
-
-def _extract_mwv_comments(mwv_segment_count: int, tags: dict, content: bytes) -> dict:
-    """Add the MWV segment comments found in ``content`` to ``tags``."""
-    _deprecated("_extract_mwv_comments")
-    pattern = re.compile(
-        "|".join(
-            rf"(?P<mwv_segment{idx}_comment>"
-            rf"(?<={{MWV_SEGMENT{idx}_COMMENT:)\s{{0,1}}([\w \.]+)(?=}}))"
-            for idx in range(mwv_segment_count)
-        ).encode("utf-8")
-    )
-    if not mwv_segment_count:
-        return tags
-    for meta_part in re.finditer(rb"^(.*?)\{W{0,1}WAV", content, re.DOTALL):
-        for match in pattern.finditer(meta_part.group()):
-            if match.lastgroup:
-                tags[match.lastgroup] = match.group()
-    return tags
 
 
 def _tags_from(tag_list: list[Tag], content: typing.Any) -> dict:
@@ -668,14 +559,6 @@ def _get_regex_tokens() -> list:
         [("MARKER MODE", f" {idx}", r"[\w]+") for idx in range(1, 5)]
     )
     return token_specification
-
-
-def _deprecated(name: str) -> None:
-    warnings.warn(
-        f"Load.{name} is deprecated and will be removed in 1.0",
-        DeprecationWarning,
-        stacklevel=logical_stacklevel(3),
-    )
 
 
 def _decode_encrypted(tags: dict) -> bytes:
