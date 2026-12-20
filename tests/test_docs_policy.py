@@ -113,6 +113,25 @@ def test_the_summary_names_no_name_that_the_removal_list_or_the_guide_lacks():
         assert span in known, span
 
 
+def test_the_type_checker_line_is_a_breaking_change_with_a_summary_line():
+    text = read(CHANGELOG)
+    removed = bullets(section(text, "### Removed", level=3))
+    summary = bullets(section(text, "### Breaking changes", level=3))
+
+    assert any(
+        line.startswith("- **Breaking change:** Type checkers reject")
+        for line in removed
+    )
+    assert any("Type checkers reject" in line for line in summary)
+
+
+def test_the_registry_entry_says_the_bulk_functions_refuse_registered_formats():
+    added = bullets(section(read(CHANGELOG), "### Added", level=3))
+    registry = next(line for line in added if "register_format" in line)
+
+    assert "`read_many` and `write_many` reject registered formats" in registry
+
+
 def test_the_changelog_links_the_upgrade_guide_by_its_section():
     text = read(CHANGELOG)
     summary = section(text, "### Breaking changes", level=3)

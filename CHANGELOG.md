@@ -36,6 +36,8 @@ the replacement. The steps and examples are in the "0.7 to 1.0" section of
   `RsWaveform.legacy.IndexedAccessor` ([MIGRATION.md][migration]).
 - The `write_many` of the `wv` package is removed. Use `RsWaveform.write_many` with
   `target_format="wv"` ([MIGRATION.md][migration]).
+- Type checkers reject the removed names at the package root and in the old modules.
+  Use the name from `RsWaveform.legacy` ([MIGRATION.md][migration]).
 
 ### Added
 
@@ -43,7 +45,8 @@ the replacement. The steps and examples are in the "0.7 to 1.0" section of
   (`docs/policy.md`). A test keeps `RsWaveform.__all__`, `dir(RsWaveform)` and the list
   in `docs/api.md` in step.
 - Add `RsWaveform.registry.register_format` to register your own file format, so
-  that `load`, `save` and `convert` can read and write it by name.
+  that `load`, `save` and `convert` can read and write it by name. `read_many` and
+  `write_many` reject registered formats.
 
 ### Removed
 
@@ -66,7 +69,8 @@ the replacement. The steps and examples are in the "0.7 to 1.0" section of
   In 0.6.0 and 0.7, assigning `RsWaveform.ParentStorage` (and `LoadInterface`,
   `SaveInterface`, `_KNOWN_META_KEYS`, `io` or `warnings`) changed what the legacy classes
   used. Assign the name in `RsWaveform.legacy.rswaveform` instead.
-- Type checkers reject the removed names at the package root and in the old modules.
+- **Breaking change:** Type checkers reject the removed names at the package root and in
+  the old modules.
 - **Breaking change:** The `scale` keyword of wv saves (`save`, `WvWriter`,
   `write_many` and `convert`) is removed and raises `TypeError`. Use `gain` in
   (0, 1], or omit it for full scale. A `write_many` call with a wv target and an iq.tar
