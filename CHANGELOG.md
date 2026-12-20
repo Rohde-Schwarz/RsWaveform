@@ -88,6 +88,8 @@ the replacement. The steps and examples are in the "0.7 to 1.0" section of
   removal for 1.0. Use `RsWaveform.legacy.IndexedAccessor` instead.
 - **Breaking change:** The `write_many` of the `wv` package is removed. Use
   `RsWaveform.write_many` with `target_format="wv"` for files of any suffix.
+- The `jit` extra is removed, because numba is no longer used. `pip install
+  RsWaveform[jit]` now only prints a pip warning about the unknown extra.
 
 ## [0.7.0] - 2026-12-15
 

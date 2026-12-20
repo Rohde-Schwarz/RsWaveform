@@ -13,7 +13,7 @@ maintainers = [
 license = "MIT"
 license-files = ["LICENSE"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -35,7 +35,6 @@ Issues = "https://github.com/Rohde-Schwarz/RsWaveform/issues"
 [project.optional-dependencies]
 docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
 test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-mock"]
-jit = ["numba"]
 msgpack = ["msgpack", "msgpack-numpy"]
 iqtar-secure = ["defusedxml"]
 
@@ -69,9 +68,6 @@ extra-paths = ["benchmarks", "tools"]
 
 [tool.ty.src]
 include = ["src", "tests"]
-
-[tool.ty.analysis]
-allowed-unresolved-imports = ["numba"]
 
 [tool.pytest.ini_options]
 # A DeprecationWarning is an error, so any use of a deprecated name fails, and so does a
